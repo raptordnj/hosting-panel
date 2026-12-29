@@ -384,30 +384,34 @@ func (p *Provider) BuildApplication(ctx context.Context, app runtimes.AppContext
 		return runtimes.BuildArtifact{}, err
 	}
 
-	// Optional install step (strict argv-only).
-	if !skipBuild && len(app.Spec.InstallCommand) > 0 {
-		if err := common.ValidateArgv("install_command", app.Spec.InstallCommand); err != nil {
-			return runtimes.BuildArtifact{}, err
+	if !skipBuild {
+		// Optional install step (strict argv-only).
+		if len(app.Spec.InstallCommand) > 0 {
+			if err := common.ValidateArgv("install_command", app.Spec.InstallCommand); err != nil {
+				return runtimes.BuildArtifact{}, err
+			}
+			if err := runBuildStep(ctx, app.Node, releaseDir, app.Spec.InstallCommand, logs); err != nil {
+				return runtimes.BuildArtifact{}, err
+			}
 		}
-		if err := runBuildStep(ctx, app.Node, releaseDir, app.Spec.InstallCommand, logs); err != nil {
-			return runtimes.BuildArtifact{}, err
-		}
-	}
 
-	// Optional build step: explicit BuildCommand takes precedence; otherwise use framework default if defined.
-	buildCmd := app.Spec.BuildCommand
-	if len(buildCmd) == 0 && !skipBuild {
-		buildCmd = profile.defaultBuildCmd
-	}
-	if len(buildCmd) > 0 {
-		if err := common.ValidateArgv("build_command", buildCmd); err != nil {
-			return runtimes.BuildArtifact{}, err
+		// Optional build step: explicit BuildCommand takes precedence; otherwise use framework default if defined.
+		buildCmd := app.Spec.BuildCommand
+		if len(buildCmd) == 0 {
+			buildCmd = profile.defaultBuildCmd
 		}
-		if err := runBuildStep(ctx, app.Node, releaseDir, buildCmd, logs); err != nil {
-			return runtimes.BuildArtifact{}, err
+		if len(buildCmd) > 0 {
+			if err := common.ValidateArgv("build_command", buildCmd); err != nil {
+				return runtimes.BuildArtifact{}, err
+			}
+			if err := runBuildStep(ctx, app.Node, releaseDir, buildCmd, logs); err != nil {
+				return runtimes.BuildArtifact{}, err
+			}
+		} else if logs != nil {
+			_ = logs.WriteLog("stdout", []byte("static site requires no build step\n"))
 		}
 	} else if logs != nil {
-		_ = logs.WriteLog("stdout", []byte("static site requires no build step\n"))
+		_ = logs.WriteLog("stdout", []byte("static site build skipped\n"))
 	}
 
 	publishDir := releaseDir

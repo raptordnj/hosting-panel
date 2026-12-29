@@ -257,19 +257,58 @@ func TestStaticProviderOptionalBuildCommands(t *testing.T) {
 	})
 
 	t.Run("RejectsShellWrapperBuildCommand", func(t *testing.T) {
+		badCommands := [][]string{
+			{"sh", "-c", "npm run build && rm -rf /"},
+			{"sh", "-ec", "npm run build"},
+			{"bash", "-e", "-c", "npm run build"},
+			{"/bin/ash", "-c", "npm run build"},
+			{"env", "sh", "-c", "npm run build"},
+			{" npm ", "ci"},
+		}
+		for _, cmd := range badCommands {
+			node := newFakeNode()
+			app := runtimes.AppContext{
+				Spec: runtimes.AppSpec{
+					AppID:        "app_shell1",
+					ShortID:      "sh1",
+					ProviderID:   runtimes.ProviderStatic,
+					BuildCommand: cmd,
+				},
+				Node:   node,
+				AppDir: "/srv/apps/app_shell1",
+			}
+			if _, err := p.BuildApplication(ctx, app, "/srv/apps/app_shell1/releases/rel-1", &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
+				t.Errorf("expected ErrInvalidInput for build command %q, got %v", cmd, err)
+			}
+		}
+	})
+
+	t.Run("SkipBuildSkipsExplicitAndDefaultBuildCommands", func(t *testing.T) {
 		node := newFakeNode()
 		app := runtimes.AppContext{
 			Spec: runtimes.AppSpec{
-				AppID:        "app_shell1",
-				ShortID:      "sh1",
-				ProviderID:   runtimes.ProviderStatic,
-				BuildCommand: []string{"sh", "-c", "npm run build && rm -rf /"},
+				AppID:          "app_skip1",
+				ShortID:        "skp1",
+				ProviderID:     runtimes.ProviderStatic,
+				Framework:      "vite",
+				InstallCommand: []string{"npm", "ci"},
+				BuildCommand:   []string{"npm", "run", "build"},
+				Options: map[string]string{
+					"skip_build": "true",
+				},
 			},
 			Node:   node,
-			AppDir: "/srv/apps/app_shell1",
+			AppDir: "/srv/apps/app_skip1",
 		}
-		if _, err := p.BuildApplication(ctx, app, "/srv/apps/app_shell1/releases/rel-1", &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
-			t.Fatalf("expected ErrInvalidInput for sh -c build command, got %v", err)
+		artifact, err := p.BuildApplication(ctx, app, "/srv/apps/app_skip1/releases/rel-4", &logBuffer{})
+		if err != nil {
+			t.Fatalf("BuildApplication(skip_build=true) error: %v", err)
+		}
+		if len(node.commands) != 0 {
+			t.Fatalf("expected 0 commands executed when skip_build=true, got %+v", node.commands)
+		}
+		if artifact.ArtifactPath != "/srv/apps/app_skip1/releases/rel-4/dist" {
+			t.Errorf("ArtifactPath = %q, want .../dist", artifact.ArtifactPath)
 		}
 	})
 }

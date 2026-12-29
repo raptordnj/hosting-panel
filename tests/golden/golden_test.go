@@ -244,6 +244,37 @@ func TestNginxProxyMatchesGolden(t *testing.T) {
 	if !strings.Contains(wsGot, "proxy_set_header Upgrade $http_upgrade;") {
 		t.Errorf("expected WebSocket Upgrade header in ws proxy output:\n%s", wsGot)
 	}
+
+	// Verify plaintext gRPC (GRPCEnabled && !TLSEnabled) enables http2 on port 80 listeners.
+	plainGRPC := nginx.SiteSpec{
+		AppID:         "app_grpc_plain",
+		ServerNames:   []string{"grpc-plain.example.com"},
+		UpstreamKind:  nginx.UpstreamProxyPool,
+		PoolAddresses: []string{"10.0.1.10:50051"},
+		GRPCEnabled:   true,
+		TLSEnabled:    false,
+	}
+	plainGot, err := mgr.RenderSite(plainGRPC)
+	if err != nil {
+		t.Fatalf("RenderSite(plaintext grpc) failed: %v", err)
+	}
+	if !strings.Contains(plainGot, "    listen 80 http2;\n") || !strings.Contains(plainGot, "    listen [::]:80 http2;\n") {
+		t.Errorf("expected plaintext gRPC server to emit http2 listeners on port 80:\n%s", plainGot)
+	}
+	if !strings.Contains(plainGot, "grpc_pass grpc://pool_app_grpc_plain;") {
+		t.Errorf("expected grpc_pass in plaintext gRPC output:\n%s", plainGot)
+	}
+
+	// Verify plaintext non-gRPC keeps plain port 80 listeners without http2.
+	plainHTTP := plainGRPC
+	plainHTTP.GRPCEnabled = false
+	plainHTTPGot, err := mgr.RenderSite(plainHTTP)
+	if err != nil {
+		t.Fatalf("RenderSite(plaintext http) failed: %v", err)
+	}
+	if strings.Contains(plainHTTPGot, "listen 80 http2;") {
+		t.Errorf("did not expect http2 on plaintext non-gRPC port 80 listener:\n%s", plainHTTPGot)
+	}
 }
 
 func TestNginxExtendedFieldsRejectInjection(t *testing.T) {

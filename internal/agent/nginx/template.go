@@ -290,6 +290,9 @@ func renderSite(spec SiteSpec) (string, error) {
 	if s.TLSEnabled {
 		b.WriteString("    listen 443 ssl http2;\n")
 		b.WriteString("    listen [::]:443 ssl http2;\n")
+	} else if s.GRPCEnabled {
+		b.WriteString("    listen 80 http2;\n")
+		b.WriteString("    listen [::]:80 http2;\n")
 	} else {
 		b.WriteString("    listen 80;\n")
 		b.WriteString("    listen [::]:80;\n")
@@ -326,17 +329,7 @@ func renderSite(spec SiteSpec) (string, error) {
 	hasHeaders := (s.TLSEnabled && s.HSTSEnabled) || len(s.ExtraHeaders) > 0
 	if hasHeaders {
 		b.WriteString("\n")
-		if s.TLSEnabled && s.HSTSEnabled {
-			b.WriteString("    add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;\n")
-		}
-		headerKeys := make([]string, 0, len(s.ExtraHeaders))
-		for k := range s.ExtraHeaders {
-			headerKeys = append(headerKeys, k)
-		}
-		sort.Strings(headerKeys)
-		for _, k := range headerKeys {
-			b.WriteString("    add_header " + k + " \"" + s.ExtraHeaders[k] + "\" always;\n")
-		}
+		writeServerHeaders(&b, s, "    ", false)
 	}
 
 	if s.ACMEChallengeRoot != "" {
@@ -432,6 +425,7 @@ func renderSite(spec SiteSpec) (string, error) {
 		b.WriteString("    index index.html;\n\n")
 		b.WriteString("    location ~* \\.(?:css|js|mjs|jpg|jpeg|gif|png|ico|svg|webp|avif|woff|woff2|ttf|eot)$ {\n")
 		b.WriteString("        expires 1y;\n")
+		writeServerHeaders(&b, s, "        ", true)
 		b.WriteString("        add_header Cache-Control \"public, immutable\" always;\n")
 		b.WriteString("        try_files $uri =404;\n")
 		b.WriteString("    }\n\n")
@@ -447,6 +441,23 @@ func renderSite(spec SiteSpec) (string, error) {
 
 	b.WriteString("}\n")
 	return b.String(), nil
+}
+
+func writeServerHeaders(b *strings.Builder, s SiteSpec, indent string, skipCacheControl bool) {
+	if s.TLSEnabled && s.HSTSEnabled {
+		b.WriteString(indent + "add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;\n")
+	}
+	headerKeys := make([]string, 0, len(s.ExtraHeaders))
+	for k := range s.ExtraHeaders {
+		if skipCacheControl && strings.EqualFold(k, "Cache-Control") {
+			continue
+		}
+		headerKeys = append(headerKeys, k)
+	}
+	sort.Strings(headerKeys)
+	for _, k := range headerKeys {
+		b.WriteString(indent + "add_header " + k + " \"" + s.ExtraHeaders[k] + "\" always;\n")
+	}
 }
 
 func writeRateLimit(b *strings.Builder, s SiteSpec) {

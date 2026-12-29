@@ -382,19 +382,34 @@ func ParseStaticLocations(opts map[string]string) (map[string]string, error) {
 	return out, nil
 }
 
+var forbiddenShellBinaries = map[string]struct{}{
+	"sh":      {},
+	"bash":    {},
+	"zsh":     {},
+	"dash":    {},
+	"ash":     {},
+	"ksh":     {},
+	"mksh":    {},
+	"pdksh":   {},
+	"csh":     {},
+	"tcsh":    {},
+	"fish":    {},
+	"rbash":   {},
+	"busybox": {},
+}
+
+func isForbiddenShellBinary(bin string) bool {
+	base := strings.ToLower(filepath.Base(bin))
+	_, forbidden := forbiddenShellBinaries[base]
+	return forbidden
+}
+
 // ValidateArgv ensures an argv-only command slice is safe and does not invoke
-// a shell wrapper (`sh -c`, `bash -c`, etc.).
+// a shell binary (directly or via env wrappers) or contain control characters
+// or leading/trailing whitespace in the executable name.
 func ValidateArgv(field string, argv []string) error {
 	if len(argv) == 0 {
 		return fmt.Errorf("%w: %s command must not be empty", runtimes.ErrInvalidInput, field)
-	}
-	bin := strings.TrimSpace(argv[0])
-	if bin == "" {
-		return fmt.Errorf("%w: %s binary must not be empty", runtimes.ErrInvalidInput, field)
-	}
-	baseBin := filepath.Base(bin)
-	if (baseBin == "sh" || baseBin == "bash" || baseBin == "zsh" || baseBin == "dash") && len(argv) >= 2 && (argv[1] == "-c" || argv[1] == "-lc") {
-		return fmt.Errorf("%w: %s must use direct argv commands, not shell wrapper %s %s", runtimes.ErrInvalidInput, field, baseBin, argv[1])
 	}
 	for i, arg := range argv {
 		for _, r := range arg {
@@ -403,7 +418,64 @@ func ValidateArgv(field string, argv []string) error {
 			}
 		}
 	}
+	bin := argv[0]
+	if bin == "" || strings.TrimSpace(bin) != bin {
+		return fmt.Errorf("%w: %s binary must be non-empty without surrounding whitespace", runtimes.ErrInvalidInput, field)
+	}
+	if isForbiddenShellBinary(bin) {
+		return fmt.Errorf("%w: %s must use direct argv commands, not shell binary %q", runtimes.ErrInvalidInput, field, filepath.Base(bin))
+	}
+
+	// Unwrap `env` invocations to prevent `env sh -c ...` or `env -S ...` bypasses.
+	if strings.EqualFold(filepath.Base(bin), "env") {
+		if err := validateEnvWrapperTarget(field, argv[1:]); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func validateEnvWrapperTarget(field string, args []string) error {
+	skipNext := false
+	seenDoubleDash := false
+	for i, arg := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if !seenDoubleDash {
+			if arg == "--" {
+				seenDoubleDash = true
+				continue
+			}
+			if strings.HasPrefix(arg, "-") && len(arg) > 1 {
+				// Reject -S / --split-string outright since it re-tokenizes arbitrary commands.
+				if arg == "--split-string" || strings.HasPrefix(arg, "--split-string=") || (!strings.HasPrefix(arg, "--") && strings.ContainsRune(arg[1:], 'S')) {
+					return fmt.Errorf("%w: %s must not use env split-string flag %q", runtimes.ErrInvalidInput, field, arg)
+				}
+				if arg == "-u" || arg == "-C" || arg == "--unset" || arg == "--chdir" {
+					skipNext = true
+				}
+				continue
+			}
+			if strings.Contains(arg, "=") {
+				continue
+			}
+		}
+
+		// First non-option, non-assignment argument is the wrapped command binary.
+		if arg == "" || strings.TrimSpace(arg) != arg {
+			return fmt.Errorf("%w: %s env target binary must be non-empty without surrounding whitespace", runtimes.ErrInvalidInput, field)
+		}
+		if isForbiddenShellBinary(arg) {
+			return fmt.Errorf("%w: %s must not wrap shell binary %q via env", runtimes.ErrInvalidInput, field, filepath.Base(arg))
+		}
+		if strings.EqualFold(filepath.Base(arg), "env") {
+			return validateEnvWrapperTarget(field, args[i+1:])
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: %s env invocation missing target command", runtimes.ErrInvalidInput, field)
 }
 
 // ParseOptionalBool parses a boolean option from opts, returning defaultVal if unset.
