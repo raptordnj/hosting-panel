@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -182,9 +181,9 @@ func (c *grpcRuntimeNodeClient) RunCommand(ctx context.Context, req runtimes.Com
 	}
 	defer func() { _ = closeConn() }()
 
-	stream, err := client.RunBuild(ctx, &agentv1.RunBuildRequest{
-		WorkingDir:     req.WorkingDir,
+	resp, err := client.RunHostRuntimeCommand(ctx, &agentv1.RunHostRuntimeCommandRequest{
 		Command:        req.Command,
+		WorkingDir:     req.WorkingDir,
 		Env:            req.Env,
 		TimeoutSeconds: int32(req.TimeoutSeconds),
 	})
@@ -192,39 +191,10 @@ func (c *grpcRuntimeNodeClient) RunCommand(ctx context.Context, req runtimes.Com
 		return runtimes.CommandResult{}, err
 	}
 
-	var stdout, stderr bytes.Buffer
-	exitCode := 0
-	for {
-		chunk, recvErr := stream.Recv()
-		if errors.Is(recvErr, io.EOF) {
-			break
-		}
-		if recvErr != nil {
-			return runtimes.CommandResult{
-				ExitCode: exitCode,
-				Stdout:   stdout.String(),
-				Stderr:   stderr.String(),
-			}, recvErr
-		}
-		switch chunk.GetStream() {
-		case "stderr":
-			_, _ = stderr.Write(chunk.GetData())
-		default:
-			_, _ = stdout.Write(chunk.GetData())
-		}
-		if chunk.GetDone() {
-			exitCode = int(chunk.GetExitCode())
-			if msg := chunk.GetErrorMessage(); msg != "" && stderr.Len() == 0 {
-				_, _ = stderr.WriteString(msg)
-			}
-			break
-		}
-	}
-
 	return runtimes.CommandResult{
-		ExitCode: exitCode,
-		Stdout:   stdout.String(),
-		Stderr:   stderr.String(),
+		ExitCode: int(resp.GetExitCode()),
+		Stdout:   resp.GetStdout(),
+		Stderr:   resp.GetStderr(),
 	}, nil
 }
 
@@ -236,6 +206,7 @@ func (c *grpcRuntimeNodeClient) FileExists(ctx context.Context, path string) (bo
 	defer func() { _ = closeConn() }()
 
 	resp, err := client.CheckDrift(ctx, &agentv1.CheckDriftRequest{
+		AppId: "runtime_probe",
 		Assets: []*agentv1.ManagedAsset{
 			{
 				AssetType: "runtime_probe",

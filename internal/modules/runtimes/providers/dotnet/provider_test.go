@@ -138,6 +138,24 @@ func TestDotNetProviderRuntimeVsSDKSeparationInstallAndDetect(t *testing.T) {
 	node := newFakeDotNetNode()
 
 	// Production install: IncludeSDK=false -> runtime-only directory under /opt/runtimes/dotnet/<ver>/runtime.
+	rt10, err := p.InstallVersion(ctx, node, "10.0.16", runtimes.InstallOptions{IncludeSDK: false})
+	if err != nil {
+		t.Fatalf("InstallVersion(10.0.16 runtime) error: %v", err)
+	}
+	if rt10.InstallDir != "/opt/runtimes/dotnet/10.0.16/runtime" || rt10.BinaryPath != "/opt/runtimes/dotnet/10.0.16/runtime/dotnet" {
+		t.Errorf("unexpected .NET 10.0.16 runtime InstallResult: %+v", rt10)
+	}
+
+	// .NET 10 SDK install (auto-detected from patch >= 100 or explicit IncludeSDK=true).
+	sdk10, err := p.InstallVersion(ctx, node, "10.0.405", runtimes.InstallOptions{})
+	if err != nil {
+		t.Fatalf("InstallVersion(10.0.405 sdk) error: %v", err)
+	}
+	if sdk10.InstallDir != "/opt/runtimes/dotnet/10.0.405/sdk" || sdk10.BinaryPath != "/opt/runtimes/dotnet/10.0.405/sdk/dotnet" {
+		t.Errorf("unexpected .NET 10.0.405 SDK InstallResult: %+v", sdk10)
+	}
+
+	// Production install: IncludeSDK=false -> runtime-only directory under /opt/runtimes/dotnet/<ver>/runtime.
 	rtRes, err := p.InstallVersion(ctx, node, "8.0.14", runtimes.InstallOptions{IncludeSDK: false})
 	if err != nil {
 		t.Fatalf("InstallVersion(runtime) error: %v", err)

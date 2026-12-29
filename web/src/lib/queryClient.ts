@@ -33,6 +33,8 @@ export const queryKeys = {
   },
   runtimes: {
     matrix: ['runtimes', 'matrix'] as const,
+    available: (providerId?: string) =>
+      providerId ? (['runtimes', 'available', providerId] as const) : (['runtimes', 'available'] as const),
     installed: (nodeId: string) => ['runtimes', 'installed', nodeId] as const,
   },
   apps: {

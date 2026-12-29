@@ -254,4 +254,78 @@ describe('RuntimesPage', () => {
     expect(banner).toHaveTextContent('app-checkout');
     expect(banner).toHaveTextContent('app-web');
   });
+
+  it('supports selecting ASP.NET Core .NET 10.0.16 via quick-pick chip and Include .NET SDK option', async () => {
+    const user = userEvent.setup();
+    let capturedBody: Record<string, unknown> | null = null;
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (url === '/api/v1/nodes' && method === 'GET') {
+        return jsonResponse({ nodes: [sampleNode] });
+      }
+      if (url === '/api/v1/runtimes/matrix' && method === 'GET') {
+        return jsonResponse(matrixSnapshot);
+      }
+      if (url.startsWith('/api/v1/runtimes/available') && method === 'GET') {
+        return jsonResponse({
+          versions: [
+            { provider_id: 'dotnet', version: '10.0.16', channel: 'lts', lts: true },
+            { provider_id: 'dotnet', version: '10.0.405', channel: 'lts', lts: true },
+          ],
+        });
+      }
+      if (url === '/api/v1/nodes/node-1/runtimes' && method === 'GET') {
+        return jsonResponse({ node_id: 'node-1', versions: [], fetched_at: '2026-12-29T06:00:00Z' });
+      }
+      if (url === '/api/v1/nodes/node-1/runtimes' && method === 'POST') {
+        capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        return jsonResponse(
+          {
+            provider_id: 'dotnet',
+            version: '10.0.16',
+            binary_path: '/opt/runtimes/dotnet/10.0.16/sdk/dotnet',
+            installed_at: '2026-12-29T06:01:00Z',
+          },
+          201,
+        );
+      }
+      return jsonResponse({ detail: 'not found' }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const queryClient = createQueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ScopeProvider
+          userId="u-admin"
+          initialBindings={[adminBinding]}
+          initialZones={[]}
+          initialSubzones={[]}
+        >
+          <RuntimesPage />
+        </ScopeProvider>
+      </QueryClientProvider>,
+    );
+
+    const installSection = await screen.findByRole('region', { name: /install or upgrade runtime/i });
+    await user.selectOptions(within(installSection).getByLabelText(/runtime provider/i), 'dotnet');
+    const chip = await within(installSection).findByRole('button', { name: /10\.0\.16/i });
+    await user.click(chip);
+    await user.click(within(installSection).getByLabelText(/include \.net sdk/i));
+    await user.click(within(installSection).getByRole('button', { name: /install runtime version/i }));
+
+    await waitFor(() => {
+      expect(capturedBody).not.toBeNull();
+    });
+    expect(capturedBody).toMatchObject({
+      provider_id: 'dotnet',
+      version: '10.0.16',
+      options: {
+        include_sdk: true,
+      },
+    });
+  });
 });

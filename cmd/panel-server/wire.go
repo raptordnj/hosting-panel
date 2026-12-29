@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"github.com/hosting-panel/hosting-panel/internal/modules/applications"
 	appshttp "github.com/hosting-panel/hosting-panel/internal/modules/applications/http"
 	appsrepo "github.com/hosting-panel/hosting-panel/internal/modules/applications/repo"
@@ -275,6 +276,10 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		cleanupOnErr()
 		return nil, fmt.Errorf("panel-server: bootstrap admin: %w", err)
 	}
+
+	// Optional idempotent local Unix-socket node auto-enrollment so single-server installs
+	// immediately expose the local host in Nodes & Runtimes without manual enrollment.
+	seedLocalNodeIfAvailable(ctx, cfg, nodesRepo, internalCA, agentDialer)
 
 	app := &App{
 		pool:            pool,
@@ -796,4 +801,125 @@ func newRandomUUIDv4() (string, error) {
 	out[23] = '-'
 	hex.Encode(out[24:36], b[10:16])
 	return string(out[:]), nil
+}
+
+// seedLocalNodeIfAvailable checks whether the local node-agent Unix domain socket is
+// reachable and idempotently enrolls it in nodes_inventory if not already present.
+// Set BOOTSTRAP_LOCAL_NODE=false to disable auto-enrollment.
+func seedLocalNodeIfAvailable(
+	ctx context.Context,
+	cfg config.Config,
+	nodesRepo nodes.Repository,
+	internalCA *nodes.InternalCA,
+	agentDialer nodes.AgentDialer,
+) {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("BOOTSTRAP_LOCAL_NODE")), "false") {
+		return
+	}
+	sockPath := strings.TrimSpace(cfg.AgentSocketPath)
+	if sockPath == "" {
+		return
+	}
+	info, err := os.Stat(sockPath)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		return
+	}
+
+	localAddr := "unix://" + filepath.Clean(sockPath)
+	existing, err := nodesRepo.ListNodes(ctx)
+	if err != nil {
+		return
+	}
+	for _, n := range existing {
+		if n.Address == localAddr {
+			return
+		}
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	client, closeConn, err := agentDialer.Dial(probeCtx, nodes.NodeInfo{
+		ID:      "local-probe",
+		Address: localAddr,
+	})
+	if err != nil {
+		return
+	}
+	defer func() { _ = closeConn() }()
+
+	hostResp, err := client.GetHostInfo(probeCtx, &agentv1.GetHostInfoRequest{})
+	if err != nil {
+		return
+	}
+
+	nodeName := sanitizeLocalNodeName(hostResp.GetHostname())
+	if _, lookupErr := nodesRepo.GetNodeByName(ctx, nodeName); lookupErr == nil {
+		nodeName = nodeName + "-local"
+	}
+
+	nodeID, err := newRandomUUIDv4()
+	if err != nil {
+		return
+	}
+	nodeID = "node_" + strings.ReplaceAll(nodeID, "-", "")[:12]
+
+	minted, err := internalCA.MintNodeCert(nodes.MintCertRequest{
+		CommonName: nodeID,
+		DNSNames:   []string{nodeName, "localhost"},
+	})
+	if err != nil {
+		return
+	}
+
+	now := time.Now().UTC()
+	node := nodes.NodeInfo{
+		ID:      nodeID,
+		Name:    nodeName,
+		Address: localAddr,
+		Role:    nodes.RoleBoth,
+		Status:  nodes.StatusOnline,
+		OSInfo: nodes.OSInfo{
+			Hostname:         hostResp.GetHostname(),
+			OSID:             hostResp.GetOsId(),
+			OSVersionID:      hostResp.GetOsVersionId(),
+			OSPrettyName:     hostResp.GetOsPrettyName(),
+			Arch:             hostResp.GetArch(),
+			KernelVersion:    hostResp.GetKernelVersion(),
+			SELinuxMode:      hostResp.GetSelinuxMode(),
+			CgroupVersion:    hostResp.GetCgroupVersion(),
+			CPUCores:         hostResp.GetCpuCores(),
+			MemoryTotalBytes: hostResp.GetMemoryTotalBytes(),
+			DiskTotalBytes:   hostResp.GetDiskTotalBytes(),
+			DiskFreeBytes:    hostResp.GetDiskFreeBytes(),
+			AgentVersion:     hostResp.GetAgentVersion(),
+		},
+		CertSerial:      minted.SerialNumber,
+		CertFingerprint: minted.Fingerprint,
+		CertExpiresAt:   minted.NotAfter,
+		LastHeartbeatAt: now,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	_ = nodesRepo.CreateNode(ctx, node)
+}
+
+func sanitizeLocalNodeName(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	var b strings.Builder
+	for _, r := range trimmed {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '_' || r == '-' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+		if b.Len() >= 56 {
+			break
+		}
+	}
+	out := strings.TrimLeft(b.String(), "._-")
+	if len(out) < 2 {
+		return "local-node"
+	}
+	return out
 }

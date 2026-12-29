@@ -18,6 +18,7 @@ const maxRequestBodyBytes = 1 << 20 // 1 MiB
 // ServiceAPI defines the narrow runtime service operations consumed by HTTP handlers.
 type ServiceAPI interface {
 	GetCompatibilityMatrix(ctx context.Context) (*runtimes.CompatibilityMatrixSnapshot, error)
+	DiscoverAvailableVersions(ctx context.Context, providerID runtimes.ProviderID, channel runtimes.VersionChannel) ([]runtimes.AvailableVersion, error)
 	ListInstalledVersions(ctx context.Context, nodeID string) (*runtimes.InstalledVersionsSnapshot, error)
 	InstallVersion(ctx context.Context, principal httpkit.Principal, nodeID string, providerID runtimes.ProviderID, version string, opts runtimes.InstallOptions) (runtimes.InstallResult, error)
 	UpgradeVersion(ctx context.Context, principal httpkit.Principal, nodeID string, providerID runtimes.ProviderID, fromVersion, toVersion string, opts runtimes.UpgradeOptions) (runtimes.UpgradeResult, error)
@@ -38,9 +39,26 @@ func NewHandlers(svc ServiceAPI) *Handlers {
 func RegisterRoutes(mux *http.ServeMux, svc ServiceAPI) {
 	h := NewHandlers(svc)
 	mux.HandleFunc("GET /api/v1/runtimes/matrix", h.handleGetMatrix)
+	mux.HandleFunc("GET /api/v1/runtimes/available", h.handleListAvailable)
 	mux.HandleFunc("GET /api/v1/nodes/{nodeId}/runtimes", h.handleListInstalled)
 	mux.HandleFunc("POST /api/v1/nodes/{nodeId}/runtimes", h.handleInstallOrUpgrade)
 	mux.HandleFunc("DELETE /api/v1/nodes/{nodeId}/runtimes", h.handleUninstall)
+}
+
+func (h *Handlers) handleListAvailable(w http.ResponseWriter, r *http.Request) {
+	providerID := runtimes.ProviderID(strings.TrimSpace(r.URL.Query().Get("provider_id")))
+	channel := runtimes.VersionChannel(strings.TrimSpace(r.URL.Query().Get("channel")))
+	versions, err := h.svc.DiscoverAvailableVersions(r.Context(), providerID, channel)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	if versions == nil {
+		versions = []runtimes.AvailableVersion{}
+	}
+	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
+		"versions": versions,
+	})
 }
 
 func (h *Handlers) handleGetMatrix(w http.ResponseWriter, r *http.Request) {

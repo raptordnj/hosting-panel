@@ -33,6 +33,10 @@ func (f *fakeService) GetCompatibilityMatrix(context.Context) (*runtimes.Compati
 	return f.matrix, nil
 }
 
+func (f *fakeService) DiscoverAvailableVersions(context.Context, runtimes.ProviderID, runtimes.VersionChannel) ([]runtimes.AvailableVersion, error) {
+	return []runtimes.AvailableVersion{}, nil
+}
+
 func (f *fakeService) ListInstalledVersions(_ context.Context, nodeID string) (*runtimes.InstalledVersionsSnapshot, error) {
 	f.lastNodeID = nodeID
 	return f.installed, nil

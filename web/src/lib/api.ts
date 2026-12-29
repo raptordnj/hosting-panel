@@ -6,6 +6,7 @@ import type {
   AttachDBRequest,
   AuditLog,
   AuditLogFilter,
+  AvailableVersion,
   CloneToStagingRequest,
   CompatibilityMatrixSnapshot,
   CreateAlertRuleRequest,
@@ -683,6 +684,12 @@ export const api = {
   runtimes: {
     getMatrix(): Promise<CompatibilityMatrixSnapshot> {
       return apiRequest<CompatibilityMatrixSnapshot>('/api/v1/runtimes/matrix');
+    },
+
+    async listAvailable(providerId?: ProviderID): Promise<AvailableVersion[]> {
+      const q = buildQuery({ provider_id: providerId });
+      const res = await apiRequest<{ versions?: AvailableVersion[] }>(`/api/v1/runtimes/available${q}`);
+      return res.versions ?? [];
     },
 
     listInstalled(nodeId: string): Promise<InstalledVersionsSnapshot> {

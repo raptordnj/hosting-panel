@@ -72,6 +72,29 @@ func (s *Service) GetProvider(id ProviderID) (RuntimeProvider, error) {
 	return s.registry.Get(id)
 }
 
+// DiscoverAvailableVersions lists cataloged available versions for providerID (or all providers when empty).
+func (s *Service) DiscoverAvailableVersions(ctx context.Context, providerID ProviderID, channel VersionChannel) ([]AvailableVersion, error) {
+	if channel == "" {
+		channel = ChannelAll
+	}
+	if providerID != "" {
+		prov, err := s.registry.Get(providerID)
+		if err != nil {
+			return nil, err
+		}
+		return prov.DiscoverAvailableVersions(ctx, channel)
+	}
+	var out []AvailableVersion
+	for _, prov := range s.registry.All() {
+		vers, err := prov.DiscoverAvailableVersions(ctx, channel)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, vers...)
+	}
+	return out, nil
+}
+
 // GetCompatibilityMatrix returns the platform runtime compatibility matrix.
 // Cached strictly L1-only + Pub/Sub under runtimes:catalog:v1:matrix (0 L2 hops).
 func (s *Service) GetCompatibilityMatrix(ctx context.Context) (*CompatibilityMatrixSnapshot, error) {

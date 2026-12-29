@@ -890,6 +890,7 @@ type FakeNodeAgentClient struct {
 	OnRunHealthProbe        func(ctx context.Context, req *agentv1.RunHealthProbeRequest) (*agentv1.RunHealthProbeResponse, error)
 	OnGetMetrics            func(ctx context.Context, req *agentv1.GetMetricsRequest) (*agentv1.GetMetricsResponse, error)
 	OnCheckDrift            func(ctx context.Context, req *agentv1.CheckDriftRequest) (*agentv1.CheckDriftResponse, error)
+	OnRunHostRuntimeCommand func(ctx context.Context, req *agentv1.RunHostRuntimeCommandRequest) (*agentv1.RunHostRuntimeCommandResponse, error)
 }
 
 // NewFakeNodeAgentClient constructs a FakeNodeAgentClient with happy-path defaults.
@@ -1173,6 +1174,20 @@ func (f *FakeNodeAgentClient) CheckDrift(ctx context.Context, in *agentv1.CheckD
 		return hook(ctx, in)
 	}
 	return &agentv1.CheckDriftResponse{Drifted: false, CheckedAtUnixMs: time.Now().UnixMilli()}, nil
+}
+
+func (f *FakeNodeAgentClient) RunHostRuntimeCommand(ctx context.Context, in *agentv1.RunHostRuntimeCommandRequest, _ ...grpc.CallOption) (*agentv1.RunHostRuntimeCommandResponse, error) {
+	f.recordCall("RunHostRuntimeCommand")
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	hook := f.OnRunHostRuntimeCommand
+	f.mu.Unlock()
+	if hook != nil {
+		return hook(ctx, in)
+	}
+	return &agentv1.RunHostRuntimeCommandResponse{ExitCode: 0}, nil
 }
 
 type fakeServerStream[T any] struct {

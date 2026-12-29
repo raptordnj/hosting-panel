@@ -53,14 +53,21 @@ type LogStreamer interface {
 	StreamLogs(ctx context.Context, req *agentv1.StreamLogsRequest, emit func(*agentv1.LogChunk) error) error
 }
 
+// RuntimeHostRunner executes schema-validated, allowlisted host runtime commands
+// (strictly via argv slices without shell concatenation).
+type RuntimeHostRunner interface {
+	RunHostRuntimeCommand(ctx context.Context, req *agentv1.RunHostRuntimeCommandRequest) (*agentv1.RunHostRuntimeCommandResponse, error)
+}
+
 // Dependencies bundles the narrow host primitive interfaces consumed by AgentServer.
 type Dependencies struct {
-	Exec    ExecRunner
-	Host    HostManager
-	Systemd SystemdBackend
-	Cgroup  CgroupReader
-	Nginx   NginxManager
-	Drift   DriftDetector
-	Probe   HealthProber
-	Logs    LogStreamer
+	Exec        ExecRunner
+	Host        HostManager
+	Systemd     SystemdBackend
+	Cgroup      CgroupReader
+	Nginx       NginxManager
+	Drift       DriftDetector
+	Probe       HealthProber
+	Logs        LogStreamer
+	RuntimeHost RuntimeHostRunner
 }

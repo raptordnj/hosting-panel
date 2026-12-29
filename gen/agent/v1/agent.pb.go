@@ -3348,6 +3348,135 @@ func (x *CheckDriftResponse) GetCheckedAtUnixMs() int64 {
 	return 0
 }
 
+type RunHostRuntimeCommandRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Strict argv command slice validated against the node-agent host runtime allowlist.
+	Command        []string          `protobuf:"bytes,1,rep,name=command,proto3" json:"command,omitempty"`
+	WorkingDir     string            `protobuf:"bytes,2,opt,name=working_dir,json=workingDir,proto3" json:"working_dir,omitempty"`
+	Env            map[string]string `protobuf:"bytes,3,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	TimeoutSeconds int32             `protobuf:"varint,4,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RunHostRuntimeCommandRequest) Reset() {
+	*x = RunHostRuntimeCommandRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunHostRuntimeCommandRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunHostRuntimeCommandRequest) ProtoMessage() {}
+
+func (x *RunHostRuntimeCommandRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunHostRuntimeCommandRequest.ProtoReflect.Descriptor instead.
+func (*RunHostRuntimeCommandRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *RunHostRuntimeCommandRequest) GetCommand() []string {
+	if x != nil {
+		return x.Command
+	}
+	return nil
+}
+
+func (x *RunHostRuntimeCommandRequest) GetWorkingDir() string {
+	if x != nil {
+		return x.WorkingDir
+	}
+	return ""
+}
+
+func (x *RunHostRuntimeCommandRequest) GetEnv() map[string]string {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
+func (x *RunHostRuntimeCommandRequest) GetTimeoutSeconds() int32 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+type RunHostRuntimeCommandResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ExitCode      int32                  `protobuf:"varint,1,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	Stdout        string                 `protobuf:"bytes,2,opt,name=stdout,proto3" json:"stdout,omitempty"`
+	Stderr        string                 `protobuf:"bytes,3,opt,name=stderr,proto3" json:"stderr,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunHostRuntimeCommandResponse) Reset() {
+	*x = RunHostRuntimeCommandResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunHostRuntimeCommandResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunHostRuntimeCommandResponse) ProtoMessage() {}
+
+func (x *RunHostRuntimeCommandResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunHostRuntimeCommandResponse.ProtoReflect.Descriptor instead.
+func (*RunHostRuntimeCommandResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *RunHostRuntimeCommandResponse) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *RunHostRuntimeCommandResponse) GetStdout() string {
+	if x != nil {
+		return x.Stdout
+	}
+	return ""
+}
+
+func (x *RunHostRuntimeCommandResponse) GetStderr() string {
+	if x != nil {
+		return x.Stderr
+	}
+	return ""
+}
+
 var File_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_agent_v1_agent_proto_rawDesc = "" +
@@ -3664,7 +3793,20 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x12CheckDriftResponse\x12\x18\n" +
 	"\adrifted\x18\x01 \x01(\bR\adrifted\x12)\n" +
 	"\x05items\x18\x02 \x03(\v2\x13.agent.v1.DriftItemR\x05items\x12+\n" +
-	"\x12checked_at_unix_ms\x18\x03 \x01(\x03R\x0fcheckedAtUnixMs*\xb7\x01\n" +
+	"\x12checked_at_unix_ms\x18\x03 \x01(\x03R\x0fcheckedAtUnixMs\"\xfd\x01\n" +
+	"\x1cRunHostRuntimeCommandRequest\x12\x18\n" +
+	"\acommand\x18\x01 \x03(\tR\acommand\x12\x1f\n" +
+	"\vworking_dir\x18\x02 \x01(\tR\n" +
+	"workingDir\x12A\n" +
+	"\x03env\x18\x03 \x03(\v2/.agent.v1.RunHostRuntimeCommandRequest.EnvEntryR\x03env\x12'\n" +
+	"\x0ftimeout_seconds\x18\x04 \x01(\x05R\x0etimeoutSeconds\x1a6\n" +
+	"\bEnvEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"l\n" +
+	"\x1dRunHostRuntimeCommandResponse\x12\x1b\n" +
+	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x16\n" +
+	"\x06stdout\x18\x02 \x01(\tR\x06stdout\x12\x16\n" +
+	"\x06stderr\x18\x03 \x01(\tR\x06stderr*\xb7\x01\n" +
 	"\fUpstreamKind\x12\x1d\n" +
 	"\x19UPSTREAM_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12UPSTREAM_KIND_HTTP\x10\x01\x12\x19\n" +
@@ -3711,7 +3853,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x1cDRIFT_KIND_CHECKSUM_MISMATCH\x10\x01\x12\x1f\n" +
 	"\x1bDRIFT_KIND_PERMISSION_DRIFT\x10\x02\x12\x1b\n" +
 	"\x17DRIFT_KIND_MISSING_FILE\x10\x03\x12\x1f\n" +
-	"\x1bDRIFT_KIND_UNIT_STATE_DRIFT\x10\x042\xad\b\n" +
+	"\x1bDRIFT_KIND_UNIT_STATE_DRIFT\x10\x042\x97\t\n" +
 	"\x10NodeAgentService\x12J\n" +
 	"\vGetHostInfo\x12\x1c.agent.v1.GetHostInfoRequest\x1a\x1d.agent.v1.GetHostInfoResponse\x12P\n" +
 	"\rEnsureAppUser\x12\x1e.agent.v1.EnsureAppUserRequest\x1a\x1f.agent.v1.EnsureAppUserResponse\x12M\n" +
@@ -3728,7 +3870,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"StreamLogs\x12\x1b.agent.v1.StreamLogsRequest\x1a\x12.agent.v1.LogChunk0\x01\x12G\n" +
 	"\n" +
-	"CheckDrift\x12\x1b.agent.v1.CheckDriftRequest\x1a\x1c.agent.v1.CheckDriftResponseB=Z;github.com/hosting-panel/hosting-panel/gen/agent/v1;agentv1b\x06proto3"
+	"CheckDrift\x12\x1b.agent.v1.CheckDriftRequest\x1a\x1c.agent.v1.CheckDriftResponse\x12h\n" +
+	"\x15RunHostRuntimeCommand\x12&.agent.v1.RunHostRuntimeCommandRequest\x1a'.agent.v1.RunHostRuntimeCommandResponseB=Z;github.com/hosting-panel/hosting-panel/gen/agent/v1;agentv1b\x06proto3"
 
 var (
 	file_agent_v1_agent_proto_rawDescOnce sync.Once
@@ -3743,7 +3886,7 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
 var file_agent_v1_agent_proto_goTypes = []any{
 	(UpstreamKind)(0),                     // 0: agent.v1.UpstreamKind
 	(ReleaseSourceType)(0),                // 1: agent.v1.ReleaseSourceType
@@ -3784,64 +3927,70 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(*DriftItem)(nil),                     // 36: agent.v1.DriftItem
 	(*CheckDriftRequest)(nil),             // 37: agent.v1.CheckDriftRequest
 	(*CheckDriftResponse)(nil),            // 38: agent.v1.CheckDriftResponse
-	nil,                                   // 39: agent.v1.RunBuildRequest.EnvEntry
-	nil,                                   // 40: agent.v1.WriteSecretsFileRequest.EnvEntry
-	nil,                                   // 41: agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
-	nil,                                   // 42: agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
-	nil,                                   // 43: agent.v1.RunHealthProbeRequest.HeadersEntry
+	(*RunHostRuntimeCommandRequest)(nil),  // 39: agent.v1.RunHostRuntimeCommandRequest
+	(*RunHostRuntimeCommandResponse)(nil), // 40: agent.v1.RunHostRuntimeCommandResponse
+	nil,                                   // 41: agent.v1.RunBuildRequest.EnvEntry
+	nil,                                   // 42: agent.v1.WriteSecretsFileRequest.EnvEntry
+	nil,                                   // 43: agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
+	nil,                                   // 44: agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
+	nil,                                   // 45: agent.v1.RunHealthProbeRequest.HeadersEntry
+	nil,                                   // 46: agent.v1.RunHostRuntimeCommandRequest.EnvEntry
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	0,  // 0: agent.v1.UpstreamTarget.kind:type_name -> agent.v1.UpstreamKind
 	11, // 1: agent.v1.GetHostInfoResponse.installed_runtimes:type_name -> agent.v1.InstalledRuntimeInfo
 	1,  // 2: agent.v1.StageReleaseRequest.source_type:type_name -> agent.v1.ReleaseSourceType
-	39, // 3: agent.v1.RunBuildRequest.env:type_name -> agent.v1.RunBuildRequest.EnvEntry
+	41, // 3: agent.v1.RunBuildRequest.env:type_name -> agent.v1.RunBuildRequest.EnvEntry
 	7,  // 4: agent.v1.RunBuildRequest.limits:type_name -> agent.v1.CgroupLimits
-	40, // 5: agent.v1.WriteSecretsFileRequest.env:type_name -> agent.v1.WriteSecretsFileRequest.EnvEntry
+	42, // 5: agent.v1.WriteSecretsFileRequest.env:type_name -> agent.v1.WriteSecretsFileRequest.EnvEntry
 	7,  // 6: agent.v1.ApplyServiceUnitRequest.limits:type_name -> agent.v1.CgroupLimits
 	8,  // 7: agent.v1.ApplyServiceUnitRequest.hardening:type_name -> agent.v1.HardeningOptions
 	9,  // 8: agent.v1.StageAndValidateNginxRequest.upstream:type_name -> agent.v1.UpstreamTarget
-	41, // 9: agent.v1.StageAndValidateNginxRequest.static_locations:type_name -> agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
-	42, // 10: agent.v1.StageAndValidateNginxRequest.extra_headers:type_name -> agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
+	43, // 9: agent.v1.StageAndValidateNginxRequest.static_locations:type_name -> agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
+	44, // 10: agent.v1.StageAndValidateNginxRequest.extra_headers:type_name -> agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
 	2,  // 11: agent.v1.ManageProcessRequest.action:type_name -> agent.v1.ProcessAction
 	3,  // 12: agent.v1.ManageProcessResponse.status:type_name -> agent.v1.ProcessStatus
 	4,  // 13: agent.v1.RunHealthProbeRequest.probe_type:type_name -> agent.v1.ProbeType
-	43, // 14: agent.v1.RunHealthProbeRequest.headers:type_name -> agent.v1.RunHealthProbeRequest.HeadersEntry
+	45, // 14: agent.v1.RunHealthProbeRequest.headers:type_name -> agent.v1.RunHealthProbeRequest.HeadersEntry
 	5,  // 15: agent.v1.StreamLogsRequest.source:type_name -> agent.v1.LogSource
 	5,  // 16: agent.v1.LogChunk.source:type_name -> agent.v1.LogSource
 	6,  // 17: agent.v1.DriftItem.drift_kind:type_name -> agent.v1.DriftKind
 	35, // 18: agent.v1.CheckDriftRequest.assets:type_name -> agent.v1.ManagedAsset
 	36, // 19: agent.v1.CheckDriftResponse.items:type_name -> agent.v1.DriftItem
-	10, // 20: agent.v1.NodeAgentService.GetHostInfo:input_type -> agent.v1.GetHostInfoRequest
-	13, // 21: agent.v1.NodeAgentService.EnsureAppUser:input_type -> agent.v1.EnsureAppUserRequest
-	15, // 22: agent.v1.NodeAgentService.StageRelease:input_type -> agent.v1.StageReleaseRequest
-	17, // 23: agent.v1.NodeAgentService.RunBuild:input_type -> agent.v1.RunBuildRequest
-	19, // 24: agent.v1.NodeAgentService.WriteSecretsFile:input_type -> agent.v1.WriteSecretsFileRequest
-	21, // 25: agent.v1.NodeAgentService.ApplyServiceUnit:input_type -> agent.v1.ApplyServiceUnitRequest
-	23, // 26: agent.v1.NodeAgentService.StageAndValidateNginx:input_type -> agent.v1.StageAndValidateNginxRequest
-	25, // 27: agent.v1.NodeAgentService.AtomicCutover:input_type -> agent.v1.AtomicCutoverRequest
-	27, // 28: agent.v1.NodeAgentService.ManageProcess:input_type -> agent.v1.ManageProcessRequest
-	29, // 29: agent.v1.NodeAgentService.RunHealthProbe:input_type -> agent.v1.RunHealthProbeRequest
-	31, // 30: agent.v1.NodeAgentService.GetMetrics:input_type -> agent.v1.GetMetricsRequest
-	33, // 31: agent.v1.NodeAgentService.StreamLogs:input_type -> agent.v1.StreamLogsRequest
-	37, // 32: agent.v1.NodeAgentService.CheckDrift:input_type -> agent.v1.CheckDriftRequest
-	12, // 33: agent.v1.NodeAgentService.GetHostInfo:output_type -> agent.v1.GetHostInfoResponse
-	14, // 34: agent.v1.NodeAgentService.EnsureAppUser:output_type -> agent.v1.EnsureAppUserResponse
-	16, // 35: agent.v1.NodeAgentService.StageRelease:output_type -> agent.v1.StageReleaseResponse
-	18, // 36: agent.v1.NodeAgentService.RunBuild:output_type -> agent.v1.BuildLogChunk
-	20, // 37: agent.v1.NodeAgentService.WriteSecretsFile:output_type -> agent.v1.WriteSecretsFileResponse
-	22, // 38: agent.v1.NodeAgentService.ApplyServiceUnit:output_type -> agent.v1.ApplyServiceUnitResponse
-	24, // 39: agent.v1.NodeAgentService.StageAndValidateNginx:output_type -> agent.v1.StageAndValidateNginxResponse
-	26, // 40: agent.v1.NodeAgentService.AtomicCutover:output_type -> agent.v1.AtomicCutoverResponse
-	28, // 41: agent.v1.NodeAgentService.ManageProcess:output_type -> agent.v1.ManageProcessResponse
-	30, // 42: agent.v1.NodeAgentService.RunHealthProbe:output_type -> agent.v1.RunHealthProbeResponse
-	32, // 43: agent.v1.NodeAgentService.GetMetrics:output_type -> agent.v1.GetMetricsResponse
-	34, // 44: agent.v1.NodeAgentService.StreamLogs:output_type -> agent.v1.LogChunk
-	38, // 45: agent.v1.NodeAgentService.CheckDrift:output_type -> agent.v1.CheckDriftResponse
-	33, // [33:46] is the sub-list for method output_type
-	20, // [20:33] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	46, // 20: agent.v1.RunHostRuntimeCommandRequest.env:type_name -> agent.v1.RunHostRuntimeCommandRequest.EnvEntry
+	10, // 21: agent.v1.NodeAgentService.GetHostInfo:input_type -> agent.v1.GetHostInfoRequest
+	13, // 22: agent.v1.NodeAgentService.EnsureAppUser:input_type -> agent.v1.EnsureAppUserRequest
+	15, // 23: agent.v1.NodeAgentService.StageRelease:input_type -> agent.v1.StageReleaseRequest
+	17, // 24: agent.v1.NodeAgentService.RunBuild:input_type -> agent.v1.RunBuildRequest
+	19, // 25: agent.v1.NodeAgentService.WriteSecretsFile:input_type -> agent.v1.WriteSecretsFileRequest
+	21, // 26: agent.v1.NodeAgentService.ApplyServiceUnit:input_type -> agent.v1.ApplyServiceUnitRequest
+	23, // 27: agent.v1.NodeAgentService.StageAndValidateNginx:input_type -> agent.v1.StageAndValidateNginxRequest
+	25, // 28: agent.v1.NodeAgentService.AtomicCutover:input_type -> agent.v1.AtomicCutoverRequest
+	27, // 29: agent.v1.NodeAgentService.ManageProcess:input_type -> agent.v1.ManageProcessRequest
+	29, // 30: agent.v1.NodeAgentService.RunHealthProbe:input_type -> agent.v1.RunHealthProbeRequest
+	31, // 31: agent.v1.NodeAgentService.GetMetrics:input_type -> agent.v1.GetMetricsRequest
+	33, // 32: agent.v1.NodeAgentService.StreamLogs:input_type -> agent.v1.StreamLogsRequest
+	37, // 33: agent.v1.NodeAgentService.CheckDrift:input_type -> agent.v1.CheckDriftRequest
+	39, // 34: agent.v1.NodeAgentService.RunHostRuntimeCommand:input_type -> agent.v1.RunHostRuntimeCommandRequest
+	12, // 35: agent.v1.NodeAgentService.GetHostInfo:output_type -> agent.v1.GetHostInfoResponse
+	14, // 36: agent.v1.NodeAgentService.EnsureAppUser:output_type -> agent.v1.EnsureAppUserResponse
+	16, // 37: agent.v1.NodeAgentService.StageRelease:output_type -> agent.v1.StageReleaseResponse
+	18, // 38: agent.v1.NodeAgentService.RunBuild:output_type -> agent.v1.BuildLogChunk
+	20, // 39: agent.v1.NodeAgentService.WriteSecretsFile:output_type -> agent.v1.WriteSecretsFileResponse
+	22, // 40: agent.v1.NodeAgentService.ApplyServiceUnit:output_type -> agent.v1.ApplyServiceUnitResponse
+	24, // 41: agent.v1.NodeAgentService.StageAndValidateNginx:output_type -> agent.v1.StageAndValidateNginxResponse
+	26, // 42: agent.v1.NodeAgentService.AtomicCutover:output_type -> agent.v1.AtomicCutoverResponse
+	28, // 43: agent.v1.NodeAgentService.ManageProcess:output_type -> agent.v1.ManageProcessResponse
+	30, // 44: agent.v1.NodeAgentService.RunHealthProbe:output_type -> agent.v1.RunHealthProbeResponse
+	32, // 45: agent.v1.NodeAgentService.GetMetrics:output_type -> agent.v1.GetMetricsResponse
+	34, // 46: agent.v1.NodeAgentService.StreamLogs:output_type -> agent.v1.LogChunk
+	38, // 47: agent.v1.NodeAgentService.CheckDrift:output_type -> agent.v1.CheckDriftResponse
+	40, // 48: agent.v1.NodeAgentService.RunHostRuntimeCommand:output_type -> agent.v1.RunHostRuntimeCommandResponse
+	35, // [35:49] is the sub-list for method output_type
+	21, // [21:35] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -3855,7 +4004,7 @@ func file_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   37,
+			NumMessages:   40,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

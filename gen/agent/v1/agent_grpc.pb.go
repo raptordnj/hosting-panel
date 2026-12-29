@@ -32,6 +32,7 @@ const (
 	NodeAgentService_GetMetrics_FullMethodName            = "/agent.v1.NodeAgentService/GetMetrics"
 	NodeAgentService_StreamLogs_FullMethodName            = "/agent.v1.NodeAgentService/StreamLogs"
 	NodeAgentService_CheckDrift_FullMethodName            = "/agent.v1.NodeAgentService/CheckDrift"
+	NodeAgentService_RunHostRuntimeCommand_FullMethodName = "/agent.v1.NodeAgentService/RunHostRuntimeCommand"
 )
 
 // NodeAgentServiceClient is the client API for NodeAgentService service.
@@ -55,6 +56,7 @@ type NodeAgentServiceClient interface {
 	GetMetrics(ctx context.Context, in *GetMetricsRequest, opts ...grpc.CallOption) (*GetMetricsResponse, error)
 	StreamLogs(ctx context.Context, in *StreamLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[LogChunk], error)
 	CheckDrift(ctx context.Context, in *CheckDriftRequest, opts ...grpc.CallOption) (*CheckDriftResponse, error)
+	RunHostRuntimeCommand(ctx context.Context, in *RunHostRuntimeCommandRequest, opts ...grpc.CallOption) (*RunHostRuntimeCommandResponse, error)
 }
 
 type nodeAgentServiceClient struct {
@@ -213,6 +215,16 @@ func (c *nodeAgentServiceClient) CheckDrift(ctx context.Context, in *CheckDriftR
 	return out, nil
 }
 
+func (c *nodeAgentServiceClient) RunHostRuntimeCommand(ctx context.Context, in *RunHostRuntimeCommandRequest, opts ...grpc.CallOption) (*RunHostRuntimeCommandResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunHostRuntimeCommandResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_RunHostRuntimeCommand_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeAgentServiceServer is the server API for NodeAgentService service.
 // All implementations must embed UnimplementedNodeAgentServiceServer
 // for forward compatibility.
@@ -234,6 +246,7 @@ type NodeAgentServiceServer interface {
 	GetMetrics(context.Context, *GetMetricsRequest) (*GetMetricsResponse, error)
 	StreamLogs(*StreamLogsRequest, grpc.ServerStreamingServer[LogChunk]) error
 	CheckDrift(context.Context, *CheckDriftRequest) (*CheckDriftResponse, error)
+	RunHostRuntimeCommand(context.Context, *RunHostRuntimeCommandRequest) (*RunHostRuntimeCommandResponse, error)
 	mustEmbedUnimplementedNodeAgentServiceServer()
 }
 
@@ -282,6 +295,9 @@ func (UnimplementedNodeAgentServiceServer) StreamLogs(*StreamLogsRequest, grpc.S
 }
 func (UnimplementedNodeAgentServiceServer) CheckDrift(context.Context, *CheckDriftRequest) (*CheckDriftResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckDrift not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) RunHostRuntimeCommand(context.Context, *RunHostRuntimeCommandRequest) (*RunHostRuntimeCommandResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RunHostRuntimeCommand not implemented")
 }
 func (UnimplementedNodeAgentServiceServer) mustEmbedUnimplementedNodeAgentServiceServer() {}
 func (UnimplementedNodeAgentServiceServer) testEmbeddedByValue()                          {}
@@ -524,6 +540,24 @@ func _NodeAgentService_CheckDrift_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeAgentService_RunHostRuntimeCommand_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunHostRuntimeCommandRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).RunHostRuntimeCommand(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_RunHostRuntimeCommand_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).RunHostRuntimeCommand(ctx, req.(*RunHostRuntimeCommandRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeAgentService_ServiceDesc is the grpc.ServiceDesc for NodeAgentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -574,6 +608,10 @@ var NodeAgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CheckDrift",
 			Handler:    _NodeAgentService_CheckDrift_Handler,
+		},
+		{
+			MethodName: "RunHostRuntimeCommand",
+			Handler:    _NodeAgentService_RunHostRuntimeCommand_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

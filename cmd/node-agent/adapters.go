@@ -235,6 +235,9 @@ func BuildServer(cfg AgentRuntimeConfig) (*server.AgentServer, error) {
 			cfg:    c,
 			runner: daemonRunner,
 		},
+		RuntimeHost: &runtimeHostAdapter{
+			cfg: c,
+		},
 	}
 
 	return server.New(deps), nil
@@ -2091,4 +2094,71 @@ func detectInstalledRuntimes() []*agentv1.InstalledRuntimeInfo {
 		}
 	}
 	return out
+}
+
+type runtimeHostAdapter struct {
+	cfg AgentRuntimeConfig
+}
+
+func (a *runtimeHostAdapter) RunHostRuntimeCommand(ctx context.Context, req *agentv1.RunHostRuntimeCommandRequest) (*agentv1.RunHostRuntimeCommandResponse, error) {
+	argv := req.GetCommand()
+	if len(argv) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "command is required")
+	}
+
+	if a.cfg.DryRunOS {
+		return &agentv1.RunHostRuntimeCommandResponse{
+			ExitCode: 0,
+			Stdout:   "dry-run ok\n",
+		}, nil
+	}
+
+	timeout := time.Duration(req.GetTimeoutSeconds()) * time.Second
+	if timeout <= 0 {
+		timeout = 300 * time.Second
+	}
+	execCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cmd := osexec.CommandContext(execCtx, argv[0], argv[1:]...)
+	if wd := strings.TrimSpace(req.GetWorkingDir()); wd != "" {
+		cmd.Dir = wd
+	}
+	if len(req.GetEnv()) > 0 {
+		env := append([]string{}, os.Environ()...)
+		keys := make([]string, 0, len(req.GetEnv()))
+		for k := range req.GetEnv() {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			env = append(env, k+"="+req.GetEnv()[k])
+		}
+		cmd.Env = env
+	}
+
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	err := cmd.Run()
+	exitCode := int32(0)
+	if err != nil {
+		var exitErr *osexec.ExitError
+		if errors.As(err, &exitErr) {
+			exitCode = int32(exitErr.ExitCode())
+		} else {
+			return &agentv1.RunHostRuntimeCommandResponse{
+				ExitCode: 127,
+				Stdout:   stdout.String(),
+				Stderr:   strings.TrimSpace(stderr.String() + "\n" + err.Error()),
+			}, nil
+		}
+	}
+
+	return &agentv1.RunHostRuntimeCommandResponse{
+		ExitCode: exitCode,
+		Stdout:   stdout.String(),
+		Stderr:   stderr.String(),
+	}, nil
 }

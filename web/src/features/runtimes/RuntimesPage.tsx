@@ -12,7 +12,7 @@ import {
 import { api, ApiError } from '../../lib/api';
 import { queryKeys, useApiMutation } from '../../lib/queryClient';
 import { useScope } from '../../lib/scope';
-import type { DistroCompatibilityMatrix, ProviderID } from '../../lib/types';
+import type { AvailableVersion, DistroCompatibilityMatrix, ProviderID } from '../../lib/types';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { StatusBadge } from '../../components/StatusBadge';
 
@@ -25,6 +25,42 @@ const ALL_PROVIDERS: ReadonlyArray<{ id: ProviderID; label: string }> = [
   { id: 'static', label: 'Static Websites' },
   { id: 'proxy', label: 'Reverse Proxy' },
 ];
+
+const PROVIDER_PLACEHOLDERS: Record<ProviderID, string> = {
+  php: '8.3',
+  nodejs: '22.14.0',
+  python: '3.12.9',
+  go: '1.24.2',
+  dotnet: '10.0.16',
+  static: '1.26.3',
+  proxy: '1.26.3',
+};
+
+const FALLBACK_AVAILABLE: Partial<Record<ProviderID, ReadonlyArray<Pick<AvailableVersion, 'version' | 'lts'>>>> = {
+  dotnet: [
+    { version: '10.0.16', lts: true },
+    { version: '10.0.405', lts: true },
+    { version: '9.0.4', lts: false },
+    { version: '8.0.14', lts: true },
+  ],
+  nodejs: [
+    { version: '22.14.0', lts: true },
+    { version: '20.19.0', lts: true },
+    { version: '23.9.0', lts: false },
+  ],
+  go: [
+    { version: '1.24.2', lts: false },
+    { version: '1.23.8', lts: false },
+  ],
+  php: [
+    { version: '8.3', lts: false },
+    { version: '8.2', lts: false },
+  ],
+  python: [
+    { version: '3.12.9', lts: false },
+    { version: '3.11.11', lts: false },
+  ],
+};
 
 const MATRIX_DISTROS: ReadonlyArray<{
   key: string;
@@ -153,6 +189,21 @@ function RuntimesAdminWorkspace() {
   const [fromVersion, setFromVersion] = useState('');
   const [setDefault, setSetDefault] = useState(false);
   const [verifySignature, setVerifySignature] = useState(true);
+  const [includeSdk, setIncludeSdk] = useState(false);
+
+  const availableQuery = useQuery({
+    queryKey: queryKeys.runtimes.available(providerId),
+    queryFn: () => api.runtimes.listAvailable(providerId),
+    retry: false,
+  });
+
+  const quickPickVersions = useMemo(() => {
+    const live = availableQuery.data;
+    if (live && live.length > 0) {
+      return live.slice(0, 6).map((v) => ({ version: v.version, lts: Boolean(v.lts) }));
+    }
+    return FALLBACK_AVAILABLE[providerId] ?? [];
+  }, [availableQuery.data, providerId]);
 
   const installOrUpgradeMutation = useApiMutation({
     mutationFn: () =>
@@ -178,6 +229,7 @@ function RuntimesAdminWorkspace() {
               options: {
                 set_default: setDefault,
                 verify_signature: verifySignature,
+                ...(providerId === 'dotnet' ? { include_sdk: includeSdk } : {}),
               },
             },
       ),
@@ -485,12 +537,43 @@ function RuntimesAdminWorkspace() {
                 required
                 value={version}
                 onChange={(e) => setVersion(e.target.value)}
-                placeholder={mode === 'upgrade' ? '22.14.0' : '22.14.0'}
+                placeholder={PROVIDER_PLACEHOLDERS[providerId]}
                 className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
               />
+              {quickPickVersions.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Recommended versions">
+                  {quickPickVersions.map((item) => (
+                    <button
+                      key={item.version}
+                      type="button"
+                      onClick={() => setVersion(item.version)}
+                      className={`rounded-md border px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                        version === item.version
+                          ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                          : 'border-slate-700/80 bg-slate-950/70 text-slate-300 hover:border-sky-500/60 hover:text-sky-200'
+                      }`}
+                    >
+                      {item.version}
+                      {item.lts ? ' LTS' : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-2 pt-1 text-xs text-slate-300">
+              {providerId === 'dotnet' && mode === 'install' && (
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={includeSdk}
+                    onChange={(e) => setIncludeSdk(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-950 text-sky-500 focus:ring-sky-500"
+                  />
+                  Include .NET SDK (required for building from source)
+                </label>
+              )}
+
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"

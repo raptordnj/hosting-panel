@@ -193,3 +193,14 @@ func (s *AgentServer) CheckDrift(ctx context.Context, req *agentv1.CheckDriftReq
 	resp, err := s.deps.Drift.CheckDrift(ctx, req)
 	return resp, mapError(err)
 }
+
+func (s *AgentServer) RunHostRuntimeCommand(ctx context.Context, req *agentv1.RunHostRuntimeCommandRequest) (*agentv1.RunHostRuntimeCommandResponse, error) {
+	if err := ValidateRunHostRuntimeCommandRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.RuntimeHost == nil {
+		return nil, status.Error(codes.Unimplemented, "runtime host runner backend not configured")
+	}
+	resp, err := s.deps.RuntimeHost.RunHostRuntimeCommand(ctx, req)
+	return resp, mapError(err)
+}

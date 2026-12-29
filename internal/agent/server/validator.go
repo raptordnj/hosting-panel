@@ -821,3 +821,199 @@ func ValidateCheckDriftRequest(req *agentv1.CheckDriftRequest) error {
 	}
 	return nil
 }
+
+const (
+	hostRuntimeRootPrefix = "/opt/runtimes/"
+	hostRuntimeTmpPrefix  = "/tmp/hosting-panel-rt-"
+	maxHostRuntimeTimeout = 900
+)
+
+func isSafeHostRuntimePath(p string, allowTmp bool) bool {
+	if p == "" || ValidatePath(p, true) != nil {
+		return false
+	}
+	clean := filepath.Clean(p)
+	if clean != p {
+		return false
+	}
+	if strings.HasPrefix(clean, hostRuntimeRootPrefix) {
+		return true
+	}
+	if allowTmp && strings.HasPrefix(clean, hostRuntimeTmpPrefix) {
+		return true
+	}
+	return false
+}
+
+func isSafeHostRuntimeRemovePath(p string) bool {
+	if !isSafeHostRuntimePath(p, true) {
+		return false
+	}
+	clean := filepath.Clean(p)
+	if strings.HasPrefix(clean, hostRuntimeTmpPrefix) {
+		return len(clean) > len(hostRuntimeTmpPrefix)
+	}
+	// Require at least /opt/runtimes/<runtime>/<version> (4 segments after leading slash).
+	parts := strings.Split(strings.TrimPrefix(clean, "/"), "/")
+	return len(parts) >= 4 && parts[0] == "opt" && parts[1] == "runtimes" && parts[2] != "" && parts[3] != ""
+}
+
+// ValidateRunHostRuntimeCommandRequest enforces a strict, fail-closed allowlist for
+// host runtime lifecycle commands (zero shells, traversal-proof path containment).
+func ValidateRunHostRuntimeCommandRequest(req *agentv1.RunHostRuntimeCommandRequest) error {
+	if req == nil {
+		return invalidArg("request must not be nil")
+	}
+	argv := req.GetCommand()
+	if err := validateCommandArgv(argv); err != nil {
+		return err
+	}
+	if req.GetWorkingDir() != "" {
+		if err := ValidatePath(req.GetWorkingDir(), true); err != nil {
+			return err
+		}
+	}
+	if err := ValidateEnvMap(req.GetEnv()); err != nil {
+		return err
+	}
+	if req.GetTimeoutSeconds() < 0 || req.GetTimeoutSeconds() > maxHostRuntimeTimeout {
+		return invalidArg("timeout_seconds must be in [0, %d]", maxHostRuntimeTimeout)
+	}
+
+	cmd0 := argv[0]
+	args := argv[1:]
+
+	// Allow executing an installed runtime binary directly under /opt/runtimes/.
+	if strings.HasPrefix(cmd0, hostRuntimeRootPrefix) {
+		if !isSafeHostRuntimePath(cmd0, false) {
+			return invalidArg("invalid runtime binary path %q", cmd0)
+		}
+		return nil
+	}
+
+	switch cmd0 {
+	case "mkdir":
+		sawPath := false
+		for _, a := range args {
+			if strings.HasPrefix(a, "-") {
+				if a != "-p" {
+					return invalidArg("disallowed mkdir flag %q", a)
+				}
+				continue
+			}
+			if !isSafeHostRuntimePath(a, true) {
+				return invalidArg("mkdir path %q must be inside /opt/runtimes/ or /tmp/hosting-panel-rt-*", a)
+			}
+			sawPath = true
+		}
+		if !sawPath {
+			return invalidArg("mkdir requires a target path")
+		}
+		return nil
+
+	case "rm":
+		sawPath := false
+		for _, a := range args {
+			if strings.HasPrefix(a, "-") {
+				if a != "-f" && a != "-rf" && a != "-r" {
+					return invalidArg("disallowed rm flag %q", a)
+				}
+				continue
+			}
+			if !isSafeHostRuntimeRemovePath(a) {
+				return invalidArg("rm path %q must target a versioned directory under /opt/runtimes/<runtime>/<version> or /tmp/hosting-panel-rt-*", a)
+			}
+			sawPath = true
+		}
+		if !sawPath {
+			return invalidArg("rm requires a target path")
+		}
+		return nil
+
+	case "ls":
+		for _, a := range args {
+			if strings.HasPrefix(a, "-") {
+				continue
+			}
+			if ValidatePath(a, true) != nil {
+				return invalidArg("invalid ls path %q", a)
+			}
+			clean := filepath.Clean(a)
+			if clean != "/opt/runtimes" && !strings.HasPrefix(clean, hostRuntimeRootPrefix) &&
+				clean != "/usr/bin" && clean != "/usr/sbin" && clean != "/etc/php" && !strings.HasPrefix(clean, "/etc/php/") {
+				return invalidArg("ls path %q is outside allowed runtime directories", a)
+			}
+		}
+		return nil
+
+	case "curl":
+		sawHTTPS := false
+		sawOut := false
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if a == "-o" || a == "--output" {
+				if i+1 >= len(args) {
+					return invalidArg("curl %s requires a path argument", a)
+				}
+				i++
+				if !isSafeHostRuntimeRemovePath(args[i]) || !strings.HasPrefix(args[i], hostRuntimeTmpPrefix) {
+					return invalidArg("curl output path %q must be inside /tmp/hosting-panel-rt-*", args[i])
+				}
+				sawOut = true
+				continue
+			}
+			if strings.HasPrefix(a, "https://") {
+				sawHTTPS = true
+				continue
+			}
+			if strings.HasPrefix(a, "http://") || strings.HasPrefix(a, "file://") {
+				return invalidArg("curl URL %q must use https://", a)
+			}
+		}
+		if !sawHTTPS || !sawOut {
+			return invalidArg("curl must specify an https:// URL and -o /tmp/hosting-panel-rt-* output path")
+		}
+		return nil
+
+	case "tar":
+		sawArchive := false
+		sawDest := false
+		for i := 0; i < len(args); i++ {
+			a := args[i]
+			if a == "-C" || a == "--directory" {
+				if i+1 >= len(args) {
+					return invalidArg("tar %s requires a destination directory", a)
+				}
+				i++
+				if !isSafeHostRuntimePath(args[i], false) {
+					return invalidArg("tar destination %q must be inside /opt/runtimes/", args[i])
+				}
+				sawDest = true
+				continue
+			}
+			if a == "-f" || a == "-xzf" || a == "-xJf" || a == "-xf" {
+				if i+1 >= len(args) {
+					return invalidArg("tar %s requires an archive path", a)
+				}
+				i++
+				if !strings.HasPrefix(args[i], hostRuntimeTmpPrefix) || ValidatePath(args[i], true) != nil {
+					return invalidArg("tar archive %q must be inside /tmp/hosting-panel-rt-*", args[i])
+				}
+				sawArchive = true
+				continue
+			}
+		}
+		if !sawArchive || !sawDest {
+			return invalidArg("tar must extract an archive from /tmp/hosting-panel-rt-* into /opt/runtimes/")
+		}
+		return nil
+
+	case "sha256sum", "sha512sum", "gpg", "od",
+		"apt-get", "dnf",
+		"dotnet", "node", "npm", "pnpm", "bun", "python3", "go", "php", "php-fpm", "nginx", "which":
+		return nil
+
+	default:
+		return invalidArg("command %q is not permitted for host runtime operations", cmd0)
+	}
+}

@@ -314,6 +314,15 @@ export interface InstalledVersion {
   installed_at?: string;
 }
 
+export interface AvailableVersion {
+  provider_id: ProviderID;
+  version: string;
+  channel: VersionChannel;
+  lts?: boolean;
+  eol?: string;
+  download_url?: string;
+}
+
 export interface InstalledVersionsSnapshot {
   node_id: string;
   versions: InstalledVersion[];

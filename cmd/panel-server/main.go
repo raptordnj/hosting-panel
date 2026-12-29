@@ -74,7 +74,7 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 		Handler:           app.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      60 * time.Second,
+		WriteTimeout:      0, // Disabled so SSE log streams and multi-minute runtime installs are not cut off
 		IdleTimeout:       120 * time.Second,
 	}
 

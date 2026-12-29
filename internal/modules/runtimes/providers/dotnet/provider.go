@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -21,20 +23,38 @@ import (
 )
 
 const (
-	recommendedVersion = "8.0.14"
+	recommendedVersion = "10.0.16"
 	runtimesDotNetRoot = "/opt/runtimes/dotnet"
 )
 
 var (
 	aspNetRuntimeLineRe = regexp.MustCompile(`^Microsoft\.AspNetCore\.App\s+([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9A-Za-z.-]+)?)\s+\[`)
 	dotnetSDKLineRe     = regexp.MustCompile(`^([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:-[0-9A-Za-z.-]+)?)\s+\[`)
+	supportedDotNetRe   = regexp.MustCompile(`^(8|9|10)\.[0-9]+\.[0-9]+$`)
 	safeIdentRe         = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	safeEnvNameRe       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 	safeRIDRe           = regexp.MustCompile(`^[a-z0-9]+-[a-z0-9]+$`)
 	sha256HexRe         = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+	sha512HexRe         = regexp.MustCompile(`^[0-9a-fA-F]{128}$`)
 )
 
 var catalog = []runtimes.AvailableVersion{
+	{
+		ProviderID:  runtimes.ProviderDotNet,
+		Version:     "10.0.405",
+		Channel:     runtimes.ChannelLTS,
+		LTS:         true,
+		EOL:         "2028-11-14",
+		DownloadURL: "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-linux-x64.tar.gz",
+	},
+	{
+		ProviderID:  runtimes.ProviderDotNet,
+		Version:     "10.0.16",
+		Channel:     runtimes.ChannelLTS,
+		LTS:         true,
+		EOL:         "2028-11-14",
+		DownloadURL: "https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/10.0.16/aspnetcore-runtime-10.0.16-linux-x64.tar.gz",
+	},
 	{
 		ProviderID:  runtimes.ProviderDotNet,
 		Version:     "9.0.4",
@@ -201,7 +221,128 @@ func (p *Provider) isAvailable(version string) bool {
 			return true
 		}
 	}
-	return false
+	return supportedDotNetRe.MatchString(version)
+}
+
+func isSDKVersionNumber(version string) bool {
+	parts := strings.Split(version, ".")
+	if len(parts) < 3 {
+		return false
+	}
+	patch, err := strconv.Atoi(parts[2])
+	return err == nil && patch >= 100
+}
+
+func dotNetRIDFromArch(arch string) string {
+	switch strings.ToLower(strings.TrimSpace(arch)) {
+	case "arm64", "aarch64":
+		return "linux-arm64"
+	default:
+		return "linux-x64"
+	}
+}
+
+func dotNetChannel(version string) string {
+	parts := strings.Split(version, ".")
+	if len(parts) >= 2 {
+		return parts[0] + "." + parts[1]
+	}
+	return "10.0"
+}
+
+func fallbackSDKForChannel(channel string) string {
+	switch channel {
+	case "10.0":
+		return "10.0.405"
+	case "9.0":
+		return "9.0.203"
+	default:
+		return "8.0.408"
+	}
+}
+
+type dotnetReleaseFile struct {
+	Name string `json:"name"`
+	RID  string `json:"rid"`
+	URL  string `json:"url"`
+	Hash string `json:"hash"`
+}
+
+type dotnetReleaseComponent struct {
+	Version string              `json:"version"`
+	Files   []dotnetReleaseFile `json:"files"`
+}
+
+type dotnetReleaseEntry struct {
+	ReleaseVersion    string                 `json:"release-version"`
+	ASPNetCoreRuntime dotnetReleaseComponent `json:"aspnetcore-runtime"`
+	SDK               dotnetReleaseComponent `json:"sdk"`
+}
+
+type dotnetChannelReleases struct {
+	LatestSDK string               `json:"latest-sdk"`
+	Releases  []dotnetReleaseEntry `json:"releases"`
+}
+
+// resolveDotNetDownload resolves the official Microsoft CDN tarball URL and optional
+// SHA-512 digest for version/tier/rid. Falls back deterministically when offline.
+func resolveDotNetDownload(ctx context.Context, version, tier, rid string, fetchMetadata bool) (downloadURL, expectedSHA512 string) {
+	channel := dotNetChannel(version)
+	if tier == "sdk" {
+		sdkVer := version
+		if !isSDKVersionNumber(sdkVer) {
+			sdkVer = fallbackSDKForChannel(channel)
+		}
+		downloadURL = fmt.Sprintf("https://builds.dotnet.microsoft.com/dotnet/Sdk/%s/dotnet-sdk-%s-%s.tar.gz", sdkVer, sdkVer, rid)
+	} else {
+		downloadURL = fmt.Sprintf("https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/%s/aspnetcore-runtime-%s-%s.tar.gz", version, version, rid)
+	}
+
+	if !fetchMetadata {
+		return downloadURL, ""
+	}
+
+	metaCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	metaURL := fmt.Sprintf("https://builds.dotnet.microsoft.com/dotnet/release-metadata/%s/releases.json", channel)
+	req, err := http.NewRequestWithContext(metaCtx, http.MethodGet, metaURL, nil)
+	if err != nil {
+		return downloadURL, ""
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return downloadURL, ""
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return downloadURL, ""
+	}
+
+	var doc dotnetChannelReleases
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&doc); err != nil {
+		return downloadURL, ""
+	}
+
+	for _, rel := range doc.Releases {
+		if tier == "sdk" {
+			if rel.SDK.Version == version || rel.ReleaseVersion == version || rel.ASPNetCoreRuntime.Version == version {
+				for _, f := range rel.SDK.Files {
+					if f.RID == rid && strings.HasSuffix(f.URL, ".tar.gz") && !strings.Contains(f.Name, "composite") {
+						return f.URL, strings.ToLower(strings.TrimSpace(f.Hash))
+					}
+				}
+			}
+		} else {
+			if rel.ASPNetCoreRuntime.Version == version || rel.ReleaseVersion == version {
+				for _, f := range rel.ASPNetCoreRuntime.Files {
+					if f.RID == rid && strings.HasSuffix(f.URL, ".tar.gz") && !strings.Contains(f.Name, "composite") && !strings.Contains(f.Name, "targeting-pack") {
+						return f.URL, strings.ToLower(strings.TrimSpace(f.Hash))
+					}
+				}
+			}
+		}
+	}
+	return downloadURL, ""
 }
 
 func (p *Provider) InstallVersion(ctx context.Context, node runtimes.NodeClient, version string, opts runtimes.InstallOptions) (runtimes.InstallResult, error) {
@@ -224,11 +365,15 @@ func (p *Provider) InstallVersion(ctx context.Context, node runtimes.NodeClient,
 	}
 
 	tier := "runtime"
-	if opts.IncludeSDK {
+	if opts.IncludeSDK || isSDKVersionNumber(version) {
 		tier = "sdk"
 	}
 	installDir := filepath.Join(runtimesDotNetRoot, version, tier)
 	binPath := filepath.Join(installDir, "dotnet")
+	rid := dotNetRIDFromArch(osInfo.Arch)
+
+	downloadURL, expectedSHA512 := resolveDotNetDownload(ctx, version, tier, rid, opts.VerifySignature || (opts.IncludeSDK && !isSDKVersionNumber(version)))
+	tmpArchive := fmt.Sprintf("/tmp/hosting-panel-rt-dotnet-%s-%s.tar.gz", version, tier)
 
 	res, err := node.RunCommand(ctx, runtimes.CommandRequest{
 		Command:        []string{"mkdir", "-p", installDir},
@@ -239,6 +384,62 @@ func (p *Provider) InstallVersion(ctx context.Context, node runtimes.NodeClient,
 	}
 	if res.ExitCode != 0 {
 		return runtimes.InstallResult{}, fmt.Errorf("prepare .NET %s directory %s failed (exit %d): %s", tier, installDir, res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+
+	dlRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
+		Command:        []string{"curl", "-fsSL", downloadURL, "-o", tmpArchive},
+		TimeoutSeconds: 600,
+	})
+	if err != nil {
+		return runtimes.InstallResult{}, err
+	}
+	if dlRes.ExitCode != 0 {
+		return runtimes.InstallResult{}, fmt.Errorf("download .NET %s %s (%s) failed (exit %d): %s", tier, version, downloadURL, dlRes.ExitCode, strings.TrimSpace(dlRes.Stderr))
+	}
+	defer func() {
+		_, _ = node.RunCommand(context.Background(), runtimes.CommandRequest{
+			Command:        []string{"rm", "-f", tmpArchive},
+			TimeoutSeconds: 15,
+		})
+	}()
+
+	if opts.VerifySignature && sha512HexRe.MatchString(expectedSHA512) {
+		sumRes, sumErr := node.RunCommand(ctx, runtimes.CommandRequest{
+			Command:        []string{"sha512sum", tmpArchive},
+			TimeoutSeconds: 60,
+		})
+		if sumErr != nil {
+			return runtimes.InstallResult{}, sumErr
+		}
+		if sumRes.ExitCode != 0 {
+			return runtimes.InstallResult{}, fmt.Errorf("verify .NET %s SHA-512 checksum failed (exit %d): %s", version, sumRes.ExitCode, strings.TrimSpace(sumRes.Stderr))
+		}
+		fields := strings.Fields(sumRes.Stdout)
+		if len(fields) == 0 || !strings.EqualFold(fields[0], expectedSHA512) {
+			return runtimes.InstallResult{}, fmt.Errorf("SHA-512 checksum mismatch for .NET %s (%s)", version, downloadURL)
+		}
+	}
+
+	tarRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
+		Command:        []string{"tar", "-xzf", tmpArchive, "-C", installDir},
+		TimeoutSeconds: 300,
+	})
+	if err != nil {
+		return runtimes.InstallResult{}, err
+	}
+	if tarRes.ExitCode != 0 {
+		return runtimes.InstallResult{}, fmt.Errorf("extract .NET %s %s into %s failed (exit %d): %s", tier, version, installDir, tarRes.ExitCode, strings.TrimSpace(tarRes.Stderr))
+	}
+
+	verifyRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
+		Command:        []string{binPath, "--info"},
+		TimeoutSeconds: 30,
+	})
+	if err != nil {
+		return runtimes.InstallResult{}, err
+	}
+	if verifyRes.ExitCode != 0 {
+		return runtimes.InstallResult{}, fmt.Errorf("verify installed .NET binary %s failed (exit %d): %s", binPath, verifyRes.ExitCode, strings.TrimSpace(verifyRes.Stderr))
 	}
 
 	return runtimes.InstallResult{

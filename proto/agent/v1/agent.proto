@@ -21,6 +21,7 @@ service NodeAgentService {
   rpc GetMetrics(GetMetricsRequest) returns (GetMetricsResponse);
   rpc StreamLogs(StreamLogsRequest) returns (stream LogChunk);
   rpc CheckDrift(CheckDriftRequest) returns (CheckDriftResponse);
+  rpc RunHostRuntimeCommand(RunHostRuntimeCommandRequest) returns (RunHostRuntimeCommandResponse);
 }
 
 // --- Shared Resource, Hardening & Upstream Types ---
@@ -433,4 +434,20 @@ message CheckDriftResponse {
   bool drifted = 1;
   repeated DriftItem items = 2;
   int64 checked_at_unix_ms = 3;
+}
+
+// --- 14. RunHostRuntimeCommand ---
+
+message RunHostRuntimeCommandRequest {
+  // Strict argv command slice validated against the node-agent host runtime allowlist.
+  repeated string command = 1;
+  string working_dir = 2;
+  map<string, string> env = 3;
+  int32 timeout_seconds = 4;
+}
+
+message RunHostRuntimeCommandResponse {
+  int32 exit_code = 1;
+  string stdout = 2;
+  string stderr = 3;
 }

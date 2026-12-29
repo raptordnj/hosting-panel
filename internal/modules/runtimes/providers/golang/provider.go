@@ -250,6 +250,52 @@ func (p *Provider) InstallVersion(ctx context.Context, node runtimes.NodeClient,
 		return runtimes.InstallResult{}, fmt.Errorf("prepare Go runtime directory %s failed (exit %d): %s", installDir, res.ExitCode, strings.TrimSpace(res.Stderr))
 	}
 
+	goArch := "amd64"
+	if strings.EqualFold(osInfo.Arch, "arm64") || strings.EqualFold(osInfo.Arch, "aarch64") {
+		goArch = "arm64"
+	}
+	downloadURL := fmt.Sprintf("https://go.dev/dl/go%s.linux-%s.tar.gz", version, goArch)
+	tmpArchive := fmt.Sprintf("/tmp/hosting-panel-rt-go-%s.tar.gz", version)
+
+	dlRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
+		Command:        []string{"curl", "-fsSL", downloadURL, "-o", tmpArchive},
+		TimeoutSeconds: 600,
+	})
+	if err != nil {
+		return runtimes.InstallResult{}, err
+	}
+	if dlRes.ExitCode != 0 {
+		return runtimes.InstallResult{}, fmt.Errorf("download Go %s failed (exit %d): %s", version, dlRes.ExitCode, strings.TrimSpace(dlRes.Stderr))
+	}
+	defer func() {
+		_, _ = node.RunCommand(context.Background(), runtimes.CommandRequest{
+			Command:        []string{"rm", "-f", tmpArchive},
+			TimeoutSeconds: 15,
+		})
+	}()
+
+	tarRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
+		Command:        []string{"tar", "-xzf", tmpArchive, "--strip-components=1", "-C", installDir},
+		TimeoutSeconds: 300,
+	})
+	if err != nil {
+		return runtimes.InstallResult{}, err
+	}
+	if tarRes.ExitCode != 0 {
+		return runtimes.InstallResult{}, fmt.Errorf("extract Go %s into %s failed (exit %d): %s", version, installDir, tarRes.ExitCode, strings.TrimSpace(tarRes.Stderr))
+	}
+
+	verifyRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
+		Command:        []string{binPath, "version"},
+		TimeoutSeconds: 30,
+	})
+	if err != nil {
+		return runtimes.InstallResult{}, err
+	}
+	if verifyRes.ExitCode != 0 {
+		return runtimes.InstallResult{}, fmt.Errorf("verify Go binary %s failed (exit %d): %s", binPath, verifyRes.ExitCode, strings.TrimSpace(verifyRes.Stderr))
+	}
+
 	return runtimes.InstallResult{
 		ProviderID:  runtimes.ProviderGo,
 		Version:     version,
