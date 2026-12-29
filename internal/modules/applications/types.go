@@ -329,6 +329,23 @@ type UpdateAppRequest struct {
 	Resources       *ResourceLimits  `json:"resources,omitempty"`
 }
 
+// CloneToStagingRequest carries inputs for cloning a production application into an
+// isolated staging application within the exact same (ZoneID, SubzoneID) scope.
+type CloneToStagingRequest struct {
+	Name            string            `json:"name,omitempty"`
+	Slug            string            `json:"slug,omitempty"`
+	PrimaryDomain   string            `json:"primary_domain"`
+	Domains         []string          `json:"domains,omitempty"`
+	Port            int               `json:"port,omitempty"`
+	TargetNodeID    string            `json:"target_node_id,omitempty"`
+	BuildNodeID     string            `json:"build_node_id,omitempty"`
+	Resources       *ResourceLimits   `json:"resources,omitempty"`
+	MigrationPolicy MigrationPolicy   `json:"migration_policy,omitempty"`
+	CloneSecrets    bool              `json:"clone_secrets,omitempty"`
+	Secrets         map[string]string `json:"secrets,omitempty"`
+	DBAttachment    *AttachDBRequest  `json:"db_attachment,omitempty"`
+}
+
 // RegisterDBEngineRequest registers a managed database/cache engine (global_admin only).
 type RegisterDBEngineRequest struct {
 	Name       string       `json:"name"`

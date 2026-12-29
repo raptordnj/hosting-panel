@@ -18,6 +18,7 @@ import (
 	"github.com/hosting-panel/hosting-panel/internal/modules/tenancy"
 	"github.com/hosting-panel/hosting-panel/internal/modules/workflows"
 	"github.com/hosting-panel/hosting-panel/internal/platform/httpkit"
+	"github.com/hosting-panel/hosting-panel/internal/services/orchestrator"
 )
 
 // Compile-time checks verifying every cross-module adapter satisfies its narrow consumer port.
@@ -33,6 +34,7 @@ var (
 	_ applications.RuntimeCatalog  = (*appRuntimeCatalogAdapter)(nil)
 	_ workflows.Authorizer         = (*workflowsAuthorizerAdapter)(nil)
 	_ workflows.AppLookup          = (*workflowAppLookupAdapter)(nil)
+	_ workflows.ReleaseLookup      = (*workflowReleaseLookupAdapter)(nil)
 )
 
 // newAuditAuthorizer wires identity's global audit authorization check directly to
@@ -681,12 +683,48 @@ func (a *workflowAppLookupAdapter) GetAppScope(ctx context.Context, appID string
 		s := *app.SubzoneID
 		subzoneID = &s
 	}
+	var stagingOfAppID *string
+	if app.StagingOfAppID != nil && *app.StagingOfAppID != "" {
+		s := *app.StagingOfAppID
+		stagingOfAppID = &s
+	}
 	return workflows.AppScope{
-		AppID:        app.ID,
-		ZoneID:       app.ZoneID,
-		SubzoneID:    subzoneID,
-		TargetNodeID: app.TargetNodeID,
+		AppID:           app.ID,
+		ZoneID:          app.ZoneID,
+		SubzoneID:       subzoneID,
+		TargetNodeID:    app.TargetNodeID,
+		StagingOfAppID:  stagingOfAppID,
+		ActiveReleaseID: app.ActiveReleaseID,
+		MigrationPolicy: string(app.MigrationPolicy),
 	}, nil
+}
+
+type activeReleaseReader interface {
+	GetActiveRelease(ctx context.Context, appID string) (orchestrator.ReleaseRecord, bool, error)
+}
+
+type workflowReleaseLookupAdapter struct {
+	releases activeReleaseReader
+}
+
+func newWorkflowReleaseLookupAdapter(releases activeReleaseReader) *workflowReleaseLookupAdapter {
+	return &workflowReleaseLookupAdapter{releases: releases}
+}
+
+func (a *workflowReleaseLookupAdapter) GetActiveRelease(ctx context.Context, appID string) (workflows.ReleaseInfo, bool, error) {
+	if a == nil || a.releases == nil {
+		return workflows.ReleaseInfo{}, false, nil
+	}
+	rec, ok, err := a.releases.GetActiveRelease(ctx, appID)
+	if err != nil || !ok {
+		return workflows.ReleaseInfo{}, ok, err
+	}
+	return workflows.ReleaseInfo{
+		ReleaseID:      rec.ReleaseID,
+		CommitSHA:      rec.CommitSHA,
+		ArtifactBlobID: rec.BlobKey,
+		ArtifactSHA256: rec.ArtifactSHA256,
+	}, true, nil
 }
 
 func sortedSetKeys(set map[string]struct{}) []string {

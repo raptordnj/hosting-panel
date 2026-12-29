@@ -84,6 +84,7 @@ type Dependencies struct {
 	Invalidator CacheInvalidator
 	DLQ         DLQPublisher
 	AppHydrator AppHydrator
+	AuditSink   AuditSink
 }
 
 // Orchestrator executes durable checkpointed deployment and rollback sagas with

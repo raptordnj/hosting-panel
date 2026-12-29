@@ -819,18 +819,20 @@ func TestModularMonolithEndToEndTwoReplicas(t *testing.T) {
 		}
 	})
 
-	// 10. Verify runtimes L1-only catalog (DisableL2: true) + applications.Service.CountDependentApps wiring + preflight.
+	// 10. Verify all 7 providers registered at startup + L1-only catalog (DisableL2: true) + applications.Service.CountDependentApps wiring + preflight.
 	t.Run("RuntimesL1OnlyCatalogUsageCounterAndPreflight", func(t *testing.T) {
-		if err := replicaA.RuntimeRegistry().Register(stubNodeJSProvider{}); err != nil {
-			t.Fatalf("register stub nodejs provider: %v", err)
+		if got := len(replicaA.RuntimeRegistry().All()); got != 7 {
+			t.Fatalf("expected all 7 runtime providers registered at startup, got %d", got)
 		}
 
 		resp, body := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/runtimes/matrix", nil, tokenResp.RawToken, nil)
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("GET /api/v1/runtimes/matrix: status=%d body=%s", resp.StatusCode, string(body))
 		}
-		if !strings.Contains(string(body), `"provider_id":"nodejs"`) {
-			t.Fatalf("expected nodejs matrix entry in response, got %s", string(body))
+		for _, pid := range []string{"static", "proxy", "go", "dotnet", "nodejs", "python", "php"} {
+			if !strings.Contains(string(body), `"provider_id":"`+pid+`"`) {
+				t.Fatalf("expected %s matrix entry in response, got %s", pid, string(body))
+			}
 		}
 		exists, err := cacheClient.Exists(ctx, runtimes.MatrixCacheKey).Result()
 		if err != nil {
@@ -974,6 +976,91 @@ func TestModularMonolithEndToEndTwoReplicas(t *testing.T) {
 			t.Fatalf("expected 404 for unauthorized workflow lookup, got %d", resp.StatusCode)
 		}
 	})
+
+	// 12. Verify Staging Clone & One-Click Promotion end-to-end across real Postgres + Valkey.
+	t.Run("StagingCloneAndOneClickPromoteEndToEnd", func(t *testing.T) {
+		// Fail-closed 404 when out-of-scope user attempts to clone direct zone app.
+		resp404, _ := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/apps/"+appDirect.ID+"/staging/clone", &sessSub1Only, "", applications.CloneToStagingRequest{
+			Slug:          "unauth-clone",
+			PrimaryDomain: "unauth-stg.acme.example",
+		})
+		if resp404.StatusCode != http.StatusNotFound {
+			t.Fatalf("out-of-scope staging clone expected 404, got %d", resp404.StatusCode)
+		}
+
+		// Authorized zone_only user clones appDirect into isolated staging app with fresh secrets.
+		respClone, cloneBody := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/apps/"+appDirect.ID+"/staging/clone", &sessZoneOnly, "", applications.CloneToStagingRequest{
+			Slug:          "api-direct-staging",
+			PrimaryDomain: "staging-api.acme.example",
+			Port:          18105,
+			CloneSecrets:  true,
+			Secrets: map[string]string{
+				"STAGING_ONLY": "true",
+			},
+		})
+		if respClone.StatusCode != http.StatusCreated {
+			t.Fatalf("POST staging/clone expected 201, got %d: %s", respClone.StatusCode, string(cloneBody))
+		}
+		assertNoStoreHeaders(t, respClone, "POST /api/v1/apps/{id}/staging/clone")
+
+		var stagingApp applications.AppSpec
+		if err := json.Unmarshal(cloneBody, &stagingApp); err != nil {
+			t.Fatalf("decode staging app: %v", err)
+		}
+		if stagingApp.StagingOfAppID == nil || *stagingApp.StagingOfAppID != appDirect.ID {
+			t.Fatalf("expected StagingOfAppID=%q, got %v", appDirect.ID, stagingApp.StagingOfAppID)
+		}
+
+		// Promoting a non-staging app fails closed with 404.
+		respNotStg, _ := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/apps/"+appDirect.ID+"/staging/promote", &sessZoneOnly, "", workflows.StagingPromoteRequest{
+			IdempotencyKey: "promote-non-staging",
+			CommitSHA:      "abc123",
+		})
+		if respNotStg.StatusCode != http.StatusNotFound {
+			t.Fatalf("promoting non-staging app expected 404, got %d", respNotStg.StatusCode)
+		}
+
+		// Seed a verified active release for stagingApp in deployments_releases.
+		if _, err := pgPool.Exec(ctx, `
+			INSERT INTO deployments_releases (
+				id, app_id, version_seq, source_type, source_ref, artifact_key, artifact_sha256,
+				status, is_active, irreversible_migration, created_by
+			) VALUES (
+				'rel_stg_verified_1', $1, 1, 'orchestrator', 'verified-stg-sha-999',
+				'artifacts/staging/rel1.tar.gz', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+				'active', TRUE, FALSE, 'admin'
+			)
+		`, stagingApp.ID); err != nil {
+			t.Fatalf("seed verified staging release: %v", err)
+		}
+
+		// Authorized one-click promote enqueues durable DEPLOY_APP for production appDirect!
+		respPromote, promoteBody := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/apps/"+stagingApp.ID+"/staging/promote", &sessZoneOnly, "", workflows.StagingPromoteRequest{
+			IdempotencyKey: "promote-e2e-001",
+		})
+		if respPromote.StatusCode != http.StatusAccepted {
+			t.Fatalf("POST staging/promote expected 202, got %d: %s", respPromote.StatusCode, string(promoteBody))
+		}
+		assertNoStoreHeaders(t, respPromote, "POST /api/v1/apps/{id}/staging/promote")
+
+		var promotedWF workflows.Workflow
+		if err := json.Unmarshal(promoteBody, &promotedWF); err != nil {
+			t.Fatalf("decode promoted workflow: %v", err)
+		}
+		if promotedWF.Kind != workflows.KindDeployApp || promotedWF.AppID != appDirect.ID {
+			t.Fatalf("expected promoted DEPLOY_APP targeting %s, got %+v", appDirect.ID, promotedWF)
+		}
+		var deployReq workflows.DeployRequest
+		if err := json.Unmarshal(promotedWF.Payload, &deployReq); err != nil {
+			t.Fatalf("decode promoted payload: %v", err)
+		}
+		if deployReq.CommitSHA != "verified-stg-sha-999" ||
+			deployReq.ArtifactBlobID != "artifacts/staging/rel1.tar.gz" ||
+			deployReq.PromotedFromAppID != stagingApp.ID ||
+			deployReq.PromotedFromReleaseID != "rel_stg_verified_1" {
+			t.Fatalf("unexpected promoted deploy payload: %+v", deployReq)
+		}
+	})
 }
 
 type lockedBuffer struct {
@@ -1055,65 +1142,5 @@ func TestMainRunStartupLogsAndGracefulShutdown(t *testing.T) {
 	}
 }
 
-type stubNodeJSProvider struct{}
+	// Clean end of server_test.go (all 7 real runtime providers registered in wire.go).
 
-func (stubNodeJSProvider) ID() runtimes.ProviderID { return runtimes.ProviderNodeJS }
-
-func (stubNodeJSProvider) SupportedDistros() []runtimes.DistroCompatibilityMatrix {
-	return []runtimes.DistroCompatibilityMatrix{
-		{
-			ProviderID:    runtimes.ProviderNodeJS,
-			DistroID:      "ubuntu",
-			DistroVersion: "24.04",
-			Arch:          "amd64",
-			Support:       runtimes.SupportTier1,
-			MinVersion:    "20.0.0",
-		},
-	}
-}
-
-func (stubNodeJSProvider) DetectInstalledVersions(context.Context, runtimes.NodeClient) ([]runtimes.InstalledVersion, error) {
-	return nil, nil
-}
-func (stubNodeJSProvider) DiscoverAvailableVersions(context.Context, runtimes.VersionChannel) ([]runtimes.AvailableVersion, error) {
-	return nil, nil
-}
-func (stubNodeJSProvider) InstallVersion(context.Context, runtimes.NodeClient, string, runtimes.InstallOptions) (runtimes.InstallResult, error) {
-	return runtimes.InstallResult{}, nil
-}
-func (stubNodeJSProvider) UninstallVersion(context.Context, runtimes.NodeClient, string, runtimes.UninstallOptions) error {
-	return nil
-}
-func (stubNodeJSProvider) UpgradeVersion(context.Context, runtimes.NodeClient, string, string, runtimes.UpgradeOptions) (runtimes.UpgradeResult, error) {
-	return runtimes.UpgradeResult{}, nil
-}
-func (stubNodeJSProvider) ReportCompatibility(osInfo runtimes.OSReleaseInfo) runtimes.CompatibilityReport {
-	return runtimes.CompatibilityReport{ProviderID: runtimes.ProviderNodeJS, OS: osInfo, Supported: true, Support: runtimes.SupportTier1}
-}
-func (stubNodeJSProvider) ValidateRequirements(context.Context, runtimes.AppSpec, runtimes.HostState) (runtimes.ValidationReport, error) {
-	return runtimes.ValidationReport{Valid: true}, nil
-}
-func (stubNodeJSProvider) ConfigureEnvironment(context.Context, runtimes.AppContext) (runtimes.EnvConfigResult, error) {
-	return runtimes.EnvConfigResult{}, nil
-}
-func (stubNodeJSProvider) BuildApplication(context.Context, runtimes.AppContext, string, runtimes.LogSink) (runtimes.BuildArtifact, error) {
-	return runtimes.BuildArtifact{}, nil
-}
-func (stubNodeJSProvider) ProvisionService(context.Context, runtimes.AppContext, runtimes.ReleaseContext) (runtimes.ServiceUnitSpec, error) {
-	return runtimes.ServiceUnitSpec{}, nil
-}
-func (stubNodeJSProvider) GenerateNginxConfig(context.Context, runtimes.AppContext, runtimes.UpstreamTarget) (runtimes.NginxSiteSpec, error) {
-	return runtimes.NginxSiteSpec{}, nil
-}
-func (stubNodeJSProvider) GetHealthProbeDefaults(runtimes.AppContext) runtimes.HealthProbeConfig {
-	return runtimes.HealthProbeConfig{}
-}
-func (stubNodeJSProvider) ManageLifecycle(context.Context, runtimes.AppContext, runtimes.LifecycleAction) error {
-	return nil
-}
-func (stubNodeJSProvider) GetRuntimeMetrics(context.Context, runtimes.AppContext) (runtimes.RuntimeMetrics, error) {
-	return runtimes.RuntimeMetrics{}, nil
-}
-func (stubNodeJSProvider) PrepareRollback(context.Context, runtimes.AppContext, runtimes.ReleaseContext) error {
-	return nil
-}
