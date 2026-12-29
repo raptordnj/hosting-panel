@@ -381,3 +381,117 @@ func TestTokenRevocationPreventsCrossUserIDOR(t *testing.T) {
 		t.Fatalf("expected user A's token to remain valid, got %v", err)
 	}
 }
+
+func TestAuditEndpointPreventsCrossUserLeakage(t *testing.T) {
+	mux, svc, userA := setupTestMux(t)
+	userB, err := svc.CreateUser(context.Background(), identity.CreateUserInput{
+		Email:    "viewer@example.com",
+		Password: "viewer-password-123",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser B: %v", err)
+	}
+
+	// User A logs in and generates audit events.
+	_, _ = loginViaHTTP(t, mux, "operator@example.com", "super-secret-password")
+
+	// User B logs in.
+	cookieB, _ := loginViaHTTP(t, mux, "viewer@example.com", "viewer-password-123")
+
+	// User B calls GET /api/v1/audit with no filter -> must ONLY receive User B's logs.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/audit", nil)
+	req.AddCookie(cookieB)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	assertNoStoreHeaders(t, "GET /api/v1/audit (user B)", rec.Result())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/audit expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Items []identity.AuditLog `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode audit response: %v", err)
+	}
+	if len(resp.Items) == 0 {
+		t.Fatal("expected at least User B's own login audit log")
+	}
+	for _, entry := range resp.Items {
+		if entry.ActorUserID != userB.ID {
+			t.Fatalf("cross-tenant audit leak: user B saw entry for actor %q (%s)", entry.ActorUserID, entry.ActorEmail)
+		}
+	}
+
+	// User B explicitly requesting User A's audit logs -> 403 Forbidden.
+	reqOther := httptest.NewRequest(http.MethodGet, "/api/v1/audit?actor_user_id="+userA.ID, nil)
+	reqOther.AddCookie(cookieB)
+	recOther := httptest.NewRecorder()
+	mux.ServeHTTP(recOther, reqOther)
+	assertNoStoreHeaders(t, "GET /api/v1/audit?actor_user_id=userA", recOther.Result())
+	if recOther.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when user B queries user A audit logs, got %d", recOther.Code)
+	}
+
+	// WithAuditAuthorizer granting global read to userA allows cross-user audit reads.
+	globalMux := http.NewServeMux()
+	identityhttp.RegisterRoutes(globalMux, svc, identityhttp.WithAuditAuthorizer(func(_ context.Context, p httpkit.Principal) (bool, error) {
+		return p.UserID == userA.ID, nil
+	}))
+	cookieA, _ := loginViaHTTP(t, globalMux, "operator@example.com", "super-secret-password")
+
+	reqGlobal := httptest.NewRequest(http.MethodGet, "/api/v1/audit?actor_user_id="+userB.ID, nil)
+	reqGlobal.AddCookie(cookieA)
+	recGlobal := httptest.NewRecorder()
+	globalMux.ServeHTTP(recGlobal, reqGlobal)
+	assertNoStoreHeaders(t, "GET /api/v1/audit (global auditor)", recGlobal.Result())
+	if recGlobal.Code != http.StatusOK {
+		t.Fatalf("global auditor GET /api/v1/audit expected 200, got %d: %s", recGlobal.Code, recGlobal.Body.String())
+	}
+	var globalResp struct {
+		Items []identity.AuditLog `json:"items"`
+	}
+	if err := json.Unmarshal(recGlobal.Body.Bytes(), &globalResp); err != nil {
+		t.Fatalf("decode global audit response: %v", err)
+	}
+	if len(globalResp.Items) == 0 || globalResp.Items[0].ActorUserID != userB.ID {
+		t.Fatalf("expected global auditor to see user B logs, got %+v", globalResp.Items)
+	}
+}
+
+func TestBearerTokenCannotMintOrRevokeAPITokens(t *testing.T) {
+	mux, svc, user := setupTestMux(t)
+
+	readOnlyTok, err := svc.CreateAPIToken(context.Background(), identity.CreateAPITokenInput{
+		UserID: user.ID,
+		Name:   "readonly-ci",
+		Scopes: []string{"apps:read"},
+	})
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+
+	// Read-only Bearer token MUST NOT be able to mint a new elevated API token.
+	reqMint := httptest.NewRequest(http.MethodPost, "/api/v1/auth/tokens", strings.NewReader(`{"name":"escalated","scopes":["global:admin"]}`))
+	reqMint.Header.Set("Authorization", "Bearer "+readOnlyTok.RawToken)
+	recMint := httptest.NewRecorder()
+	mux.ServeHTTP(recMint, reqMint)
+	assertNoStoreHeaders(t, "POST /api/v1/auth/tokens (bearer)", recMint.Result())
+	if recMint.Code != http.StatusForbidden {
+		t.Fatalf("Bearer POST /api/v1/auth/tokens expected 403, got %d: %s", recMint.Code, recMint.Body.String())
+	}
+
+	// Bearer token MUST NOT be able to revoke API tokens.
+	reqRevoke := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/tokens/"+readOnlyTok.Token.ID, nil)
+	reqRevoke.Header.Set("Authorization", "Bearer "+readOnlyTok.RawToken)
+	recRevoke := httptest.NewRecorder()
+	mux.ServeHTTP(recRevoke, reqRevoke)
+	assertNoStoreHeaders(t, "DELETE /api/v1/auth/tokens/{id} (bearer)", recRevoke.Result())
+	if recRevoke.Code != http.StatusForbidden {
+		t.Fatalf("Bearer DELETE /api/v1/auth/tokens/{id} expected 403, got %d: %s", recRevoke.Code, recRevoke.Body.String())
+	}
+
+	// Original token must remain valid.
+	if _, err := svc.ValidateAPIToken(context.Background(), readOnlyTok.RawToken); err != nil {
+		t.Fatalf("expected original token to remain valid, got %v", err)
+	}
+}

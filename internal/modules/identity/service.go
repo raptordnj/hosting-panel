@@ -356,14 +356,16 @@ func (s *service) RevokeUserAPIToken(ctx context.Context, userID, tokenID string
 	if strings.TrimSpace(userID) == "" || strings.TrimSpace(tokenID) == "" {
 		return fmt.Errorf("%w: user_id and token_id are required", ErrInvalidInput)
 	}
-	if ext, ok := s.repo.(APITokenStoreExt); ok {
-		tok, err := ext.GetAPITokenByID(ctx, tokenID)
-		if err != nil {
-			return err
-		}
-		if tok.UserID != userID {
-			return ErrNotFound
-		}
+	ext, ok := s.repo.(APITokenStoreExt)
+	if !ok {
+		return fmt.Errorf("%w: repository does not support token ownership verification", ErrForbidden)
+	}
+	tok, err := ext.GetAPITokenByID(ctx, tokenID)
+	if err != nil {
+		return err
+	}
+	if tok.UserID != userID {
+		return ErrNotFound
 	}
 	return s.repo.RevokeAPIToken(ctx, tokenID, s.now().UTC())
 }

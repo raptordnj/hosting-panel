@@ -380,3 +380,80 @@ func TestMemoryRepositoryConcurrentAccess(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// baseOnlyRepository intentionally implements only identity.Repository without
+// identity.APITokenStoreExt to verify fail-closed ownership checks.
+type baseOnlyRepository struct {
+	inner identity.Repository
+}
+
+func (b baseOnlyRepository) CreateUser(ctx context.Context, user identity.User) error {
+	return b.inner.CreateUser(ctx, user)
+}
+func (b baseOnlyRepository) GetUserByEmail(ctx context.Context, email string) (identity.User, error) {
+	return b.inner.GetUserByEmail(ctx, email)
+}
+func (b baseOnlyRepository) GetUserByID(ctx context.Context, id string) (identity.User, error) {
+	return b.inner.GetUserByID(ctx, id)
+}
+func (b baseOnlyRepository) CreateSession(ctx context.Context, session identity.Session) error {
+	return b.inner.CreateSession(ctx, session)
+}
+func (b baseOnlyRepository) GetSessionByHash(ctx context.Context, tokenHash string) (identity.Session, error) {
+	return b.inner.GetSessionByHash(ctx, tokenHash)
+}
+func (b baseOnlyRepository) RevokeSession(ctx context.Context, sessionID string, revokedAt time.Time) error {
+	return b.inner.RevokeSession(ctx, sessionID, revokedAt)
+}
+func (b baseOnlyRepository) CreateAPIToken(ctx context.Context, token identity.APIToken) error {
+	return b.inner.CreateAPIToken(ctx, token)
+}
+func (b baseOnlyRepository) GetAPITokenByHash(ctx context.Context, tokenHash string) (identity.APIToken, error) {
+	return b.inner.GetAPITokenByHash(ctx, tokenHash)
+}
+func (b baseOnlyRepository) RevokeAPIToken(ctx context.Context, tokenID string, revokedAt time.Time) error {
+	return b.inner.RevokeAPIToken(ctx, tokenID, revokedAt)
+}
+func (b baseOnlyRepository) InsertAuditLog(ctx context.Context, entry identity.AuditLog) error {
+	return b.inner.InsertAuditLog(ctx, entry)
+}
+func (b baseOnlyRepository) ListAuditLogs(ctx context.Context, filter identity.AuditLogFilter) ([]identity.AuditLog, error) {
+	return b.inner.ListAuditLogs(ctx, filter)
+}
+
+func TestRevokeUserAPITokenFailsClosedWithoutOwnershipStore(t *testing.T) {
+	ctx := context.Background()
+	mem := identity.NewMemoryRepository()
+	svc := identity.NewService(baseOnlyRepository{inner: mem})
+
+	userA, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "a@example.com",
+		Password: "password-a",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser A: %v", err)
+	}
+	userB, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "b@example.com",
+		Password: "password-b",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser B: %v", err)
+	}
+	tokA, err := svc.CreateAPIToken(ctx, identity.CreateAPITokenInput{
+		UserID: userA.ID,
+		Name:   "a-token",
+		Scopes: []string{"apps:read"},
+	})
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+
+	if err := svc.RevokeUserAPIToken(ctx, userB.ID, tokA.Token.ID); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when repo lacks ownership verification, got %v", err)
+	}
+	// Token must remain active (fail closed).
+	if _, err := svc.ValidateAPIToken(ctx, tokA.RawToken); err != nil {
+		t.Fatalf("expected token A to remain valid after failed revocation, got %v", err)
+	}
+}

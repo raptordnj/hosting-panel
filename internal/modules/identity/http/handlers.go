@@ -1,6 +1,7 @@
 package identityhttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -16,17 +17,30 @@ import (
 
 const maxRequestBodyBytes = 64 << 10 // 64 KiB
 
+// AuditAuthorizer reports whether principal is permitted to read platform-wide
+// audit logs across all users (e.g. global_admin or global_auditor).
+type AuditAuthorizer func(ctx context.Context, principal httpkit.Principal) (bool, error)
+
 // Option customizes HTTP route behavior for the identity module.
 type Option func(*routeConfig)
 
 type routeConfig struct {
 	secureCookie bool
+	auditAuthz   AuditAuthorizer
 }
 
 // WithSecureCookie toggles the Secure flag on the session cookie (defaults to true).
 func WithSecureCookie(secure bool) Option {
 	return func(c *routeConfig) {
 		c.secureCookie = secure
+	}
+}
+
+// WithAuditAuthorizer configures a global audit read check for GET /api/v1/audit.
+// When unset, callers may only read their own audit logs (fail closed).
+func WithAuditAuthorizer(fn AuditAuthorizer) Option {
+	return func(c *routeConfig) {
+		c.auditAuthz = fn
 	}
 }
 
@@ -250,6 +264,10 @@ func (h *handlers) handleTokens(w http.ResponseWriter, r *http.Request) {
 		})
 
 	case http.MethodPost:
+		if method, _ := AuthMethodFromContext(r.Context()); method != AuthMethodSession {
+			httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "api token creation requires an interactive session")
+			return
+		}
 		var req createTokenRequest
 		if err := decodeJSONBody(w, r, &req); err != nil {
 			httpkit.WriteProblem(w, http.StatusBadRequest, "Bad Request", "invalid JSON request body")
@@ -309,6 +327,10 @@ func (h *handlers) handleTokenByID(w http.ResponseWriter, r *http.Request) {
 		httpkit.WriteProblem(w, http.StatusUnauthorized, "Unauthorized", "authentication required")
 		return
 	}
+	if method, _ := AuthMethodFromContext(r.Context()); method != AuthMethodSession {
+		httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "api token revocation requires an interactive session")
+		return
+	}
 
 	tokenID := strings.TrimSpace(r.PathValue("id"))
 	if tokenID == "" {
@@ -319,6 +341,10 @@ func (h *handlers) handleTokenByID(w http.ResponseWriter, r *http.Request) {
 	if err := h.svc.RevokeUserAPIToken(r.Context(), principal.UserID, tokenID); err != nil {
 		if errors.Is(err, identity.ErrNotFound) {
 			httpkit.WriteProblem(w, http.StatusNotFound, "Not Found", "api token not found")
+			return
+		}
+		if errors.Is(err, identity.ErrForbidden) {
+			httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "token ownership verification unavailable")
 			return
 		}
 		if errors.Is(err, identity.ErrInvalidInput) {
@@ -347,11 +373,34 @@ func (h *handlers) handleAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	principal, ok := httpkit.PrincipalFromContext(r.Context())
+	if !ok {
+		httpkit.WriteProblem(w, http.StatusUnauthorized, "Unauthorized", "authentication required")
+		return
+	}
+
+	allowGlobal := false
+	if h.cfg.auditAuthz != nil {
+		allowed, err := h.cfg.auditAuthz(r.Context(), principal)
+		if err != nil {
+			httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "audit authorization check failed")
+			return
+		}
+		allowGlobal = allowed
+	}
+
 	q := r.URL.Query()
 	filter := identity.AuditLogFilter{
 		ActorUserID:  strings.TrimSpace(q.Get("actor_user_id")),
 		Action:       strings.TrimSpace(q.Get("action")),
 		ResourceType: strings.TrimSpace(q.Get("resource_type")),
+	}
+	if !allowGlobal {
+		if filter.ActorUserID != "" && filter.ActorUserID != principal.UserID {
+			httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "cannot access audit logs for another user")
+			return
+		}
+		filter.ActorUserID = principal.UserID
 	}
 	if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
 		n, err := strconv.Atoi(rawLimit)
