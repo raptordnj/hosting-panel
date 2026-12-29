@@ -155,3 +155,188 @@ func FuzzNginxSiteRejectsInjection(f *testing.F) {
 		}
 	})
 }
+
+func TestNginxStaticMatchesGolden(t *testing.T) {
+	mgr := nginx.NewManager(t.TempDir(), t.TempDir(), nil)
+	spec := nginx.SiteSpec{
+		AppID:             "app_static1",
+		ServerNames:       []string{"docs.example.com", "www.docs.example.com"},
+		UpstreamKind:      nginx.UpstreamStatic,
+		StaticRoot:        "/srv/apps/app_static1/current/dist",
+		SPAFallback:       true,
+		EnableCompression: true,
+		TLSEnabled:        true,
+		TLSCertPath:       "/etc/platform/certs/app_static1/fullchain.pem",
+		TLSKeyPath:        "/etc/platform/certs/app_static1/privkey.pem",
+		ForceHTTPS:        true,
+		HSTSEnabled:       true,
+		ACMEChallengeRoot: "/var/www/acme-challenge",
+		ClientMaxBodyMB:   10,
+		ExtraHeaders: map[string]string{
+			"X-Content-Type-Options": "nosniff",
+			"X-Frame-Options":        "SAMEORIGIN",
+		},
+	}
+
+	got, err := mgr.RenderSite(spec)
+	if err != nil {
+		t.Fatalf("RenderSite(static) failed: %v", err)
+	}
+
+	wantBytes, err := os.ReadFile("nginx_static.golden")
+	if err != nil {
+		t.Fatalf("read nginx_static.golden: %v", err)
+	}
+	want := string(wantBytes)
+	if got != want {
+		t.Fatalf("nginx static site does not match golden:\n--- GOT ---\n%s\n--- WANT ---\n%s", got, want)
+	}
+}
+
+func TestNginxProxyMatchesGolden(t *testing.T) {
+	mgr := nginx.NewManager(t.TempDir(), t.TempDir(), nil)
+	spec := nginx.SiteSpec{
+		AppID:             "app_proxy1",
+		ServerNames:       []string{"api.example.com"},
+		UpstreamKind:      nginx.UpstreamProxyPool,
+		PoolAddresses:     []string{"10.0.1.10:8080", "10.0.1.11:8080"},
+		GRPCEnabled:       true,
+		RateLimitRPS:      50,
+		TLSEnabled:        true,
+		TLSCertPath:       "/etc/platform/certs/app_proxy1/fullchain.pem",
+		TLSKeyPath:        "/etc/platform/certs/app_proxy1/privkey.pem",
+		ForceHTTPS:        true,
+		HSTSEnabled:       true,
+		ACMEChallengeRoot: "/var/www/acme-challenge",
+		ProxyReadTimeout:  90,
+		ClientMaxBodyMB:   50,
+		ExtraHeaders: map[string]string{
+			"X-Content-Type-Options": "nosniff",
+			"X-Proxy-Tier":           "edge",
+		},
+	}
+
+	got, err := mgr.RenderSite(spec)
+	if err != nil {
+		t.Fatalf("RenderSite(proxy) failed: %v", err)
+	}
+
+	wantBytes, err := os.ReadFile("nginx_proxy.golden")
+	if err != nil {
+		t.Fatalf("read nginx_proxy.golden: %v", err)
+	}
+	want := string(wantBytes)
+	if got != want {
+		t.Fatalf("nginx proxy site does not match golden:\n--- GOT ---\n%s\n--- WANT ---\n%s", got, want)
+	}
+
+	// Verify HTTP+WebSocket proxy pool also renders cleanly without gRPC.
+	wsSpec := spec
+	wsSpec.GRPCEnabled = false
+	wsSpec.WebSocketEnabled = true
+	wsGot, err := mgr.RenderSite(wsSpec)
+	if err != nil {
+		t.Fatalf("RenderSite(proxy ws) failed: %v", err)
+	}
+	if !strings.Contains(wsGot, "proxy_pass http://pool_app_proxy1;") {
+		t.Errorf("expected proxy_pass http://pool_app_proxy1; in ws proxy output:\n%s", wsGot)
+	}
+	if !strings.Contains(wsGot, "proxy_set_header Upgrade $http_upgrade;") {
+		t.Errorf("expected WebSocket Upgrade header in ws proxy output:\n%s", wsGot)
+	}
+}
+
+func TestNginxExtendedFieldsRejectInjection(t *testing.T) {
+	mgr := nginx.NewManager(t.TempDir(), t.TempDir(), nil)
+
+	maliciousPayloads := []string{
+		"10.0.0.1:8080;\nreturn 200;",
+		"10.0.0.1:8080; include /etc/passwd;",
+		"10.0.0.1:8080} server {",
+		"../etc/shadow",
+		"$(whoami):8080",
+		"10.0.0.1:8080\x00evil",
+	}
+
+	for _, payload := range maliciousPayloads {
+		// PoolAddresses injection
+		badPool := nginx.SiteSpec{
+			AppID:         "app_proxy1",
+			ServerNames:   []string{"api.example.com"},
+			UpstreamKind:  nginx.UpstreamProxyPool,
+			PoolAddresses: []string{"10.0.1.10:8080", payload},
+		}
+		if _, err := mgr.RenderSite(badPool); err == nil {
+			t.Errorf("expected RenderSite to reject malicious PoolAddresses entry %q", payload)
+		}
+
+		// StaticLocations key and value injection
+		badLocKey := nginx.SiteSpec{
+			AppID:           "app_static1",
+			ServerNames:     []string{"docs.example.com"},
+			UpstreamKind:    nginx.UpstreamStatic,
+			StaticRoot:      "/srv/apps/app_static1/current/dist",
+			StaticLocations: map[string]string{"/" + payload: "/srv/apps/app_static1/assets/"},
+		}
+		if _, err := mgr.RenderSite(badLocKey); err == nil {
+			t.Errorf("expected RenderSite to reject malicious StaticLocations key %q", payload)
+		}
+
+		badLocVal := nginx.SiteSpec{
+			AppID:           "app_static1",
+			ServerNames:     []string{"docs.example.com"},
+			UpstreamKind:    nginx.UpstreamStatic,
+			StaticRoot:      "/srv/apps/app_static1/current/dist",
+			StaticLocations: map[string]string{"/assets/": "/srv/apps/" + payload},
+		}
+		if _, err := mgr.RenderSite(badLocVal); err == nil {
+			t.Errorf("expected RenderSite to reject malicious StaticLocations value %q", payload)
+		}
+
+		// ExtraHeaders key and value injection
+		badHdrVal := nginx.SiteSpec{
+			AppID:        "app_proxy1",
+			ServerNames:  []string{"api.example.com"},
+			UpstreamKind: nginx.UpstreamProxyPool,
+			PoolAddresses: []string{"10.0.1.10:8080"},
+			ExtraHeaders: map[string]string{"X-Custom": payload},
+		}
+		if _, err := mgr.RenderSite(badHdrVal); err == nil {
+			t.Errorf("expected RenderSite to reject malicious ExtraHeaders value %q", payload)
+		}
+
+		badHdrKey := nginx.SiteSpec{
+			AppID:        "app_proxy1",
+			ServerNames:  []string{"api.example.com"},
+			UpstreamKind: nginx.UpstreamProxyPool,
+			PoolAddresses: []string{"10.0.1.10:8080"},
+			ExtraHeaders: map[string]string{payload: "ok"},
+		}
+		if _, err := mgr.RenderSite(badHdrKey); err == nil {
+			t.Errorf("expected RenderSite to reject malicious ExtraHeaders key %q", payload)
+		}
+
+		// StaticRoot injection
+		badRoot := nginx.SiteSpec{
+			AppID:        "app_static1",
+			ServerNames:  []string{"docs.example.com"},
+			UpstreamKind: nginx.UpstreamStatic,
+			StaticRoot:   "/srv/apps/" + payload,
+		}
+		if _, err := mgr.RenderSite(badRoot); err == nil {
+			t.Errorf("expected RenderSite to reject malicious StaticRoot %q", payload)
+		}
+	}
+
+	// Negative rate limit rejected
+	badRate := nginx.SiteSpec{
+		AppID:         "app_proxy1",
+		ServerNames:   []string{"api.example.com"},
+		UpstreamKind:  nginx.UpstreamProxyPool,
+		PoolAddresses: []string{"10.0.1.10:8080"},
+		RateLimitRPS:  -1,
+	}
+	if _, err := mgr.RenderSite(badRate); err == nil {
+		t.Error("expected RenderSite to reject negative RateLimitRPS")
+	}
+}

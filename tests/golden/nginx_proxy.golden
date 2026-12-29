@@ -1,0 +1,56 @@
+# Managed by hosting-panel (app_id: app_proxy1) - DO NOT EDIT MANUALLY
+upstream pool_app_proxy1 {
+    least_conn;
+    server 10.0.1.10:8080;
+    server 10.0.1.11:8080;
+    keepalive 32;
+}
+
+limit_req_zone $binary_remote_addr zone=rl_app_proxy1:10m rate=50r/s;
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name api.example.com;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/acme-challenge;
+        default_type "text/plain";
+        try_files $uri =404;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name api.example.com;
+
+    ssl_certificate /etc/platform/certs/app_proxy1/fullchain.pem;
+    ssl_certificate_key /etc/platform/certs/app_proxy1/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    client_max_body_size 50m;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Proxy-Tier "edge" always;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/acme-challenge;
+        default_type "text/plain";
+        try_files $uri =404;
+    }
+
+    location / {
+        limit_req zone=rl_app_proxy1 burst=100 nodelay;
+        grpc_pass grpc://pool_app_proxy1;
+        grpc_set_header Host $host;
+        grpc_set_header X-Real-IP $remote_addr;
+        grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        grpc_read_timeout 90s;
+    }
+}
