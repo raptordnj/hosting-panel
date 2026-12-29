@@ -4,7 +4,7 @@
 
 **Goal:** Build and verify the Modular Monolith Control Plane foundation, 4-scope Zone/Subzone RBAC, Global High-RPS two-tier cache & durable queue layer, privileged gRPC Node Agent core, Linux/systemd/cgroups/Nginx/drift primitives, and 9-stage transactional deployment engine.
 
-**Architecture:** A single deployable Go Modular Monolith (`cmd/panel-server`) organized into strictly isolated vertical modules under `internal/modules/*` communicates with a minimal root Go daemon (`cmd/node-agent`) via protobuf/gRPC over a local Unix domain socket (`0660`, single-node) or mTLS TCP (`:9443`, multi-node), backed by PostgreSQL 18 and strictly separated Cache (LRU) and Queue (AOF `noeviction`) Valkey instances. Cross-module wiring happens exclusively through narrow consumer-defined interfaces in `cmd/panel-server/wire.go` and post-commit domain events.
+**Architecture:** A single deployable Go Modular Monolith (`cmd/panel-server`) organized into strictly isolated vertical modules under `internal/modules/{identity,tenancy,nodes,runtimes,applications,workflows}` submits operational workflows durably to PostgreSQL + `QUEUE_REDIS_URL` (post-commit), while independent fault-tolerant operational services — `cmd/orchestrator` (`internal/services/orchestrator/`), `cmd/node-agent` (`internal/agent/`, minimal root gRPC over Unix socket `0660` or mTLS `:9443`), and `cmd/telemetry-service` (`internal/services/telemetry/`) — execute workflows, host actions, health probes, and alerting against PostgreSQL 18 and strictly separated Cache (LRU) and Queue (AOF `noeviction`) Valkey instances. Cross-module wiring happens exclusively through narrow consumer-defined interfaces in `cmd/panel-server/wire.go` and post-commit domain events.
 
 **Tech Stack:** Go `>= 1.24` (host `go1.27.5`), `github.com/jackc/pgx/v5`, `github.com/redis/go-redis/v9` (Valkey 9.2 compatible), `google.golang.org/grpc`, `google.golang.org/protobuf`, `golang.org/x/crypto/argon2`, `protoc` (`libprotoc 37.0`), PostgreSQL 18, Valkey 9.2.
 
@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Go module path: `github.com/hosting-panel/hosting-panel`; minimum Go version floor `go 1.24`; all Go test suites MUST pass under `go test -race ./...`.
-- Modular Monolith boundary law: `internal/modules/<A>` MUST NEVER import `internal/modules/<B>/repo`, `internal/modules/<B>/http`, or join another module's PostgreSQL tables (`identity_*`, `tenancy_*`, `nodes_*`, `runtimes_*`, `apps_*`, `deployments_*`, `telemetry_*`); enforced by `tests/arch/boundaries_test.go`.
+- Modular Monolith & Service boundary law: `internal/modules/<A>` MUST NEVER import `internal/modules/<B>/repo`, `internal/modules/<B>/http`, `internal/agent/...`, or `internal/services/...`, and `internal/platform/...` MUST NEVER import `internal/modules/...`, `internal/services/...`, or `internal/agent/...`, nor join another module's PostgreSQL tables (`identity_*`, `tenancy_*`, `nodes_*`, `runtimes_*`, `apps_*`, `workflows_*` / `deployments_*`, `telemetry_*`); enforced by `tests/arch/boundaries_test.go`.
 - Zero raw shell concatenation (`sh -c ...`) anywhere in Control Plane or Node Agent; every host command executes via argv slice (`exec.CommandContext`).
 - Dual Valkey isolation: `CACHE_REDIS_URL` (`allkeys-lru`, `--save "" --appendonly no`) MUST NOT equal `QUEUE_REDIS_URL` (`noeviction`, `--appendonly yes`); startup fails fast if equal or misconfigured.
 - Two-tier immutable cache: L1 (`15s–60s`) zero-copy immutable snapshots + L2 (`5m–24h`) Cache Valkey, `CachedBox[T]` negative caching (`15s–60s` miss TTL), 128-stripe `SingleFlightCache` with lock-free `ProbeOnly`, L1-only (`DisableL2`) + Pub/Sub for `runtimes:catalog:v1:matrix`, post-commit `UnitOfWork` eviction + Valkey Pub/Sub L1 sync ignoring self `CacheInstanceId`, deterministic `:v1:` versioned keys.
@@ -37,7 +37,7 @@
 | **Wave 1** | Task 1 | `go.mod`, `Makefile`, `.gitignore`, `docker-compose.dev.yml`, `proto/`, `gen/`, `internal/platform/{config,crypto,storage,httpkit,eventbus}`, `tests/arch/` | Sequential foundation |
 | **Wave 2** | Task 2, Task 3 | **T2:** `migrations/`, `internal/platform/{db,cache,queue}` · **T3:** `internal/agent/{exec,linux,systemd,cgroups,nginx,reconcile}`, `tests/golden/` | 2 parallel workers + verifier |
 | **Wave 3** | Task 4, Task 5, Task 6 | **T4:** `internal/agent/server/`, `cmd/node-agent/` · **T5:** `internal/modules/identity/` · **T6:** `internal/modules/tenancy/` | 3 parallel workers + verifier |
-| **Wave 4** | Task 7, Task 8 | **T7:** `internal/modules/{nodes,runtimes}/`, `tests/conformance/` · **T8:** `internal/modules/{applications,deployments}/` | 2 parallel workers + verifier |
+| **Wave 4** | Task 7, Task 8 | **T7:** `internal/modules/{nodes,runtimes}/`, `tests/conformance/` · **T8:** `internal/modules/{applications,workflows}/`, `internal/services/{orchestrator,telemetry}/`, `cmd/{orchestrator,telemetry-service}/` | 2 parallel workers + verifier |
 | **Wave 5** | Task 9 | `cmd/panel-server/`, `tests/integration/milestone1/` | Final integration + verifier |
 
 ---
@@ -65,7 +65,7 @@
   - `eventbus.Event` interface (`EventName() string`), `eventbus.Bus` (`Subscribe(name string, fn HandlerFunc)`, `Publish(ctx context.Context, evt Event) error`)
 
 - [ ] **Step 1: Initialize Go module, tooling files, and `proto/agent/v1/agent.proto`**
-  - Create `go.mod` (`module github.com/hosting-panel/hosting-panel`, `go 1.24`), `.gitignore`, `Makefile` (targets: `proto`, `test`, `test-race`, `lint`, `build`), and `docker-compose.dev.yml` (PostgreSQL 18 + `valkey-cache` with `--maxmemory-policy allkeys-lru --save "" --appendonly no` + `valkey-queue` with `--maxmemory-policy noeviction --appendonly yes`).
+  - Create `go.mod` (`module github.com/hosting-panel/hosting-panel`, `go 1.24`), `.gitignore` (include `.worktrees/`, `bin/`, `*.out`, `.env`), `Makefile` (targets: `proto`, `test`, `test-race`, `lint`, `build` building all 4 binaries `panel-server`, `orchestrator`, `node-agent`, `telemetry-service`), and `docker-compose.dev.yml` (PostgreSQL 18 + `valkey-cache` with `--maxmemory-policy allkeys-lru --save "" --appendonly no` + `valkey-queue` with `--maxmemory-policy noeviction --appendonly yes`).
   - Write `proto/agent/v1/agent.proto` defining `NodeAgentService` with all 13 typed RPCs and explicit request/response messages (including `BuildLogChunk`, `LogChunk`, `DriftItem`, `CgroupLimits`, `HardeningOptions`, `UpstreamTarget`).
   - Generate Go bindings into `gen/agent/v1/` using `protoc` (`libprotoc 37.0`) + `protoc-gen-go` + `protoc-gen-go-grpc`.
 
@@ -85,7 +85,7 @@
   - `internal/platform/eventbus/eventbus_test.go`:
     - `TestBusDispatchesToSubscribersByName`: asserts multiple subscribers receive published event and non-matching subscribers do not.
   - `tests/arch/boundaries_test.go`:
-    - `TestModularMonolithImportBoundaries`: runs `go list -json ./internal/...` and fails if any package in `internal/modules/<A>` imports `internal/modules/<B>/repo`, `internal/modules/<B>/http`, or `internal/agent/...`, or if `internal/platform/...` imports `internal/modules/...`.
+    - `TestModularMonolithImportBoundaries`: runs `go list -json ./internal/...` and fails if any package in `internal/modules/<A>` imports `internal/modules/<B>/repo`, `internal/modules/<B>/http`, `internal/agent/...`, or `internal/services/...`, or if `internal/platform/...` imports `internal/modules/...`, `internal/services/...`, or `internal/agent/...`.
 
 - [ ] **Step 3: Run tests to verify failure**
   - Run: `go test ./internal/platform/... ./tests/arch/...`

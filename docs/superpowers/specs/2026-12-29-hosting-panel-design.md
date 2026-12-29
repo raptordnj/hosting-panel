@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-29
 - **Status:** Approved
-- **Architecture Style:** Go Modular Monolith Control Plane + Minimal Privileged Go Node Agent + Embedded React/TypeScript SPA
+- **Architecture Style:** Go Modular Monolith Control Plane (`cmd/panel-server`) + Fault-Tolerant Operational Services (`cmd/orchestrator`, `cmd/node-agent`, `cmd/telemetry-service`) + Embedded React/TypeScript SPA
 - **Notation:** Decisions not mandated verbatim by the user are explicitly tagged `[Our Call]` so they can be reviewed or overridden prior to planning.
 
 ---
@@ -24,8 +24,10 @@ Every component in the control plane and node agent enforces five non-negotiable
 ## 2. Goals, Non-Goals & Anti-Goals
 
 ### Goals
-- **Modular Monolith Control Plane (`cmd/panel-server`):** Single deployable Go binary containing strictly bounded internal domain modules, embedding the React/TypeScript SPA (`web/dist`) via `go:embed` in production builds `[Our Call]`.
+- **Modular Monolith Control Plane (`cmd/panel-server`):** Single deployable Go binary containing strictly bounded vertical domain modules (`identity`, `tenancy`, `nodes`, `runtimes`, `applications`, `workflows`), embedding the React/TypeScript SPA (`web/dist`) via `go:embed` in production builds `[Our Call]`.
+- **Fault-Tolerant Workflow Orchestrator (`cmd/orchestrator`):** Independent crash-recoverable service (`internal/services/orchestrator/`) backed by PostgreSQL workflow/step checkpoints and durable AOF Valkey (`noeviction`) Streams consumer groups, providing lease heartbeats + crash-recovery sweeper, exponential backoff + jitter retries, per-node circuit breakers, panic-safe lock release + rollback + DLQ, and split build/runtime node orchestration via `BlobStore`.
 - **Minimal Privileged Node Agent (`cmd/node-agent`):** Single static Go binary running as root on managed Linux hosts, serving a narrow schema-validated gRPC API over a local Unix domain socket (`0660`, single-host mode) or mTLS TCP (`:9443`, multi-node cluster mode) `[Our Call]`.
+- **Fault-Tolerant Telemetry & Alerting Service (`cmd/telemetry-service`):** Independent operational service (`internal/services/telemetry/`) running readiness/liveness probes, crash-loop/drift alert evaluation, durable Valkey alert queues, retries, DLQ, and webhook/multi-channel dispatching.
 - **4-Scope Hierarchical Tenancy & RBAC:** Explicit, composable fail-closed authorization across `global`, `zone_cascade`, `zone_only`, and `subzone_only` scopes.
 - **Modular Runtime Providers:** Strict typed `RuntimeProvider` contract implemented independently for `php`, `nodejs`, `python`, `go`, `dotnet`, `static`, and `proxy`.
 - **Unified 9-Stage Transactional Deployment Engine:** Common state-machine orchestrator with Git/archive/prebuilt-binary/CI-API sources, staging environments with promotion, and instant atomic rollback.
@@ -77,23 +79,27 @@ Three concrete architectures were evaluated against the spec, the local host env
 hosting-panel/
 ├── cmd/
 │   ├── panel-server/                 # Modular Monolith Control Plane (wires modules + embeds web/dist)
-│   └── node-agent/                   # Minimal privileged Linux daemon (root; Unix socket or mTLS gRPC)
+│   ├── orchestrator/                 # Durable, crash-recoverable workflow orchestrator service
+│   ├── node-agent/                   # Minimal privileged Linux daemon (root; Unix socket or mTLS gRPC)
+│   └── telemetry-service/            # Fault-tolerant probe runner, alert evaluator & webhook dispatcher
 ├── proto/
-│   └── agent/v1/                     # Narrow schema-validated protobuf contracts (Panel <-> Node Agent)
+│   └── agent/v1/                     # Narrow schema-validated protobuf contracts (Control/Services <-> Node Agent)
+├── gen/
+│   └── agent/v1/                     # Generated protobuf & gRPC Go bindings
 ├── internal/
 │   ├── platform/                     # Shared Kernel (zero domain logic):
 │   │   ├── config/                   # Typed environment/YAML config loader
 │   │   ├── db/                       # pgxpool, SQL migrations, UnitOfWork with AfterCommit hooks
 │   │   ├── cache/                    # Two-tier L1 (immutable) + L2 (Valkey LRU) + CachedBox + SingleFlight + PubSub sync
-│   │   ├── queue/                    # Dedicated durable Valkey (noeviction + AOF) for job queues & distributed locks
+│   │   ├── queue/                    # Dedicated durable Valkey (noeviction + AOF) for job queues, streams & distributed locks
 │   │   ├── storage/                  # Pluggable BlobStore (LocalFS default for single-host, S3-compatible for multi-node) for artifacts & DB snapshots
 │   │   ├── eventbus/                 # Typed in-process domain event bus (dispatched post-commit only)
 │   │   ├── httpkit/                  # Chi/stdlib HTTP router, RFC 9457 errors, Cache-Control middleware, SSE/WS helpers
 │   │   └── crypto/                   # AES-256-GCM envelope encryption, Argon2id password hashing, SHA-256/GPG verification
-│   ├── modules/                      # Strictly isolated vertical business modules:
+│   ├── modules/                      # Strictly isolated vertical business modules (cmd/panel-server):
 │   │   ├── identity/                 # Users, auth sessions (no-store), API tokens, CSRF, audit log
 │   │   ├── tenancy/                  # Zones, Subzones, 4-scope RBAC bindings, policy evaluator, quotas
-│   │   ├── nodes/                    # Node inventory, enrollment/mTLS CA, heartbeats, OSInfo, drift scheduler, AgentClient port
+│   │   ├── nodes/                    # Node inventory, enrollment/mTLS CA, heartbeats, OSInfo, drift views, AgentClient port
 │   │   ├── runtimes/                 # RuntimeProvider interface, registry, ref-counting, compatibility matrix
 │   │   │   └── providers/            # Independent provider plugins:
 │   │   │       ├── php/
@@ -104,8 +110,10 @@ hosting-panel/
 │   │   │       ├── static/
 │   │   │       └── proxy/
 │   │   ├── applications/             # AppSpecs, domains/TLS/Nginx specs, secrets metadata, DB/cache attachments, staging, 10-step preflight
-│   │   ├── deployments/              # 9-stage transactional state machine, artifact intake, blue/green, rollback, retention pruner
-│   │   └── telemetry/                # Health probes, metrics ingestion/summaries, log fan-out, crash-loop & alert dispatcher
+│   │   └── workflows/                # Thin submission & query facade writing durable workflows to PostgreSQL & enqueueing commands to QUEUE_REDIS_URL post-commit
+│   ├── services/                     # Independent fault-tolerant operational services:
+│   │   ├── orchestrator/             # Durable PG checkpoints + Valkey Streams consumer groups, lease heartbeats, crash-recovery sweeper, backoff+jitter, circuit breakers, panic-safe lock/rollback/DLQ
+│   │   └── telemetry/                # Readiness/liveness probe runner, crash-loop/drift alert evaluator, durable Valkey alert queue + retry + DLQ + webhook dispatcher
 │   └── agent/                        # Privileged Node Agent internals (behind OS-testable interfaces):
 │       ├── server/                   # gRPC handlers + strict schema validation (rejects unsafe input fail-closed)
 │       ├── exec/                     # Argv-only command runner (no shell concat) + build cgroup + timeouts
@@ -136,10 +144,10 @@ hosting-panel/
 ```
 
 ### 4.3 Modular Monolith Boundary Laws (Enforced by Automated Tests)
-1. **No Cross-Module Internal Imports:** Each module in `internal/modules/<name>` exposes only its public package contract (narrow `Service` interfaces, immutable DTOs, and domain event structs). Repositories (`internal/modules/<name>/repo`), SQL queries, and HTTP handlers (`internal/modules/<name>/http`) are strictly private to that module.
-2. **Explicit Composition Root:** Cross-module dependencies are wired exclusively in `cmd/panel-server/wire.go` via exported Go interfaces (manual constructor DI, zero reflection magic `[Our Call]`) or asynchronous post-commit domain events via `internal/platform/eventbus`.
-3. **Database Table Ownership:** Each module owns its own table prefix (`identity_*`, `tenancy_*`, `nodes_*`, `runtimes_*`, `apps_*`, `deployments_*`, `telemetry_*`) inside the shared PostgreSQL database. Direct SQL `JOIN`s across another module's tables are forbidden; cross-module reads go through cached module service interfaces.
-4. **Architecture Gate Test:** `tests/arch/boundaries_test.go` inspects `go list -json ./internal/...` on every commit and fails CI if any module imports another module's private packages or creates a dependency cycle.
+1. **No Cross-Module or Execution-Service Internal Imports:** Each module in `internal/modules/<name>` exposes only its public package contract (narrow `Service` interfaces, immutable DTOs, and domain event structs). Repositories (`internal/modules/<name>/repo`), SQL queries, and HTTP handlers (`internal/modules/<name>/http`) are strictly private to that module. No module in `internal/modules/*` may import `internal/agent/...` or `internal/services/...`; `internal/platform/...` may never import `internal/modules/...`, `internal/services/...`, or `internal/agent/...`.
+2. **Explicit Composition Root:** Cross-module dependencies are wired exclusively in `cmd/panel-server/wire.go` via exported Go interfaces (manual constructor DI, zero reflection magic `[Our Call]`) or asynchronous post-commit domain events via `internal/platform/eventbus`. Operational execution is dispatched durably via PostgreSQL workflow records + post-commit `QUEUE_REDIS_URL` streams consumed by `cmd/orchestrator` and `cmd/telemetry-service`.
+3. **Database Table Ownership:** Each module/service owns its own table prefix (`identity_*`, `tenancy_*`, `nodes_*`, `runtimes_*`, `apps_*`, `workflows_*` / `deployments_*`, `telemetry_*`) inside the shared PostgreSQL database. Direct SQL `JOIN`s across another module's tables are forbidden; cross-module reads go through cached module service interfaces.
+4. **Architecture Gate Test:** `tests/arch/boundaries_test.go` inspects `go list -json ./internal/...` on every commit and fails CI if any module imports another module's private packages, `internal/agent/...`, or `internal/services/...`, or if `internal/platform/...` imports domain modules/services/agent.
 
 ---
 
@@ -331,9 +339,9 @@ type RuntimeProvider interface {
 
 ## 8. Unified Transactional Deployment Engine, Supervision & Security
 
-### 8.1 9-Stage Transactional State Machine (`internal/modules/deployments`)
+### 8.1 9-Stage Transactional State Machine (`internal/modules/workflows` + `internal/services/orchestrator`)
 
-All runtimes execute through one central state machine; providers plug into adapter hooks without bypassing locks, secret permissions, or `nginx -t` validation.
+Deployment, rollback, and operational commands are submitted through `internal/modules/workflows` (which writes durable workflow rows to PostgreSQL and enqueues commands to `QUEUE_REDIS_URL` post-commit) and executed by the independent `cmd/orchestrator` (`internal/services/orchestrator/`) service. The orchestrator persists PostgreSQL workflow/step checkpoints, consumes durable AOF Valkey (`noeviction`) Streams via consumer groups, maintains lease heartbeats with a crash-recovery sweeper, applies exponential backoff + jitter retries and per-node circuit breakers, and enforces panic-safe lock release, rollback, and DLQ handling. All runtimes execute through this single state machine; providers plug into adapter hooks without bypassing locks, secret permissions, or `nginx -t` validation.
 
 - **Single-Node & Optional Split Build/Runtime Node Topology `[Our Call]`:** Each node advertises capabilities/roles (`build`, `runtime`, or `both`, default `both`). By default, `app.build_node_id == app.target_node_id` and all 9 stages run on the target node (with Stage 4 skipped for precompiled Go binaries, .NET SCDs, and prebuilt uploads on runtime-only/no-toolchain nodes). When an app explicitly targets a runtime-only node for a Git source build, `app.build_node_id` points to a designated `build` node (carrying SDKs like `.NET SDK` or Go): Stages 3–4 execute on `build_node_id`, push the verified immutable build artifact to `internal/platform/storage.BlobStore`, and Stages 5–9 fetch that artifact onto `target_node_id` for deployment.
 - **Artifact & Snapshot Storage (`internal/platform/storage.BlobStore`) `[Our Call]`:** Uploaded archives/binaries, cross-node build outputs, promotable staging artifacts, and `AUTO_WITH_SNAPSHOT` DB dumps are stored via a narrow `BlobStore` interface: `LocalFSBlobStore` (default for single-host Modular Monolith installs under `/var/lib/hosting-panel/blobs`) and `S3BlobStore` (S3/MinIO-compatible, required when running multiple stateless `panel-server` replicas or multi-node build/staging promotion).
@@ -393,7 +401,7 @@ Renders dynamically from backend-provided runtime schemas, enforcing the caller'
 9. **SSL & Nginx Configuration:** Automated ACME TLS (Let's Encrypt / Pebble), HTTPS redirect, HSTS, WebSocket/gRPC toggles, custom `/static/` & `/media/` paths. **ACME Challenge Scope `[Our Call]`:** **HTTP-01** is the zero-config v1 default (verified with Pebble in E2E). Wildcard certificates use a pluggable `DNSChallengeProvider` interface shipping with a built-in **RFC 2136 / Webhook** reference provider in v1 (compatible with Pebble `challtestsrv` for E2E); DNS provider API credentials are AES-256-GCM encrypted in PostgreSQL, scoped strictly to `global_admin` or Zone `owner`s for their Zone's `allowed_domains`, and delivered ephemerally over mTLS/Unix-socket gRPC only during certificate issuance/renewal.
 10. **Review & Provision:** Dry-run rendered config preview (Nginx + `systemd` unit + FPM pool), pre-flight validation checklist (DNS, port availability, runtime installed, domain scope ownership, quota headroom), and live streaming provisioning progress.
 
-### 9.2 Monitoring, Health Probes, Logs & Alerting (`internal/modules/telemetry`)
+### 9.2 Monitoring, Health Probes, Logs & Alerting (`cmd/telemetry-service` / `internal/services/telemetry`)
 - **Health Probes:**
   - *Readiness Probe:* HTTP(S) `GET` (status code/body assertion), TCP dial, or custom argv command—gates Stage 7 blue/green cutover.
   - *Liveness Probe:* Continuous periodic check triggering `systemd` restart or alerting after configurable consecutive failures.

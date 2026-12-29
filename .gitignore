@@ -1,0 +1,27 @@
+# Build artifacts
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test & coverage outputs
+*.test
+*.out
+coverage.html
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
+
+# Worktrees & temporary files
+.worktrees/
+tmp/
+*.log
+
+# OS / IDE metadata
+.DS_Store
+.idea/
+.vscode/
