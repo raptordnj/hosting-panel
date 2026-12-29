@@ -167,6 +167,20 @@ ARCH="amd64"
 			wantParseOk: true,
 		},
 		{
+			name: "ubuntu 26.04",
+			content: `
+PRETTY_NAME="Ubuntu 26.04 LTS"
+ID="ubuntu"
+VERSION_ID="26.04"
+ARCH="amd64"
+`,
+			wantID:      "ubuntu",
+			wantVer:     "26.04",
+			wantPretty:  "Ubuntu 26.04 LTS",
+			wantPM:      PkgApt,
+			wantParseOk: true,
+		},
+		{
 			name: "debian 12",
 			content: `
 PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"

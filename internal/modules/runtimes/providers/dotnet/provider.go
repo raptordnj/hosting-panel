@@ -432,7 +432,13 @@ func (p *Provider) InstallVersion(ctx context.Context, node runtimes.NodeClient,
 	}
 
 	verifyRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
-		Command:        []string{binPath, "--info"},
+		Command: []string{binPath, "--info"},
+		Env: map[string]string{
+			"DOTNET_CLI_TELEMETRY_OPTOUT":       "1",
+			"DOTNET_NOLOGO":                     "1",
+			"DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+			"DOTNET_CLI_HOME":                   "/tmp",
+		},
 		TimeoutSeconds: 30,
 	})
 	if err != nil {

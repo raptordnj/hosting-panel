@@ -10,9 +10,9 @@
 #     sudo PANEL_DOMAIN=panel.example.com PANEL_PORT=8443 ADMIN_EMAIL=admin@example.com bash
 #
 # Supported OS (64-bit amd64 / arm64):
-#   - Ubuntu 22.04 LTS / 24.04 LTS
-#   - Debian 12 (Bookworm)
-#   - Rocky Linux 9 (SELinux Enforcing preserved)
+#   - Ubuntu 22.04 / 24.04 / 26.04 LTS
+#   - Debian 12 / 13
+#   - Rocky Linux 9 / 10 (SELinux Enforcing preserved)
 
 set -euo pipefail
 
@@ -205,8 +205,8 @@ detect_platform() {
   case "${OS_ID}" in
     ubuntu)
       PKG_MANAGER="apt"
-      if [[ "${OS_VERSION_ID}" != "22.04" && "${OS_VERSION_ID}" != "24.04" ]]; then
-        log_warn "Ubuntu ${OS_VERSION_ID} is outside Tier-1 matrix (22.04 / 24.04); proceeding anyway."
+      if [[ "${OS_VERSION_ID}" != "22.04" && "${OS_VERSION_ID}" != "24.04" && "${OS_VERSION_ID}" != "26.04" ]]; then
+        log_warn "Ubuntu ${OS_VERSION_ID} is outside Tier-1 matrix (22.04 / 24.04 / 26.04); proceeding anyway."
       fi
       ;;
     debian)

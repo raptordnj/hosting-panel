@@ -32,6 +32,7 @@ func Tier1Distros(id runtimes.ProviderID, minVer, maxVer string) []runtimes.Dist
 	specs := []distroSpec{
 		{distroID: "ubuntu", version: "22.04"},
 		{distroID: "ubuntu", version: "24.04"},
+		{distroID: "ubuntu", version: "26.04"},
 		{distroID: "debian", version: "12"},
 		{distroID: "rocky", version: "9", notes: "SELinux enforcing supported"},
 	}
@@ -65,11 +66,15 @@ func ReportTier1Compatibility(id runtimes.ProviderID, osInfo runtimes.OSReleaseI
 	supportedDistro := false
 	switch osID {
 	case "ubuntu":
-		supportedDistro = ver == "22.04" || ver == "24.04"
+		supportedDistro = ver == "22.04" || strings.HasPrefix(ver, "22.04.") ||
+			ver == "24.04" || strings.HasPrefix(ver, "24.04.") ||
+			ver == "26.04" || strings.HasPrefix(ver, "26.04.")
 	case "debian":
-		supportedDistro = ver == "12" || strings.HasPrefix(ver, "12.")
-	case "rocky":
-		supportedDistro = ver == "9" || strings.HasPrefix(ver, "9.")
+		supportedDistro = ver == "12" || strings.HasPrefix(ver, "12.") ||
+			ver == "13" || strings.HasPrefix(ver, "13.")
+	case "rocky", "almalinux", "rhel":
+		supportedDistro = ver == "9" || strings.HasPrefix(ver, "9.") ||
+			ver == "10" || strings.HasPrefix(ver, "10.")
 	}
 
 	if supportedDistro && supportedArch {

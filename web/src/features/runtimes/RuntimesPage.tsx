@@ -70,6 +70,7 @@ const MATRIX_DISTROS: ReadonlyArray<{
 }> = [
   { key: 'ubuntu-22.04', label: 'Ubuntu 22.04 LTS', distroId: 'ubuntu', versionPrefix: '22.04' },
   { key: 'ubuntu-24.04', label: 'Ubuntu 24.04 LTS', distroId: 'ubuntu', versionPrefix: '24.04' },
+  { key: 'ubuntu-26.04', label: 'Ubuntu 26.04 LTS', distroId: 'ubuntu', versionPrefix: '26.04' },
   { key: 'debian-12', label: 'Debian 12', distroId: 'debian', versionPrefix: '12' },
   { key: 'rocky-9', label: 'Rocky Linux 9', distroId: 'rocky', versionPrefix: '9' },
 ];

@@ -80,3 +80,33 @@ func TestValidateArgvRejectsShellsEnvWrappersAndWhitespace(t *testing.T) {
 		})
 	}
 }
+
+func TestReportTier1CompatibilityIncludesUbuntu2604(t *testing.T) {
+	supported := []runtimes.OSReleaseInfo{
+		{ID: "ubuntu", VersionID: "22.04", Arch: "amd64", CgroupVer: 2},
+		{ID: "ubuntu", VersionID: "24.04", Arch: "amd64", CgroupVer: 2},
+		{ID: "ubuntu", VersionID: "26.04", Arch: "amd64", CgroupVer: 2},
+		{ID: "ubuntu", VersionID: "26.04.1", Arch: "arm64", CgroupVer: 2},
+		{ID: "debian", VersionID: "12", Arch: "amd64", CgroupVer: 2},
+		{ID: "debian", VersionID: "13", Arch: "amd64", CgroupVer: 2},
+		{ID: "rocky", VersionID: "9.4", Arch: "amd64", CgroupVer: 2},
+		{ID: "rocky", VersionID: "10.0", Arch: "arm64", CgroupVer: 2},
+	}
+	for _, osInfo := range supported {
+		rep := common.ReportTier1Compatibility(runtimes.ProviderDotNet, osInfo, "10.0.16")
+		if !rep.Supported || rep.Support != runtimes.SupportTier1 {
+			t.Errorf("expected %s %s (%s) to be supported, got %+v", osInfo.ID, osInfo.VersionID, osInfo.Arch, rep)
+		}
+	}
+
+	unsupported := []runtimes.OSReleaseInfo{
+		{ID: "ubuntu", VersionID: "18.04", Arch: "amd64"},
+		{ID: "alpine", VersionID: "3.20", Arch: "amd64"},
+	}
+	for _, osInfo := range unsupported {
+		rep := common.ReportTier1Compatibility(runtimes.ProviderDotNet, osInfo, "10.0.16")
+		if rep.Supported || rep.Support != runtimes.SupportUnsupported {
+			t.Errorf("expected %s %s to be unsupported, got %+v", osInfo.ID, osInfo.VersionID, rep)
+		}
+	}
+}

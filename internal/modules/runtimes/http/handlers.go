@@ -223,6 +223,6 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, runtimes.ErrInvalidInput), errors.Is(err, runtimes.ErrInvalidProviderID), errors.Is(err, runtimes.ErrUnsupportedVersion), errors.Is(err, runtimes.ErrUnsupportedDistro):
 		httpkit.WriteProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
 	default:
-		httpkit.WriteProblem(w, http.StatusInternalServerError, "Internal Server Error", "internal runtime service error")
+		httpkit.WriteProblem(w, http.StatusInternalServerError, "Internal Server Error", err.Error())
 	}
 }

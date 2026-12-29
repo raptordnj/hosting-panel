@@ -124,15 +124,18 @@ func DetectPackageManager(info OSRelease) (PackageManager, error) {
 	switch id {
 	case "ubuntu":
 		if ver == "22.04" || strings.HasPrefix(ver, "22.04.") ||
-			ver == "24.04" || strings.HasPrefix(ver, "24.04.") {
+			ver == "24.04" || strings.HasPrefix(ver, "24.04.") ||
+			ver == "26.04" || strings.HasPrefix(ver, "26.04.") {
 			return PkgApt, nil
 		}
 	case "debian":
-		if ver == "12" || strings.HasPrefix(ver, "12.") {
+		if ver == "12" || strings.HasPrefix(ver, "12.") ||
+			ver == "13" || strings.HasPrefix(ver, "13.") {
 			return PkgApt, nil
 		}
-	case "rocky":
-		if ver == "9" || strings.HasPrefix(ver, "9.") {
+	case "rocky", "almalinux", "rhel":
+		if ver == "9" || strings.HasPrefix(ver, "9.") ||
+			ver == "10" || strings.HasPrefix(ver, "10.") {
 			return PkgDnf, nil
 		}
 	}
