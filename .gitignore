@@ -26,3 +26,8 @@ tmp/
 .DS_Store
 .idea/
 .vscode/
+
+# Web frontend dependencies & built SPA assets (keep .gitkeep for go:embed)
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
