@@ -121,6 +121,18 @@ type DLQPublisher interface {
 	PublishDeadLetter(ctx context.Context, rec DeadLetterRecord) error
 }
 
+// AppHydrator optionally enriches a DeployPayload with application metadata,
+// bound domains, resource limits, and on-demand decrypted secrets before Stage 1.
+type AppHydrator interface {
+	HydrateDeployPayload(ctx context.Context, wf Workflow, payload DeployPayload) (DeployPayload, error)
+}
+
+// RollbackHydrator is an optional extension of AppHydrator that enriches a
+// RollbackPayload with application metadata (short_id, domains, resource limits).
+type RollbackHydrator interface {
+	HydrateRollbackPayload(ctx context.Context, wf Workflow, payload RollbackPayload) (RollbackPayload, error)
+}
+
 // LogSink receives streamed build log chunks during Stage 4.
 type LogSink func(chunk *agentv1.BuildLogChunk)
 

@@ -14,8 +14,13 @@ import (
 	"syscall"
 	"time"
 
+	appsrepo "github.com/hosting-panel/hosting-panel/internal/modules/applications/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
+	nodesrepo "github.com/hosting-panel/hosting-panel/internal/modules/nodes/repo"
+	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
+	"github.com/hosting-panel/hosting-panel/internal/services/orchestrator"
 	orchrepo "github.com/hosting-panel/hosting-panel/internal/services/orchestrator/repo"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Config configures the cmd/orchestrator service entrypoint.
@@ -26,9 +31,20 @@ type Config = orchrepo.RunnerConfig
 type Runner = orchrepo.Runner
 
 // Start validates cfg, connects to PostgreSQL + Cache Valkey (allkeys-lru) +
-// Queue Valkey (noeviction), starts the Orchestrator consumer, Sweeper, and health
-// HTTP endpoints, and returns the running Runner.
+// Queue Valkey (noeviction), wires composition-root PostgreSQL AppHydrator &
+// dynamic node address discovery, starts the Orchestrator consumer, Sweeper,
+// and health HTTP endpoints, and returns the running Runner.
 func Start(ctx context.Context, cfg Config) (*Runner, error) {
+	if cfg.AppHydrator == nil && cfg.AppHydratorFactory == nil {
+		cfg.AppHydratorFactory = func(pool *pgxpool.Pool, enc *crypto.Encryptor) orchestrator.AppHydrator {
+			return newPostgresAppHydrator(appsrepo.NewPostgresStore(pool), enc)
+		}
+	}
+	if cfg.NodeAddressResolver == nil && cfg.NodeAddressResolverFactory == nil {
+		cfg.NodeAddressResolverFactory = func(pool *pgxpool.Pool, staticAddrs map[string]string, defaultAddr string) orchrepo.NodeAddressResolver {
+			return newDynamicNodeAddressResolver(nodesrepo.NewPostgresRepository(pool), staticAddrs, defaultAddr)
+		}
+	}
 	return orchrepo.StartRunner(ctx, cfg)
 }
 
@@ -104,6 +120,7 @@ func ParseConfig(args []string, getenv func(string) string) (Config, error) {
 		caCertFile     = fs.String("mtls-ca-cert", strings.TrimSpace(getenv("MTLS_CA_CERT_FILE")), "Path to platform CA cert PEM for remote mTLS nodes")
 		clientCertFile = fs.String("mtls-client-cert", strings.TrimSpace(getenv("MTLS_CLIENT_CERT_FILE")), "Path to client cert PEM for remote mTLS nodes")
 		clientKeyFile  = fs.String("mtls-client-key", strings.TrimSpace(getenv("MTLS_CLIENT_KEY_FILE")), "Path to client key PEM for remote mTLS nodes")
+		masterKEK      = fs.String("master-kek", defaultKEK, "Base64-encoded 32-byte AES-256-GCM master KEK")
 		runMigrations  = fs.Bool("run-migrations", defaultRunMigrations, "Apply embedded PostgreSQL migrations at startup")
 	)
 
@@ -148,7 +165,7 @@ func ParseConfig(args []string, getenv func(string) string) (Config, error) {
 		ConsumerGroup:     strings.TrimSpace(*consumerGroup),
 		MaxConcurrent:     *maxConcurrent,
 		RunMigrations:     *runMigrations,
-		MasterKEKB64:      defaultKEK,
+		MasterKEKB64:      strings.TrimSpace(*masterKEK),
 		AgentSocketPath:   strings.TrimSpace(*agentSocket),
 		NodeAddrs:         nodeAddrs,
 		MTLSConfig:        mtlsCfg,

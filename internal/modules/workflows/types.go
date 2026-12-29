@@ -1,9 +1,12 @@
 package workflows
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 )
 
@@ -94,18 +97,108 @@ type WorkflowEnvelope struct {
 	CreatedAt      time.Time    `json:"created_at"`
 }
 
+// ReadinessProbe optionally configures Stage 7 readiness probing for a deployment.
+type ReadinessProbe struct {
+	ProbeType             string            `json:"probe_type,omitempty"`
+	URL                   string            `json:"url,omitempty"`
+	Host                  string            `json:"host,omitempty"`
+	Port                  int32             `json:"port,omitempty"`
+	Path                  string            `json:"path,omitempty"`
+	ExpectedStatusCode    int32             `json:"expected_status_code,omitempty"`
+	ExpectedBodySubstring string            `json:"expected_body_substring,omitempty"`
+	Command               []string          `json:"command,omitempty"`
+	TimeoutMS             int32             `json:"timeout_ms,omitempty"`
+	Headers               map[string]string `json:"headers,omitempty"`
+}
+
+// UnmarshalJSON accepts both string ("http", "tcp", "command", "PROBE_TYPE_TCP") and
+// integer (agentv1.ProbeType enum) encodings for probe_type (or alias "type").
+func (p *ReadinessProbe) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return nil
+	}
+	type probeAlias struct {
+		ProbeType             json.RawMessage   `json:"probe_type,omitempty"`
+		Type                  json.RawMessage   `json:"type,omitempty"`
+		URL                   string            `json:"url,omitempty"`
+		Host                  string            `json:"host,omitempty"`
+		Port                  int32             `json:"port,omitempty"`
+		Path                  string            `json:"path,omitempty"`
+		ExpectedStatusCode    int32             `json:"expected_status_code,omitempty"`
+		ExpectedBodySubstring string            `json:"expected_body_substring,omitempty"`
+		Command               []string          `json:"command,omitempty"`
+		TimeoutMS             int32             `json:"timeout_ms,omitempty"`
+		Headers               map[string]string `json:"headers,omitempty"`
+	}
+	var aux probeAlias
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	p.URL = aux.URL
+	p.Host = aux.Host
+	p.Port = aux.Port
+	p.Path = aux.Path
+	p.ExpectedStatusCode = aux.ExpectedStatusCode
+	p.ExpectedBodySubstring = aux.ExpectedBodySubstring
+	p.Command = aux.Command
+	p.TimeoutMS = aux.TimeoutMS
+	p.Headers = aux.Headers
+
+	rawType := aux.ProbeType
+	if len(rawType) == 0 || string(bytes.TrimSpace(rawType)) == "null" {
+		rawType = aux.Type
+	}
+	if len(rawType) > 0 && string(bytes.TrimSpace(rawType)) != "null" {
+		var s string
+		if err := json.Unmarshal(rawType, &s); err == nil {
+			p.ProbeType = strings.TrimSpace(s)
+		} else {
+			var n int32
+			if err := json.Unmarshal(rawType, &n); err != nil {
+				return fmt.Errorf("workflows: invalid readiness_probe.probe_type: %w", err)
+			}
+			switch n {
+			case 0:
+				p.ProbeType = ""
+			case 1:
+				p.ProbeType = "http"
+			case 2:
+				p.ProbeType = "tcp"
+			case 3:
+				p.ProbeType = "command"
+			default:
+				return fmt.Errorf("workflows: unknown readiness_probe.probe_type %d", n)
+			}
+		}
+	}
+	return nil
+}
+
 // DeployRequest submits an asynchronous DEPLOY_APP workflow.
 type DeployRequest struct {
-	IdempotencyKey string `json:"idempotency_key"`
-	GitRef         string `json:"git_ref,omitempty"`
-	CommitSHA      string `json:"commit_sha,omitempty"`
-	ArtifactBlobID string `json:"artifact_blob_id,omitempty"`
+	IdempotencyKey string          `json:"idempotency_key"`
+	GitURL         string          `json:"git_url,omitempty"`
+	GitRef         string          `json:"git_ref,omitempty"`
+	CommitSHA      string          `json:"commit_sha,omitempty"`
+	ArtifactBlobID string          `json:"artifact_blob_id,omitempty"`
+	ReleaseID      string          `json:"release_id,omitempty"`
+	ExecStart      []string        `json:"exec_start,omitempty"`
+	ReadinessProbe *ReadinessProbe `json:"readiness_probe,omitempty"`
+	SkipBuild      bool            `json:"skip_build,omitempty"`
+	BuildCommand   []string        `json:"build_command,omitempty"`
+	Port           int32           `json:"port,omitempty"`
+	AlternatePort  int32           `json:"alternate_port,omitempty"`
+	ArtifactType   string          `json:"artifact_type,omitempty"`
+	ArtifactSHA256 string          `json:"artifact_sha256,omitempty"`
+	BinaryName     string          `json:"binary_name,omitempty"`
 }
 
 // RollbackRequest submits an asynchronous ROLLBACK_APP workflow.
 type RollbackRequest struct {
-	IdempotencyKey  string `json:"idempotency_key"`
-	TargetReleaseID string `json:"target_release_id"`
+	IdempotencyKey  string          `json:"idempotency_key"`
+	TargetReleaseID string          `json:"target_release_id"`
+	ExecStart       []string        `json:"exec_start,omitempty"`
+	ReadinessProbe  *ReadinessProbe `json:"readiness_probe,omitempty"`
 }
 
 // NodeWorkflowRequest submits a global_admin host/runtime workflow
