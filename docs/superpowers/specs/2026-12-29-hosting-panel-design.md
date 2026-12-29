@@ -1,7 +1,7 @@
 # Universal Multi-Runtime Application Hosting Platform — Architectural Design Specification
 
 - **Date:** 2026-12-29
-- **Status:** Draft (Pending Human Approval)
+- **Status:** Approved
 - **Architecture Style:** Go Modular Monolith Control Plane + Minimal Privileged Go Node Agent + Embedded React/TypeScript SPA
 - **Notation:** Decisions not mandated verbatim by the user are explicitly tagged `[Our Call]` so they can be reviewed or overridden prior to planning.
 
