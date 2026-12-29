@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -983,6 +984,12 @@ func (p *Provider) ProvisionService(_ context.Context, app runtimes.AppContext, 
 // BuildTimerSpec constructs a validated systemd.timer specification for
 // scheduled Go executables configured with options["timer_schedule"].
 func (p *Provider) BuildTimerSpec(app runtimes.AppContext) (TimerUnitSpec, error) {
+	if strings.TrimSpace(app.Spec.AppID) == "" {
+		return TimerUnitSpec{}, fmt.Errorf("%w: app_id is required", runtimes.ErrInvalidInput)
+	}
+	if err := common.ValidateNoInjection("app_id", app.Spec.AppID); err != nil {
+		return TimerUnitSpec{}, err
+	}
 	sched := strings.TrimSpace(app.Spec.Options["timer_schedule"])
 	if sched == "" {
 		return TimerUnitSpec{}, fmt.Errorf("%w: options.timer_schedule is required", runtimes.ErrInvalidInput)
@@ -1276,64 +1283,104 @@ func resolveBinaryPath(spec runtimes.AppSpec, releaseDir string) (string, error)
 }
 
 func verifyBinaryArtifact(ctx context.Context, node runtimes.NodeClient, binaryPath string, requireELF bool) (string, int64, bool, error) {
-	// Fast path: if the binary exists on the local filesystem (unit tests / local agent),
-	// verify ELF header directly and compute its real SHA-256 digest.
-	if data, err := os.ReadFile(binaryPath); err == nil {
+	// When a NodeClient is supplied, ALWAYS inspect the binary on the target node
+	// and never read from the control-plane local filesystem.
+	if node != nil {
+		exists, err := node.FileExists(ctx, binaryPath)
+		if err != nil {
+			return "", 0, false, err
+		}
+		if !exists {
+			return "", 0, false, fmt.Errorf("%w: Go binary not found at %s", runtimes.ErrNotFound, binaryPath)
+		}
+
 		if requireELF {
-			if err := verifyELFBinaryBytes(data); err != nil {
+			odRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
+				Command:        []string{"od", "-An", "-tx1", "-N", "20", binaryPath},
+				TimeoutSeconds: 15,
+			})
+			if err != nil {
 				return "", 0, false, err
 			}
+			if odRes.ExitCode != 0 {
+				return "", 0, false, fmt.Errorf("%w: ELF header inspection failed for %s (exit %d)", runtimes.ErrInvalidInput, binaryPath, odRes.ExitCode)
+			}
+			hdr, err := parseOdHexBytes(odRes.Stdout)
+			if err != nil {
+				return "", 0, false, fmt.Errorf("%w: %s invalid ELF header output: %v", runtimes.ErrInvalidInput, binaryPath, err)
+			}
+			if err := verifyELFBinaryBytes(hdr); err != nil {
+				return "", 0, false, fmt.Errorf("%w: %s: %v", runtimes.ErrInvalidInput, binaryPath, err)
+			}
 		}
-		sum := sha256.Sum256(data)
-		return hex.EncodeToString(sum[:]), int64(len(data)), requireELF, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", 0, false, fmt.Errorf("read binary %s: %w", binaryPath, err)
-	}
 
-	if node == nil {
-		return "", 0, false, fmt.Errorf("%w: binary %s not found and node client is nil", runtimes.ErrNotFound, binaryPath)
-	}
-
-	exists, err := node.FileExists(ctx, binaryPath)
-	if err != nil {
-		return "", 0, false, err
-	}
-	if !exists {
-		return "", 0, false, fmt.Errorf("%w: Go binary not found at %s", runtimes.ErrNotFound, binaryPath)
-	}
-
-	if requireELF {
-		odRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
-			Command:        []string{"od", "-An", "-tx1", "-N", "4", binaryPath},
-			TimeoutSeconds: 15,
+		shaRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
+			Command:        []string{"sha256sum", binaryPath},
+			TimeoutSeconds: 30,
 		})
 		if err != nil {
 			return "", 0, false, err
 		}
-		if odRes.ExitCode != 0 {
-			return "", 0, false, fmt.Errorf("%w: ELF header inspection failed for %s (exit %d)", runtimes.ErrInvalidInput, binaryPath, odRes.ExitCode)
+		if shaRes.ExitCode != 0 {
+			return "", 0, false, fmt.Errorf("sha256sum %s failed (exit %d): %s", binaryPath, shaRes.ExitCode, strings.TrimSpace(shaRes.Stderr))
 		}
-		fields := strings.Fields(strings.ToLower(odRes.Stdout))
-		if len(fields) < 4 || fields[0] != "7f" || fields[1] != "45" || fields[2] != "4c" || fields[3] != "46" {
-			return "", 0, false, fmt.Errorf("%w: %s is not a valid Linux ELF executable (magic=%q)", runtimes.ErrInvalidInput, binaryPath, strings.TrimSpace(odRes.Stdout))
+		shaFields := strings.Fields(shaRes.Stdout)
+		if len(shaFields) == 0 || !sha256HexRe.MatchString(shaFields[0]) {
+			return "", 0, false, fmt.Errorf("%w: invalid sha256sum output %q", runtimes.ErrInvalidInput, strings.TrimSpace(shaRes.Stdout))
 		}
+		return strings.ToLower(shaFields[0]), 0, requireELF, nil
 	}
 
-	shaRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
-		Command:        []string{"sha256sum", binaryPath},
-		TimeoutSeconds: 30,
-	})
+	// Local fallback when node == nil: stream SHA-256 and read only the first 20 bytes for ELF verification.
+	f, err := os.Open(binaryPath)
 	if err != nil {
-		return "", 0, false, err
+		if errors.Is(err, os.ErrNotExist) {
+			return "", 0, false, fmt.Errorf("%w: Go binary not found at %s", runtimes.ErrNotFound, binaryPath)
+		}
+		return "", 0, false, fmt.Errorf("open binary %s: %w", binaryPath, err)
 	}
-	if shaRes.ExitCode != 0 {
-		return "", 0, false, fmt.Errorf("sha256sum %s failed (exit %d): %s", binaryPath, shaRes.ExitCode, strings.TrimSpace(shaRes.Stderr))
+	defer func() { _ = f.Close() }()
+
+	h := sha256.New()
+	var totalBytes int64
+	if requireELF {
+		var hdr [20]byte
+		n, readErr := io.ReadFull(f, hdr[:])
+		if readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
+			return "", 0, false, fmt.Errorf("read binary header %s: %w", binaryPath, readErr)
+		}
+		if err := verifyELFBinaryBytes(hdr[:n]); err != nil {
+			return "", 0, false, err
+		}
+		_, _ = h.Write(hdr[:n])
+		totalBytes += int64(n)
 	}
-	shaFields := strings.Fields(shaRes.Stdout)
-	if len(shaFields) == 0 || !sha256HexRe.MatchString(shaFields[0]) {
-		return "", 0, false, fmt.Errorf("%w: invalid sha256sum output %q", runtimes.ErrInvalidInput, strings.TrimSpace(shaRes.Stdout))
+
+	copied, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, false, fmt.Errorf("hash binary %s: %w", binaryPath, err)
 	}
-	return strings.ToLower(shaFields[0]), 0, requireELF, nil
+	totalBytes += copied
+	return hex.EncodeToString(h.Sum(nil)), totalBytes, requireELF, nil
+}
+
+func parseOdHexBytes(out string) ([]byte, error) {
+	fields := strings.Fields(strings.TrimSpace(out))
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("empty hex output")
+	}
+	buf := make([]byte, 0, len(fields))
+	for _, f := range fields {
+		if len(f) != 2 {
+			return nil, fmt.Errorf("unexpected hex token %q", f)
+		}
+		b, err := hex.DecodeString(f)
+		if err != nil || len(b) != 1 {
+			return nil, fmt.Errorf("invalid hex byte %q", f)
+		}
+		buf = append(buf, b[0])
+	}
+	return buf, nil
 }
 
 func verifyELFBinaryBytes(data []byte) error {

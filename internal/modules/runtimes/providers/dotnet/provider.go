@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -822,7 +823,10 @@ func (p *Provider) BuildApplication(ctx context.Context, app runtimes.AppContext
 		if err := common.ValidateSafeVersion(ver); err != nil {
 			return runtimes.BuildArtifact{}, err
 		}
-		runtimeBin := filepath.Join(runtimesDotNetRoot, ver, "runtime", "dotnet")
+		runtimeBin, err := resolveInstalledDotNetRuntimeBin(ctx, app.Node, ver)
+		if err != nil {
+			return runtimes.BuildArtifact{}, err
+		}
 		return runtimes.BuildArtifact{
 			ReleaseDir:   releaseDir,
 			ArtifactPath: dllPath,
@@ -837,9 +841,14 @@ func (p *Provider) BuildApplication(ctx context.Context, app runtimes.AppContext
 			return runtimes.BuildArtifact{}, fmt.Errorf("%w: node client is required for .NET source build", runtimes.ErrInvalidInput)
 		}
 		ver := strings.TrimSpace(app.Spec.RuntimeVersion)
-		if ver == "" && app.Node != nil {
-			if detected, detErr := p.DetectInstalledVersions(ctx, app.Node); detErr == nil && len(detected) > 0 {
-				ver = detected[0].Version
+		if ver == "" {
+			if detected, detErr := p.DetectInstalledVersions(ctx, app.Node); detErr == nil {
+				for _, inst := range detected {
+					if isSDKInstall(inst) {
+						ver = inst.Version
+						break
+					}
+				}
 			}
 		}
 		if ver == "" {
@@ -1039,7 +1048,11 @@ func (p *Provider) ProvisionService(_ context.Context, app runtimes.AppContext, 
 			if err := validateSafeFileName("binary_name", binName); err != nil {
 				return runtimes.ServiceUnitSpec{}, err
 			}
-			execStart = []string{filepath.Join(baseDir, binName)}
+			binPath := filepath.Join(baseDir, binName)
+			if mode == "source" {
+				binPath = filepath.Join(baseDir, "publish", binName)
+			}
+			execStart = []string{binPath}
 		}
 	}
 
@@ -1425,62 +1438,128 @@ func validateEnvProfileName(val string) error {
 	return nil
 }
 
+func resolveInstalledDotNetRuntimeBin(ctx context.Context, node runtimes.NodeClient, version string) (string, error) {
+	runtimeBin := filepath.Join(runtimesDotNetRoot, version, "runtime", "dotnet")
+	if node == nil {
+		return runtimeBin, nil
+	}
+	exists, err := node.FileExists(ctx, runtimeBin)
+	if err != nil {
+		return "", err
+	}
+	if exists {
+		return runtimeBin, nil
+	}
+	sdkBin := filepath.Join(runtimesDotNetRoot, version, "sdk", "dotnet")
+	sdkExists, err := node.FileExists(ctx, sdkBin)
+	if err != nil {
+		return "", err
+	}
+	if sdkExists {
+		return sdkBin, nil
+	}
+	return "", fmt.Errorf("%w: .NET runtime %s not found at %s or %s", runtimes.ErrVersionNotInstalled, version, runtimeBin, sdkBin)
+}
+
 func verifyArtifactFile(ctx context.Context, node runtimes.NodeClient, filePath string, requireELF bool) (string, int64, error) {
-	if data, err := os.ReadFile(filePath); err == nil {
+	// When a NodeClient is supplied, ALWAYS inspect the artifact on the target node
+	// and never read from the control-plane local filesystem.
+	if node != nil {
+		exists, err := node.FileExists(ctx, filePath)
+		if err != nil {
+			return "", 0, err
+		}
+		if !exists {
+			return "", 0, fmt.Errorf("%w: .NET artifact not found at %s", runtimes.ErrNotFound, filePath)
+		}
+
 		if requireELF {
-			if err := verifyELFBinaryBytes(data); err != nil {
+			odRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
+				Command:        []string{"od", "-An", "-tx1", "-N", "20", filePath},
+				TimeoutSeconds: 15,
+			})
+			if err != nil {
 				return "", 0, err
 			}
+			if odRes.ExitCode != 0 {
+				return "", 0, fmt.Errorf("%w: ELF header inspection failed for %s (exit %d)", runtimes.ErrInvalidInput, filePath, odRes.ExitCode)
+			}
+			hdr, err := parseOdHexBytes(odRes.Stdout)
+			if err != nil {
+				return "", 0, fmt.Errorf("%w: %s invalid ELF header output: %v", runtimes.ErrInvalidInput, filePath, err)
+			}
+			if err := verifyELFBinaryBytes(hdr); err != nil {
+				return "", 0, fmt.Errorf("%w: %s: %v", runtimes.ErrInvalidInput, filePath, err)
+			}
 		}
-		sum := sha256.Sum256(data)
-		return hex.EncodeToString(sum[:]), int64(len(data)), nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", 0, fmt.Errorf("read artifact %s: %w", filePath, err)
-	}
 
-	if node == nil {
-		return "", 0, fmt.Errorf("%w: artifact %s not found and node client is nil", runtimes.ErrNotFound, filePath)
-	}
-	exists, err := node.FileExists(ctx, filePath)
-	if err != nil {
-		return "", 0, err
-	}
-	if !exists {
-		return "", 0, fmt.Errorf("%w: .NET artifact not found at %s", runtimes.ErrNotFound, filePath)
-	}
-
-	if requireELF {
-		odRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
-			Command:        []string{"od", "-An", "-tx1", "-N", "4", filePath},
-			TimeoutSeconds: 15,
+		shaRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
+			Command:        []string{"sha256sum", filePath},
+			TimeoutSeconds: 30,
 		})
 		if err != nil {
 			return "", 0, err
 		}
-		if odRes.ExitCode != 0 {
-			return "", 0, fmt.Errorf("%w: ELF header inspection failed for %s (exit %d)", runtimes.ErrInvalidInput, filePath, odRes.ExitCode)
+		if shaRes.ExitCode != 0 {
+			return "", 0, fmt.Errorf("sha256sum %s failed (exit %d): %s", filePath, shaRes.ExitCode, strings.TrimSpace(shaRes.Stderr))
 		}
-		fields := strings.Fields(strings.ToLower(odRes.Stdout))
-		if len(fields) < 4 || fields[0] != "7f" || fields[1] != "45" || fields[2] != "4c" || fields[3] != "46" {
-			return "", 0, fmt.Errorf("%w: %s is not a valid Linux ELF executable (magic=%q)", runtimes.ErrInvalidInput, filePath, strings.TrimSpace(odRes.Stdout))
+		shaFields := strings.Fields(shaRes.Stdout)
+		if len(shaFields) == 0 || !sha256HexRe.MatchString(shaFields[0]) {
+			return "", 0, fmt.Errorf("%w: invalid sha256sum output %q", runtimes.ErrInvalidInput, strings.TrimSpace(shaRes.Stdout))
 		}
+		return strings.ToLower(shaFields[0]), 0, nil
 	}
 
-	shaRes, err := node.RunCommand(ctx, runtimes.CommandRequest{
-		Command:        []string{"sha256sum", filePath},
-		TimeoutSeconds: 30,
-	})
+	// Local fallback when node == nil: stream SHA-256 and read only the first 20 bytes for ELF verification.
+	f, err := os.Open(filePath)
 	if err != nil {
-		return "", 0, err
+		if errors.Is(err, os.ErrNotExist) {
+			return "", 0, fmt.Errorf("%w: .NET artifact not found at %s", runtimes.ErrNotFound, filePath)
+		}
+		return "", 0, fmt.Errorf("open artifact %s: %w", filePath, err)
 	}
-	if shaRes.ExitCode != 0 {
-		return "", 0, fmt.Errorf("sha256sum %s failed (exit %d): %s", filePath, shaRes.ExitCode, strings.TrimSpace(shaRes.Stderr))
+	defer func() { _ = f.Close() }()
+
+	h := sha256.New()
+	var totalBytes int64
+	if requireELF {
+		var hdr [20]byte
+		n, readErr := io.ReadFull(f, hdr[:])
+		if readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
+			return "", 0, fmt.Errorf("read artifact header %s: %w", filePath, readErr)
+		}
+		if err := verifyELFBinaryBytes(hdr[:n]); err != nil {
+			return "", 0, err
+		}
+		_, _ = h.Write(hdr[:n])
+		totalBytes += int64(n)
 	}
-	shaFields := strings.Fields(shaRes.Stdout)
-	if len(shaFields) == 0 || !sha256HexRe.MatchString(shaFields[0]) {
-		return "", 0, fmt.Errorf("%w: invalid sha256sum output %q", runtimes.ErrInvalidInput, strings.TrimSpace(shaRes.Stdout))
+
+	copied, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, fmt.Errorf("hash artifact %s: %w", filePath, err)
 	}
-	return strings.ToLower(shaFields[0]), 0, nil
+	totalBytes += copied
+	return hex.EncodeToString(h.Sum(nil)), totalBytes, nil
+}
+
+func parseOdHexBytes(out string) ([]byte, error) {
+	fields := strings.Fields(strings.TrimSpace(out))
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("empty hex output")
+	}
+	buf := make([]byte, 0, len(fields))
+	for _, f := range fields {
+		if len(f) != 2 {
+			return nil, fmt.Errorf("unexpected hex token %q", f)
+		}
+		b, err := hex.DecodeString(f)
+		if err != nil || len(b) != 1 {
+			return nil, fmt.Errorf("invalid hex byte %q", f)
+		}
+		buf = append(buf, b[0])
+	}
+	return buf, nil
 }
 
 func verifyELFBinaryBytes(data []byte) error {

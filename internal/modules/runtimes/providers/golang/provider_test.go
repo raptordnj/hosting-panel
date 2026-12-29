@@ -45,7 +45,7 @@ func newFakeGoNode() *fakeGoNode {
 		defaultEx: true,
 		installed: []string{"1.24.2", "1.23.8"},
 		goVerOut:  "go version go1.24.2 linux/amd64\n",
-		odOut:     " 7f 45 4c 46\n",
+		odOut:     " 7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00 03 00 3e 00\n",
 		shaOut:    strings.Repeat("a", 64) + "  /srv/apps/app_conformance_1/releases/rel-1/conformance-app\n",
 		buildOut:  "go build ok\n",
 	}
@@ -201,7 +201,7 @@ func TestGoProviderZeroToolchainPrebuiltBinary(t *testing.T) {
 		t.Fatalf("expected prebuilt_binary validation to succeed with zero Go toolchain, got issues: %+v", rep.Issues)
 	}
 
-	// BuildApplication against a real ELF binary on disk (zero Go commands executed).
+	// BuildApplication via local fallback (Node == nil) streams SHA-256 and verifies 20-byte ELF header.
 	relDir := t.TempDir()
 	elfBytes := minimalValidELF64()
 	binPath := filepath.Join(relDir, "edge-worker")
@@ -209,12 +209,9 @@ func TestGoProviderZeroToolchainPrebuiltBinary(t *testing.T) {
 		t.Fatalf("write ELF fixture: %v", err)
 	}
 
-	node := newFakeGoNode()
-	node.installed = nil
-	node.goVerOut = ""
-	app := runtimes.AppContext{
+	localApp := runtimes.AppContext{
 		Spec:        spec,
-		Node:        node,
+		Node:        nil,
 		AppDir:      "/srv/apps/app_edge_worker",
 		SharedDir:   "/srv/apps/app_edge_worker/shared",
 		LogsDir:     "/srv/apps/app_edge_worker/logs",
@@ -223,7 +220,7 @@ func TestGoProviderZeroToolchainPrebuiltBinary(t *testing.T) {
 		GroupName:   "app_edge1",
 	}
 
-	envRes, err := p.ConfigureEnvironment(ctx, app)
+	envRes, err := p.ConfigureEnvironment(ctx, localApp)
 	if err != nil {
 		t.Fatalf("ConfigureEnvironment error: %v", err)
 	}
@@ -232,9 +229,9 @@ func TestGoProviderZeroToolchainPrebuiltBinary(t *testing.T) {
 	}
 
 	logs := &logBuffer{}
-	artifact, err := p.BuildApplication(ctx, app, relDir, logs)
+	artifact, err := p.BuildApplication(ctx, localApp, relDir, logs)
 	if err != nil {
-		t.Fatalf("BuildApplication(prebuilt_binary) error: %v", err)
+		t.Fatalf("BuildApplication(prebuilt_binary local) error: %v", err)
 	}
 	expectedSum := sha256.Sum256(elfBytes)
 	expectedHex := hex.EncodeToString(expectedSum[:])
@@ -250,20 +247,56 @@ func TestGoProviderZeroToolchainPrebuiltBinary(t *testing.T) {
 	if artifact.Metadata["elf_verified"] != "true" {
 		t.Errorf("Metadata[elf_verified] = %q, want true", artifact.Metadata["elf_verified"])
 	}
-	for _, cmd := range node.commands {
-		if len(cmd.Command) > 0 && (cmd.Command[0] == "go" || strings.HasSuffix(cmd.Command[0], "/bin/go")) {
-			t.Fatalf("prebuilt_binary mode must not invoke Go toolchain, ran: %v", cmd.Command)
-		}
-	}
 
-	// Non-ELF binary on disk MUST be rejected fail-closed.
+	// Remote node path with zero Go toolchain installed executes od -N 20 + sha256sum and NEVER invokes go.
+	t.Run("RemoteZeroToolchainAndNoControlPlaneDecoyRead", func(t *testing.T) {
+		node := newFakeGoNode()
+		node.installed = nil
+		node.goVerOut = ""
+		node.shaOut = strings.Repeat("c", 64) + "  " + binPath + "\n"
+		remoteApp := localApp
+		remoteApp.Node = node
+
+		// Even though a valid local ELF decoy exists at binPath on the control plane,
+		// BuildApplication MUST inspect via NodeClient and return the remote SHA, never the local file's SHA.
+		art, err := p.BuildApplication(ctx, remoteApp, relDir, &logBuffer{})
+		if err != nil {
+			t.Fatalf("BuildApplication(remote prebuilt_binary) error: %v", err)
+		}
+		if art.SHA256 != strings.Repeat("c", 64) {
+			t.Fatalf("expected remote SHA256 %s, got %q (control-plane decoy file must not be read when node != nil)", strings.Repeat("c", 64), art.SHA256)
+		}
+		sawOd20 := false
+		for _, cmd := range node.commands {
+			if len(cmd.Command) > 0 && (cmd.Command[0] == "go" || strings.HasSuffix(cmd.Command[0], "/bin/go")) {
+				t.Fatalf("prebuilt_binary mode must not invoke Go toolchain, ran: %v", cmd.Command)
+			}
+			if len(cmd.Command) >= 5 && cmd.Command[0] == "od" && cmd.Command[3] == "-N" && cmd.Command[4] == "20" {
+				sawOd20 = true
+			}
+		}
+		if !sawOd20 {
+			t.Errorf("expected remote ELF inspection to run `od -An -tx1 -N 20`, ran: %+v", node.commands)
+		}
+
+		// When remote node reports file missing, control-plane decoy MUST NOT mask ErrNotFound.
+		missingNode := newFakeGoNode()
+		missingNode.files[binPath] = false
+		missingApp := localApp
+		missingApp.Node = missingNode
+		if _, err := p.BuildApplication(ctx, missingApp, relDir, &logBuffer{}); !errors.Is(err, runtimes.ErrNotFound) {
+			t.Fatalf("expected ErrNotFound when remote binary missing despite local decoy, got %v", err)
+		}
+	})
+
+	// Non-ELF binary on disk (local fallback) MUST be rejected fail-closed.
 	t.Run("RejectsNonELFLocalBinary", func(t *testing.T) {
 		badDir := t.TempDir()
 		badPath := filepath.Join(badDir, "edge-worker")
 		if err := os.WriteFile(badPath, []byte("#!/bin/sh\necho not-an-elf\n"), 0o755); err != nil {
 			t.Fatalf("write bad binary: %v", err)
 		}
-		if _, err := p.BuildApplication(ctx, app, badDir, &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
+		if _, err := p.BuildApplication(ctx, localApp, badDir, &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
 			t.Fatalf("expected ErrInvalidInput for non-ELF binary, got %v", err)
 		}
 	})
@@ -271,11 +304,23 @@ func TestGoProviderZeroToolchainPrebuiltBinary(t *testing.T) {
 	// Non-ELF remote binary reported by od MUST be rejected fail-closed.
 	t.Run("RejectsNonELFRemoteBinary", func(t *testing.T) {
 		remoteNode := newFakeGoNode()
-		remoteNode.odOut = " 23 21 2f 62\n" // "#!/b"
-		remoteApp := app
+		remoteNode.odOut = " 23 21 2f 62 69 6e 2f 73 68 0a 65 63 68 6f 20 68 69 0a 00 00\n"
+		remoteApp := localApp
 		remoteApp.Node = remoteNode
 		if _, err := p.BuildApplication(ctx, remoteApp, "/srv/apps/app_edge_worker/releases/rel-remote", &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
 			t.Fatalf("expected ErrInvalidInput for remote non-ELF binary, got %v", err)
+		}
+	})
+
+	// Remote ELF relocatable object (.o, e_type=ET_REL=1) MUST be rejected fail-closed.
+	t.Run("RejectsRemoteELFRelocatableObject", func(t *testing.T) {
+		remoteNode := newFakeGoNode()
+		// Valid 20-byte ELF64 little-endian header except e_type = 0x0001 (ET_REL).
+		remoteNode.odOut = " 7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00 01 00 3e 00\n"
+		remoteApp := localApp
+		remoteApp.Node = remoteNode
+		if _, err := p.BuildApplication(ctx, remoteApp, "/srv/apps/app_edge_worker/releases/rel-obj", &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for remote ET_REL ELF object, got %v", err)
 		}
 	})
 }
@@ -586,5 +631,20 @@ func TestGoProviderRejectsShellAndInjectionPayloads(t *testing.T) {
 		t.Fatalf("ValidateRequirements(timer injection) error: %v", err)
 	} else if rep.Valid {
 		t.Error("ValidateRequirements accepted newline injection in timer_schedule")
+	}
+
+	// BuildTimerSpec MUST reject empty or injected app_id payloads.
+	for _, badAppID := range []string{"", "   ", "app_1\nOnBootSec=1s", "app_1; rm -rf /"} {
+		badTimerApp := runtimes.AppContext{
+			Spec: runtimes.AppSpec{
+				AppID:      badAppID,
+				ShortID:    "tmr1",
+				ProviderID: runtimes.ProviderGo,
+				Options:    map[string]string{"timer_schedule": "daily"},
+			},
+		}
+		if _, err := p.BuildTimerSpec(badTimerApp); !errors.Is(err, runtimes.ErrInvalidInput) {
+			t.Errorf("BuildTimerSpec(app_id=%q) error = %v, want ErrInvalidInput", badAppID, err)
+		}
 	}
 }

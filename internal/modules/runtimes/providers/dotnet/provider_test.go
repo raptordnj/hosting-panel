@@ -52,7 +52,7 @@ func newFakeDotNetNode() *fakeDotNetNode {
 		installedDir: []string{"8.0.14", "9.0.4"},
 		runtimesOut:  "Microsoft.AspNetCore.App 8.0.14 [/opt/runtimes/dotnet/8.0.14/runtime/shared/Microsoft.AspNetCore.App]\n",
 		sdksOut:      "9.0.4 [/opt/runtimes/dotnet/9.0.4/sdk/sdk]\n",
-		odOut:        " 7f 45 4c 46\n",
+		odOut:        " 7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00 03 00 3e 00\n",
 		shaOut:       strings.Repeat("b", 64) + "  /srv/apps/app_conformance_1/releases/rel-1/conformance-app\n",
 		buildOut:     "dotnet publish ok\n",
 	}
@@ -225,33 +225,48 @@ func TestDotNetProviderDeploymentModesRuntimeVsSDK(t *testing.T) {
 			t.Fatalf("expected SCD to pass on bare host with zero runtime/SDK, got issues: %+v", rep.Issues)
 		}
 
-		// Local ELF binary check & zero dotnet invocations.
+		// Local streaming ELF binary check (Node == nil) & zero dotnet invocations.
 		relDir := t.TempDir()
 		elf := minimalValidELF64()
 		binPath := filepath.Join(relDir, "MyApi")
 		if err := os.WriteFile(binPath, elf, 0o755); err != nil {
 			t.Fatalf("write scd binary: %v", err)
 		}
-		node := newFakeDotNetNode()
-		node.installedDir = nil
-		node.runtimesOut = ""
-		node.sdksOut = ""
-		app := runtimes.AppContext{
+		localApp := runtimes.AppContext{
 			Spec:        spec,
-			Node:        node,
+			Node:        nil,
 			AppDir:      "/srv/apps/app_dn_scd",
 			SharedDir:   "/srv/apps/app_dn_scd/shared",
 			SecretsPath: "/etc/platform/secrets/app_dn_scd.env",
 			Username:    "app_dnscd",
 			GroupName:   "app_dnscd",
 		}
-		art, err := p.BuildApplication(ctx, app, relDir, &logBuffer{})
+		art, err := p.BuildApplication(ctx, localApp, relDir, &logBuffer{})
 		if err != nil {
-			t.Fatalf("BuildApplication(scd) error: %v", err)
+			t.Fatalf("BuildApplication(scd local) error: %v", err)
 		}
 		wantSum := sha256.Sum256(elf)
 		if art.SHA256 != hex.EncodeToString(wantSum[:]) {
 			t.Errorf("SHA256 = %q, want %q", art.SHA256, hex.EncodeToString(wantSum[:]))
+		}
+		if art.SizeBytes != int64(len(elf)) {
+			t.Errorf("SizeBytes = %d, want %d", art.SizeBytes, len(elf))
+		}
+
+		// Remote node path MUST use NodeClient (never read control-plane decoy) and reject ET_REL.
+		node := newFakeDotNetNode()
+		node.installedDir = nil
+		node.runtimesOut = ""
+		node.sdksOut = ""
+		node.shaOut = strings.Repeat("d", 64) + "  " + binPath + "\n"
+		remoteApp := localApp
+		remoteApp.Node = node
+		remoteArt, err := p.BuildApplication(ctx, remoteApp, relDir, &logBuffer{})
+		if err != nil {
+			t.Fatalf("BuildApplication(scd remote) error: %v", err)
+		}
+		if remoteArt.SHA256 != strings.Repeat("d", 64) {
+			t.Fatalf("expected remote SHA256 %s, got %q (control-plane decoy file must not be read)", strings.Repeat("d", 64), remoteArt.SHA256)
 		}
 		for _, c := range node.commands {
 			if len(c.Command) > 0 && (c.Command[0] == "dotnet" || strings.HasSuffix(c.Command[0], "/dotnet")) {
@@ -259,7 +274,23 @@ func TestDotNetProviderDeploymentModesRuntimeVsSDK(t *testing.T) {
 			}
 		}
 
-		unit, err := p.ProvisionService(ctx, app, runtimes.ReleaseContext{
+		missingNode := newFakeDotNetNode()
+		missingNode.files[binPath] = false
+		missingApp := localApp
+		missingApp.Node = missingNode
+		if _, err := p.BuildApplication(ctx, missingApp, relDir, &logBuffer{}); !errors.Is(err, runtimes.ErrNotFound) {
+			t.Fatalf("expected ErrNotFound when remote SCD binary missing despite local decoy, got %v", err)
+		}
+
+		relocNode := newFakeDotNetNode()
+		relocNode.odOut = " 7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00 01 00 3e 00\n" // ET_REL (.o)
+		relocApp := localApp
+		relocApp.Node = relocNode
+		if _, err := p.BuildApplication(ctx, relocApp, "/srv/apps/app_dn_scd/releases/rel-obj", &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for remote ET_REL ELF object in SCD mode, got %v", err)
+		}
+
+		unit, err := p.ProvisionService(ctx, localApp, runtimes.ReleaseContext{
 			ReleaseID:  "rel-1",
 			ReleaseDir: relDir,
 			Artifact:   art,
@@ -271,12 +302,12 @@ func TestDotNetProviderDeploymentModesRuntimeVsSDK(t *testing.T) {
 			t.Errorf("SCD ExecStart = %v, want [%s]", unit.ExecStart, binPath)
 		}
 
-		// Non-ELF file MUST fail closed in SCD mode.
+		// Non-ELF file MUST fail closed in local SCD mode.
 		badDir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(badDir, "MyApi"), []byte("MZnot-linux-elf"), 0o755); err != nil {
 			t.Fatalf("write non-elf scd file: %v", err)
 		}
-		if _, err := p.BuildApplication(ctx, app, badDir, &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
+		if _, err := p.BuildApplication(ctx, localApp, badDir, &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
 			t.Fatalf("expected ErrInvalidInput for non-ELF SCD binary, got %v", err)
 		}
 	})
@@ -670,5 +701,159 @@ func TestDotNetProviderRejectsShellAndInjectionPayloads(t *testing.T) {
 		t.Fatalf("ValidateRequirements(socket injection) error: %v", err)
 	} else if rep.Valid {
 		t.Error("ValidateRequirements accepted injection payload in unix_socket")
+	}
+}
+
+func TestDotNetProviderDynamicVersionFallbackMixedHost(t *testing.T) {
+	ctx := context.Background()
+	p := dotnet.NewProvider()
+
+	// Mixed host: 9.0.4 runtime-only + 8.0.14 SDK, empty RuntimeVersion.
+	t.Run("SourceFiltersBySDKOnMixedHost", func(t *testing.T) {
+		node := newFakeDotNetNode()
+		node.installedDir = []string{"9.0.4", "8.0.14"}
+		node.runtimesOut = "Microsoft.AspNetCore.App 9.0.4 [/opt/runtimes/dotnet/9.0.4/runtime/shared/Microsoft.AspNetCore.App]\n"
+		node.sdksOut = "8.0.14 [/opt/runtimes/dotnet/8.0.14/sdk/sdk]\n"
+		node.files = map[string]bool{
+			"/opt/runtimes/dotnet/9.0.4/runtime/dotnet":  true,
+			"/opt/runtimes/dotnet/9.0.4/sdk/dotnet":      false,
+			"/opt/runtimes/dotnet/8.0.14/sdk/dotnet":     true,
+			"/opt/runtimes/dotnet/8.0.14/runtime/dotnet": false,
+		}
+		app := runtimes.AppContext{
+			Spec: runtimes.AppSpec{
+				AppID:      "app_dn_mixed_src",
+				ShortID:    "dnmxs",
+				Name:       "MixedApi",
+				ProviderID: runtimes.ProviderDotNet,
+				// RuntimeVersion intentionally omitted.
+				Options: map[string]string{
+					"deployment_mode": "source",
+					"entry_dll":       "MixedApi.dll",
+				},
+			},
+			Node:      node,
+			AppDir:    "/srv/apps/app_dn_mixed_src",
+			SharedDir: "/srv/apps/app_dn_mixed_src/shared",
+		}
+		if _, err := p.BuildApplication(ctx, app, "/srv/apps/app_dn_mixed_src/releases/rel-1", &logBuffer{}); err != nil {
+			t.Fatalf("BuildApplication(source mixed host) error: %v", err)
+		}
+		foundSDK8014 := false
+		for _, c := range node.commands {
+			if len(c.Command) >= 2 && c.Command[0] == "/opt/runtimes/dotnet/8.0.14/sdk/dotnet" && c.Command[1] == "publish" {
+				foundSDK8014 = true
+				break
+			}
+		}
+		if !foundSDK8014 {
+			t.Fatalf("expected source build to select 8.0.14 SDK (not 9.0.4 runtime-only), ran: %+v", node.commands)
+		}
+	})
+
+	// FDD with empty RuntimeVersion on host that only has 9.0.4 SDK (no runtime/dotnet) falls back to sdk/dotnet.
+	t.Run("FDDFallsBackToSDKBinaryWhenRuntimeOnlyAbsent", func(t *testing.T) {
+		node := newFakeDotNetNode()
+		node.installedDir = []string{"9.0.4"}
+		node.runtimesOut = ""
+		node.sdksOut = "9.0.4 [/opt/runtimes/dotnet/9.0.4/sdk/sdk]\n"
+		node.files = map[string]bool{
+			"/opt/runtimes/dotnet/9.0.4/runtime/dotnet": false,
+			"/opt/runtimes/dotnet/9.0.4/sdk/dotnet":     true,
+		}
+		app := runtimes.AppContext{
+			Spec: runtimes.AppSpec{
+				AppID:      "app_dn_fdd_sdk",
+				ShortID:    "dnfsk",
+				Name:       "OrdersApi",
+				ProviderID: runtimes.ProviderDotNet,
+				Options: map[string]string{
+					"deployment_mode": "fdd",
+					"entry_dll":       "OrdersApi.dll",
+				},
+			},
+			Node:      node,
+			AppDir:    "/srv/apps/app_dn_fdd_sdk",
+			SharedDir: "/srv/apps/app_dn_fdd_sdk/shared",
+		}
+		art, err := p.BuildApplication(ctx, app, "/srv/apps/app_dn_fdd_sdk/releases/rel-1", &logBuffer{})
+		if err != nil {
+			t.Fatalf("BuildApplication(fdd sdk fallback) error: %v", err)
+		}
+		want := []string{"/opt/runtimes/dotnet/9.0.4/sdk/dotnet", "/srv/apps/app_dn_fdd_sdk/releases/rel-1/OrdersApi.dll"}
+		if strings.Join(art.EntryPoint, " ") != strings.Join(want, " ") {
+			t.Errorf("EntryPoint = %v, want %v", art.EntryPoint, want)
+		}
+	})
+
+	// FDD returns ErrVersionNotInstalled when neither runtime/dotnet nor sdk/dotnet exists for version.
+	t.Run("FDDReturnsErrVersionNotInstalledWhenNeitherExists", func(t *testing.T) {
+		node := newFakeDotNetNode()
+		node.installedDir = nil
+		node.runtimesOut = ""
+		node.sdksOut = ""
+		node.files = map[string]bool{
+			"/opt/runtimes/dotnet/8.0.14/runtime/dotnet": false,
+			"/opt/runtimes/dotnet/8.0.14/sdk/dotnet":     false,
+		}
+		app := runtimes.AppContext{
+			Spec: runtimes.AppSpec{
+				AppID:          "app_dn_fdd_miss",
+				ShortID:        "dnfms",
+				Name:           "OrdersApi",
+				ProviderID:     runtimes.ProviderDotNet,
+				RuntimeVersion: "8.0.14",
+				Options: map[string]string{
+					"deployment_mode": "fdd",
+					"entry_dll":       "OrdersApi.dll",
+				},
+			},
+			Node:      node,
+			AppDir:    "/srv/apps/app_dn_fdd_miss",
+			SharedDir: "/srv/apps/app_dn_fdd_miss/shared",
+		}
+		if _, err := p.BuildApplication(ctx, app, "/srv/apps/app_dn_fdd_miss/releases/rel-1", &logBuffer{}); !errors.Is(err, runtimes.ErrVersionNotInstalled) {
+			t.Fatalf("expected ErrVersionNotInstalled when neither runtime nor sdk binary exists, got %v", err)
+		}
+	})
+}
+
+func TestDotNetProviderProvisionServiceSourceSelfContainedFallback(t *testing.T) {
+	ctx := context.Background()
+	p := dotnet.NewProvider()
+
+	app := runtimes.AppContext{
+		Spec: runtimes.AppSpec{
+			AppID:      "app_dn_src_sc",
+			ShortID:    "dnssc",
+			Name:       "MyApi",
+			ProviderID: runtimes.ProviderDotNet,
+			Port:       18130,
+			Options: map[string]string{
+				"deployment_mode": "source",
+				"self_contained":  "true",
+				"binary_name":     "MyApi",
+			},
+		},
+		AppDir:      "/srv/apps/app_dn_src_sc",
+		SharedDir:   "/srv/apps/app_dn_src_sc/shared",
+		SecretsPath: "/etc/platform/secrets/app_dn_src_sc.env",
+		Username:    "app_dnssc",
+		GroupName:   "app_dnssc",
+	}
+
+	// Empty release.Artifact.EntryPoint triggers ProvisionService fallback.
+	relDir := "/srv/apps/app_dn_src_sc/releases/rel-9"
+	unit, err := p.ProvisionService(ctx, app, runtimes.ReleaseContext{
+		ReleaseID:  "rel-9",
+		ReleaseDir: relDir,
+		Artifact:   runtimes.BuildArtifact{ReleaseDir: relDir},
+	})
+	if err != nil {
+		t.Fatalf("ProvisionService error: %v", err)
+	}
+	wantBin := filepath.Join(relDir, "publish", "MyApi")
+	if len(unit.ExecStart) != 1 || unit.ExecStart[0] != wantBin {
+		t.Errorf("ExecStart = %v, want [%s]", unit.ExecStart, wantBin)
 	}
 }
