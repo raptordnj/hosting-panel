@@ -59,6 +59,7 @@ func TestInstallerHelpAndDryRunWithoutRoot(t *testing.T) {
 	for _, want := range []string{
 		"Dry-Run Installation Plan",
 		"https://panel.example.test:9443",
+		"Admin Email:         admin@panel.local",
 		"hosting-panel-cache.service",
 		"hosting-panel-queue.service",
 		"allkeys-lru",
@@ -68,6 +69,14 @@ func TestInstallerHelpAndDryRunWithoutRoot(t *testing.T) {
 		if !strings.Contains(dryOut, want) {
 			t.Errorf("install.sh --dry-run missing %q\nOutput:\n%s", want, dryOut)
 		}
+	}
+
+	badOut, badErr := exec.Command("bash", installSh, "--dry-run", "--admin-email", "admin@localhost").CombinedOutput()
+	if badErr == nil {
+		t.Fatalf("expected install.sh --admin-email admin@localhost to fail validation, but exited 0:\n%s", string(badOut))
+	}
+	if !strings.Contains(string(badOut), "Invalid ADMIN_EMAIL") {
+		t.Errorf("expected clear ADMIN_EMAIL validation error, got:\n%s", string(badOut))
 	}
 
 	out, err = exec.Command("bash", uninstallSh, "--help").CombinedOutput()
@@ -107,6 +116,9 @@ func TestInstallerSecurityAndPolicyInvariants(t *testing.T) {
 		"chmod 0600",
 		"--socket-mode 0660",
 		"rm -f \"${PANEL_BOOTSTRAP_FILE}\"",
+		"-f \"${PANEL_BOOTSTRAP_FILE}\"",
+		"systemctl reset-failed",
+		"systemctl restart",
 		"NoNewPrivileges=true",
 		"PrivateTmp=true",
 		"ProtectSystem=strict",

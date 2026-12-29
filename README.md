@@ -55,7 +55,7 @@ curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash -s --
 | --- | --- | --- | --- |
 | `PANEL_PORT` | `--port <PORT>` | `8443` | HTTPS port served by Nginx reverse proxy |
 | `PANEL_DOMAIN` | `--domain <HOST>` | Server IP | Optional hostname for Nginx `server_name` and TLS SAN |
-| `ADMIN_EMAIL` | `--admin-email <EMAIL>` | `admin@localhost` | Initial `global_admin` account email |
+| `ADMIN_EMAIL` | `--admin-email <EMAIL>` | `admin@panel.local` | Initial `global_admin` account email |
 | `ADMIN_PASSWORD` | `--admin-password <PW>` | Auto-generated (20 chars) | Initial `global_admin` password (ephemeral bootstrap file deleted post-`/readyz`) |
 | `PANEL_VERSION` | `--version <TAG\|latest>` | `latest` | Release tag to install (verified against `SHA256SUMS`) |
 | `INSTALL_MODE` | `--from-source` | `auto` (`release` -> `source`) | `auto`, `release`, or `source` |

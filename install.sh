@@ -36,7 +36,7 @@ PANEL_REPO="${PANEL_REPO:-${DEFAULT_REPO}}"
 PANEL_VERSION="${PANEL_VERSION:-latest}"
 PANEL_PORT="${PANEL_PORT:-8443}"
 PANEL_DOMAIN="${PANEL_DOMAIN:-}"
-ADMIN_EMAIL="${ADMIN_EMAIL:-admin@localhost}"
+ADMIN_EMAIL="${ADMIN_EMAIL:-admin@panel.local}"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
 INSTALL_MODE="${INSTALL_MODE:-auto}" # auto | release | source
 WEBHOOK_URL="${WEBHOOK_URL:-http://127.0.0.1:8082/healthz}"
@@ -93,7 +93,7 @@ Usage:
 Options:
   --port <PORT>                HTTPS panel port via Nginx (default: 8443)
   --domain <DOMAIN>            Optional panel hostname (default: server IP)
-  --admin-email <EMAIL>        Initial global_admin email (default: admin@localhost)
+  --admin-email <EMAIL>        Initial global_admin email (default: admin@panel.local)
   --admin-password <PASSWORD>  Initial global_admin password (default: auto-generated)
   --version <TAG|latest>       Release tag to install (default: latest)
   --from-source                Build all binaries + React 19 SPA from source instead of release tarball
@@ -165,6 +165,9 @@ validate_inputs() {
   fi
   if [[ -n "${PANEL_DOMAIN}" ]] && ! [[ "${PANEL_DOMAIN}" =~ ^[A-Za-z0-9._-]+$ ]]; then
     die "Invalid PANEL_DOMAIN '${PANEL_DOMAIN}'"
+  fi
+  if ! [[ "${ADMIN_EMAIL}" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
+    die "Invalid ADMIN_EMAIL '${ADMIN_EMAIL}' (expected a valid email with a domain dot, e.g. admin@panel.local)"
   fi
   if ! [[ "${PANEL_VERSION}" =~ ^(latest|v[0-9]+\.[0-9]+\.[0-9]+([.-][A-Za-z0-9._-]+)?)$ ]]; then
     die "Invalid PANEL_VERSION '${PANEL_VERSION}' (expected 'latest' or semver tag like 'v0.1.0')"
@@ -658,7 +661,7 @@ EOF
   mv -f "${PANEL_ENV_FILE}.tmp" "${PANEL_ENV_FILE}"
 
   # Ephemeral bootstrap admin credentials (0600, deleted immediately once /readyz passes).
-  if [[ "${is_fresh_install}" -eq 1 || -n "${ADMIN_PASSWORD}" ]]; then
+  if [[ "${is_fresh_install}" -eq 1 || -f "${PANEL_BOOTSTRAP_FILE}" || -n "${ADMIN_PASSWORD}" ]]; then
     if [[ -z "${ADMIN_PASSWORD}" ]]; then
       ADMIN_PASSWORD="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
       GENERATED_ADMIN_PASSWORD=1
@@ -683,6 +686,8 @@ install_systemd_services() {
 Description=Hosting Panel Privileged Node Agent (Schema-Validated gRPC)
 After=network-online.target nginx.service
 Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -693,8 +698,6 @@ RuntimeDirectoryMode=0750
 ExecStart=${PANEL_BIN_DIR}/node-agent --unix-socket ${PANEL_SOCKET} --socket-mode 0660 --apps-root /srv/apps --secrets-dir /etc/platform/secrets --nginx-managed-dir ${NGINX_MANAGED_DIR} --nginx-staging-dir ${PANEL_VAR_DIR}/nginx-staging --lock-dir /run/hosting-panel/locks
 Restart=on-failure
 RestartSec=3s
-StartLimitIntervalSec=60
-StartLimitBurst=5
 
 [Install]
 WantedBy=multi-user.target
@@ -705,6 +708,8 @@ EOF
 Description=Hosting Panel Control Plane Server (Modular Monolith + Embedded SPA)
 After=network-online.target postgresql.service hosting-panel-cache.service hosting-panel-queue.service hosting-panel-agent.service
 Requires=postgresql.service hosting-panel-cache.service hosting-panel-queue.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -715,8 +720,6 @@ EnvironmentFile=-${PANEL_BOOTSTRAP_FILE}
 ExecStart=${PANEL_BIN_DIR}/panel-server
 Restart=on-failure
 RestartSec=3s
-StartLimitIntervalSec=60
-StartLimitBurst=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -735,6 +738,8 @@ EOF
 Description=Hosting Panel Fault-Tolerant Deployment Orchestrator
 After=network-online.target postgresql.service hosting-panel-cache.service hosting-panel-queue.service hosting-panel-agent.service hosting-panel-server.service
 Requires=postgresql.service hosting-panel-cache.service hosting-panel-queue.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -745,8 +750,6 @@ Environment=HEALTH_ADDR=127.0.0.1:8081
 ExecStart=${PANEL_BIN_DIR}/orchestrator
 Restart=on-failure
 RestartSec=3s
-StartLimitIntervalSec=60
-StartLimitBurst=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -765,6 +768,8 @@ EOF
 Description=Hosting Panel Telemetry & Multi-Channel Alerting Service
 After=network-online.target postgresql.service hosting-panel-queue.service hosting-panel-server.service
 Requires=hosting-panel-queue.service
+StartLimitIntervalSec=60
+StartLimitBurst=5
 
 [Service]
 Type=simple
@@ -775,8 +780,6 @@ Environment=HEALTH_ADDR=127.0.0.1:8082
 ExecStart=${PANEL_BIN_DIR}/telemetry-service
 Restart=on-failure
 RestartSec=3s
-StartLimitIntervalSec=60
-StartLimitBurst=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -790,7 +793,17 @@ WantedBy=multi-user.target
 EOF
 
   systemctl daemon-reload
-  systemctl enable --now \
+  systemctl enable \
+    hosting-panel-agent.service \
+    hosting-panel-server.service \
+    hosting-panel-orchestrator.service \
+    hosting-panel-telemetry.service
+  systemctl reset-failed \
+    hosting-panel-agent.service \
+    hosting-panel-server.service \
+    hosting-panel-orchestrator.service \
+    hosting-panel-telemetry.service >/dev/null 2>&1 || true
+  systemctl restart \
     hosting-panel-agent.service \
     hosting-panel-server.service \
     hosting-panel-orchestrator.service \
