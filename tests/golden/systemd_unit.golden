@@ -1,0 +1,34 @@
+[Unit]
+Description=Hosting Panel App app_a1b2c3
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=app_a1b2c3
+Group=app_a1b2c3
+WorkingDirectory=/srv/apps/app_a1b2c3/current
+EnvironmentFile=/etc/platform/secrets/app_a1b2c3.env
+ExecStart=/srv/apps/app_a1b2c3/current/server --port 10001
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=30
+CPUQuota=100%
+MemoryHigh=450M
+MemoryMax=512M
+TasksMax=128
+OOMPolicy=kill
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadWritePaths=/srv/apps/app_a1b2c3/shared /srv/apps/app_a1b2c3/logs
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
