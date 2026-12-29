@@ -15,6 +15,7 @@ import (
 	"time"
 
 	appsrepo "github.com/hosting-panel/hosting-panel/internal/modules/applications/repo"
+	identityrepo "github.com/hosting-panel/hosting-panel/internal/modules/identity/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
 	nodesrepo "github.com/hosting-panel/hosting-panel/internal/modules/nodes/repo"
 	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
@@ -43,6 +44,11 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 	if cfg.NodeAddressResolver == nil && cfg.NodeAddressResolverFactory == nil {
 		cfg.NodeAddressResolverFactory = func(pool *pgxpool.Pool, staticAddrs map[string]string, defaultAddr string) orchrepo.NodeAddressResolver {
 			return newDynamicNodeAddressResolver(nodesrepo.NewPostgresRepository(pool), staticAddrs, defaultAddr)
+		}
+	}
+	if cfg.AuditSink == nil && cfg.AuditSinkFactory == nil {
+		cfg.AuditSinkFactory = func(pool *pgxpool.Pool) orchestrator.AuditSink {
+			return newIdentityAuditSinkAdapter(identityrepo.NewPostgresRepository(pool))
 		}
 	}
 	return orchrepo.StartRunner(ctx, cfg)

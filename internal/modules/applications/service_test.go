@@ -1,9 +1,13 @@
 package applications_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"sort"
 	"sync"
@@ -12,7 +16,9 @@ import (
 	"time"
 
 	"github.com/hosting-panel/hosting-panel/internal/modules/applications"
+	appshttp "github.com/hosting-panel/hosting-panel/internal/modules/applications/http"
 	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
+	"github.com/hosting-panel/hosting-panel/internal/platform/httpkit"
 )
 
 type stubAuthorizer struct {
@@ -979,3 +985,289 @@ func TestCountDependentApps(t *testing.T) {
 }
 
 func ptrStatus(s applications.AppStatus) *applications.AppStatus { return &s }
+
+func TestCloneToStagingEnforcesScopeIsolationQuotaAndPostCommitEviction(t *testing.T) {
+	ctx := context.Background()
+	store := &spyStore{MemoryStore: applications.NewMemoryStore()}
+	cache := newSpyCache(time.Minute, 15*time.Second)
+	txRunner := applications.NewMemoryTxRunner(store, cache)
+	authz := newStubAuthorizer()
+	quota := &stubQuotaChecker{}
+	enc := mustEncryptor(t)
+
+	authz.grant("admin", applications.ScopeFilter{All: true}, append(allAppPerms(), applications.PermDBEngineManage)...)
+	authz.grant("sub1-owner", applications.ScopeFilter{
+		SubzoneOnly: []applications.SubzoneRef{{ZoneID: "zone-1", SubzoneID: "sub-1"}},
+	}, allAppPerms()...)
+	authz.grant("zone1-only", applications.ScopeFilter{ZoneOnlyIDs: []string{"zone-1"}}, allAppPerms()...)
+	authz.grant("sub1-viewer", applications.ScopeFilter{
+		SubzoneOnly: []applications.SubzoneRef{{ZoneID: "zone-1", SubzoneID: "sub-1"}},
+	}, applications.PermAppsRead)
+
+	var evictsInsideTx int64
+	wrappedTx := &failingTxRunner{
+		inner: txRunner,
+		onBefore: func() {
+			evictsInsideTx = cache.evictCalls.Load()
+		},
+	}
+
+	svc := applications.NewService(applications.Dependencies{
+		Store:      store,
+		Authorizer: authz,
+		Quota:      quota,
+		Cache:      cache,
+		TxRunner:   wrappedTx,
+		Encryptor:  enc,
+	})
+
+	engine, err := svc.RegisterDBEngine(ctx, "admin", applications.RegisterDBEngineRequest{
+		Name:       "pg-shared",
+		EngineType: applications.DBEnginePostgres,
+		Host:       "10.0.0.10:5432",
+		AdminDSN:   "postgres://admin:secret@10.0.0.10:5432/postgres",
+	})
+	if err != nil {
+		t.Fatalf("RegisterDBEngine: %v", err)
+	}
+
+	prodApp, err := svc.CreateApp(ctx, "sub1-owner", applications.CreateAppRequest{
+		Name:            "Billing API",
+		Slug:            "billing-api",
+		ZoneID:          "zone-1",
+		SubzoneID:       strPtr("sub-1"),
+		TargetNodeID:    "node-1",
+		BuildNodeID:     "node-build",
+		ProviderID:      "php",
+		RuntimeVersion:  "8.3.20",
+		MigrationPolicy: applications.MigrationPolicyManualOnly,
+		Port:            18100,
+		PrimaryDomain:   "billing.s1.acme.com",
+		Resources:       applications.ResourceLimits{CPUMillicores: 500, MemoryMB: 512, DiskGB: 5, TasksMax: 128},
+	})
+	if err != nil {
+		t.Fatalf("CreateApp prod: %v", err)
+	}
+	if err := svc.SetSecrets(ctx, "sub1-owner", prodApp.ID, map[string]string{
+		"APP_KEY":     "prod-app-key-123",
+		"STRIPE_MODE": "live",
+	}); err != nil {
+		t.Fatalf("SetSecrets prod: %v", err)
+	}
+	if _, err := svc.AttachDB(ctx, "sub1-owner", prodApp.ID, applications.AttachDBRequest{
+		EngineID:      engine.ID,
+		LogicalDBName: "billing_prod",
+		DBUser:        "billing_prod_u",
+		EnvPrefix:     "DATABASE",
+		ConnectionDSN: "postgres://billing_prod_u:pw@10.0.0.10:5432/billing_prod",
+	}); err != nil {
+		t.Fatalf("AttachDB prod: %v", err)
+	}
+
+	// 1. Fail-closed 404 for out-of-scope caller (zone_only cannot access child subzone).
+	if _, err := svc.CloneToStaging(ctx, "zone1-only", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "staging-billing.s1.acme.com",
+	}); !errors.Is(err, applications.ErrNotFound) {
+		t.Fatalf("out-of-scope CloneToStaging expected ErrNotFound, got %v", err)
+	}
+
+	// 2. Fail-closed 403 for in-scope viewer lacking PermAppsWrite.
+	if _, err := svc.CloneToStaging(ctx, "sub1-viewer", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "staging-billing.s1.acme.com",
+	}); !errors.Is(err, applications.ErrForbidden) {
+		t.Fatalf("viewer CloneToStaging expected ErrForbidden, got %v", err)
+	}
+
+	// 3. Domain overlapping prodApp rejected with ErrConflict.
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "billing.s1.acme.com",
+	}); !errors.Is(err, applications.ErrConflict) {
+		t.Fatalf("overlapping staging domain expected ErrConflict, got %v", err)
+	}
+
+	// 3b. Reusing exact same localhost port on same target node rejected with ErrConflict.
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "port-clash.s1.acme.com",
+		Port:          prodApp.Port,
+	}); !errors.Is(err, applications.ErrConflict) {
+		t.Fatalf("same-node staging port collision expected ErrConflict, got %v", err)
+	}
+
+	// 4. Out-of-scope domain rejected by VerifyDomainAllowed -> ErrForbidden.
+	quota.domainErr = errors.New("domain not allowed for subzone")
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "evil.other.com",
+	}); !errors.Is(err, applications.ErrForbidden) {
+		t.Fatalf("disallowed staging domain expected ErrForbidden, got %v", err)
+	}
+	quota.domainErr = nil
+
+	// 5. Quota exhaustion rejected -> ErrQuotaExceeded.
+	quota.quotaErr = errors.New("subzone memory quota exceeded")
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "staging-billing.s1.acme.com",
+	}); !errors.Is(err, applications.ErrQuotaExceeded) {
+		t.Fatalf("quota exceeded CloneToStaging expected ErrQuotaExceeded, got %v", err)
+	}
+	quota.quotaErr = nil
+
+	// 6. Reject sharing production's exact same logical database!
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "staging-billing.s1.acme.com",
+		DBAttachment: &applications.AttachDBRequest{
+			EngineID:      engine.ID,
+			LogicalDBName: "billing_prod",
+			DBUser:        "billing_stg_u",
+			EnvPrefix:     "DATABASE",
+			ConnectionDSN: "postgres://billing_stg_u:pw@10.0.0.10:5432/billing_prod",
+		},
+	}); !errors.Is(err, applications.ErrInvalidInput) {
+		t.Fatalf("reusing prod logical DB in staging expected ErrInvalidInput, got %v", err)
+	}
+
+	// Prime negative domain cache for staging domain to verify post-commit eviction clears it!
+	if _, err := svc.ResolveByDomain(ctx, "staging-billing.s1.acme.com"); !errors.Is(err, applications.ErrNotFound) {
+		t.Fatalf("expected staging domain initially missing, got %v", err)
+	}
+	evictsBefore := cache.evictCalls.Load()
+
+	// 7. Happy-path CloneToStaging with isolated staging domain, separate logical DB, and cloned+overridden AES-256-GCM secrets.
+	stagingApp, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "staging-billing.s1.acme.com",
+		Port:          18101,
+		CloneSecrets:  true,
+		Secrets: map[string]string{
+			"STRIPE_MODE": "sandbox",
+			"STAGING_TAG": "preview",
+		},
+		DBAttachment: &applications.AttachDBRequest{
+			EngineID:      engine.ID,
+			LogicalDBName: "billing_staging",
+			DBUser:        "billing_stg_u",
+			EnvPrefix:     "DATABASE",
+			ConnectionDSN: "postgres://billing_stg_u:pw@10.0.0.10:5432/billing_staging",
+		},
+	})
+	if err != nil {
+		t.Fatalf("CloneToStaging happy path: %v", err)
+	}
+	if stagingApp.ZoneID != prodApp.ZoneID || stagingApp.SubzoneID == nil || *stagingApp.SubzoneID != "sub-1" {
+		t.Fatalf("staging scope mismatch: got zone=%q subzone=%v", stagingApp.ZoneID, stagingApp.SubzoneID)
+	}
+	if stagingApp.StagingOfAppID == nil || *stagingApp.StagingOfAppID != prodApp.ID {
+		t.Fatalf("expected StagingOfAppID=%q, got %v", prodApp.ID, stagingApp.StagingOfAppID)
+	}
+	if stagingApp.PrimaryDomain != "staging-billing.s1.acme.com" || stagingApp.Port != 18101 {
+		t.Fatalf("unexpected staging domain/port: %+v", stagingApp)
+	}
+	if stagingApp.ProviderID != prodApp.ProviderID || stagingApp.RuntimeVersion != prodApp.RuntimeVersion {
+		t.Fatalf("expected runtime inherited from prod, got %+v", stagingApp)
+	}
+
+	// Post-commit eviction check: 0 evictions inside tx, evicted strictly after commit!
+	if evictsInsideTx != evictsBefore {
+		t.Fatalf("eviction happened BEFORE commit (%d -> %d)", evictsBefore, evictsInsideTx)
+	}
+	if cache.evictCalls.Load() <= evictsBefore {
+		t.Fatal("expected post-commit cache eviction after CloneToStaging")
+	}
+	// Staging domain now resolves cleanly (negative cache entry was evicted!).
+	route, err := svc.ResolveByDomain(ctx, "staging-billing.s1.acme.com")
+	if err != nil || route.AppID != stagingApp.ID {
+		t.Fatalf("expected staging domain to resolve to %s, got %+v err=%v", stagingApp.ID, route, err)
+	}
+
+	// Verify separate AES-256-GCM ciphertexts and merged overrides.
+	stgPlain, err := svc.GetDecryptedSecrets(ctx, "sub1-owner", stagingApp.ID)
+	if err != nil {
+		t.Fatalf("GetDecryptedSecrets staging: %v", err)
+	}
+	if stgPlain["APP_KEY"] != "prod-app-key-123" || stgPlain["STRIPE_MODE"] != "sandbox" || stgPlain["STAGING_TAG"] != "preview" {
+		t.Fatalf("unexpected staging secrets: %+v", stgPlain)
+	}
+	prodSecRecs, _ := store.ListSecretRecords(ctx, prodApp.ID)
+	stgSecRecs, _ := store.ListSecretRecords(ctx, stagingApp.ID)
+	for _, ps := range prodSecRecs {
+		for _, ss := range stgSecRecs {
+			if ps.Key == ss.Key && bytes.Equal(ps.Ciphertext, ss.Ciphertext) {
+				t.Fatalf("staging secret %q reused identical ciphertext bytes as prod!", ps.Key)
+			}
+		}
+	}
+
+	// Verify separate logical DB attachment persisted.
+	stgAtts, err := svc.ListDBAttachments(ctx, "sub1-owner", stagingApp.ID)
+	if err != nil || len(stgAtts) != 1 || stgAtts[0].LogicalDBName != "billing_staging" {
+		t.Fatalf("unexpected staging DB attachments: %+v err=%v", stgAtts, err)
+	}
+
+	// 8. Cannot clone a staging app into a nested staging app.
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", stagingApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "nested-staging.s1.acme.com",
+	}); !errors.Is(err, applications.ErrInvalidInput) {
+		t.Fatalf("nested CloneToStaging expected ErrInvalidInput, got %v", err)
+	}
+
+	// 9. Rolled-back transaction discards evictions and leaves no partial staging app.
+	evictsBeforeRB := cache.evictCalls.Load()
+	svcRollback := applications.NewService(applications.Dependencies{
+		Store:      store,
+		Authorizer: authz,
+		Quota:      quota,
+		Cache:      cache,
+		TxRunner:   &failingTxRunner{inner: txRunner, failAfter: true},
+		Encryptor:  enc,
+	})
+	if _, err := svcRollback.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		Slug:          "billing-api-stg-rb",
+		PrimaryDomain: "staging-rb.s1.acme.com",
+	}); err == nil {
+		t.Fatal("expected error from rolled-back CloneToStaging tx")
+	}
+	if cache.evictCalls.Load() != evictsBeforeRB {
+		t.Fatalf("rolled-back CloneToStaging must NOT evict cache (%d -> %d)", evictsBeforeRB, cache.evictCalls.Load())
+	}
+
+	// 10. HTTP route POST /api/v1/apps/{id}/staging/clone returns 201 + no-store + fail-closed 404.
+	mux := http.NewServeMux()
+	appshttp.RegisterRoutes(mux, svc)
+
+	send := func(userID, appID string, body any) *httptest.ResponseRecorder {
+		var buf bytes.Buffer
+		_ = json.NewEncoder(&buf).Encode(body)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/apps/"+appID+"/staging/clone", &buf)
+		if userID != "" {
+			req = req.WithContext(httpkit.WithPrincipal(req.Context(), httpkit.Principal{UserID: userID}))
+		}
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	rec404 := send("zone1-only", prodApp.ID, applications.CloneToStagingRequest{
+		Slug:          "unauth-stg",
+		PrimaryDomain: "unauth-stg.s1.acme.com",
+	})
+	if rec404.Code != http.StatusNotFound {
+		t.Fatalf("HTTP out-of-scope staging clone expected 404, got %d: %s", rec404.Code, rec404.Body.String())
+	}
+
+	rec201 := send("sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		Slug:          "billing-api-stg-http",
+		PrimaryDomain: "staging-http.s1.acme.com",
+		Port:          18102,
+	})
+	if rec201.Code != http.StatusCreated {
+		t.Fatalf("HTTP staging clone expected 201, got %d: %s", rec201.Code, rec201.Body.String())
+	}
+	if cc := rec201.Header().Get("Cache-Control"); cc != "no-store, max-age=0" {
+		t.Fatalf("HTTP staging clone expected no-store, got %q", cc)
+	}
+	var clonedHTTP applications.AppSpec
+	if err := json.Unmarshal(rec201.Body.Bytes(), &clonedHTTP); err != nil {
+		t.Fatalf("decode cloned app: %v", err)
+	}
+	if clonedHTTP.StagingOfAppID == nil || *clonedHTTP.StagingOfAppID != prodApp.ID {
+		t.Fatalf("HTTP cloned app missing StagingOfAppID=%q: %+v", prodApp.ID, clonedHTTP)
+	}
+}

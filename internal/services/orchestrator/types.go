@@ -128,24 +128,101 @@ var (
 	ErrDuplicateIdempotencyKey = errors.New("orchestrator: duplicate idempotency key")
 )
 
+// MigrationPolicy controls whether pending DB migrations execute during Stage 4.
+type MigrationPolicy string
+
+const (
+	MigrationPolicyManualOnly       MigrationPolicy = "MANUAL_ONLY"
+	MigrationPolicyAutoWithSnapshot MigrationPolicy = "AUTO_WITH_SNAPSHOT"
+	MigrationPolicyAuto             MigrationPolicy = "AUTO"
+
+	MigrationAuditSkippedDetail = "migrations skipped by policy"
+)
+
+// NormalizeMigrationPolicy canonicalizes a migration policy string.
+// Empty defaults to MANUAL_ONLY; AUTO_UNSAFE maps to AUTO.
+func NormalizeMigrationPolicy(raw MigrationPolicy) (MigrationPolicy, error) {
+	switch strings.ToUpper(strings.TrimSpace(string(raw))) {
+	case "", "MANUAL_ONLY":
+		return MigrationPolicyManualOnly, nil
+	case "AUTO_WITH_SNAPSHOT":
+		return MigrationPolicyAutoWithSnapshot, nil
+	case "AUTO", "AUTO_UNSAFE":
+		return MigrationPolicyAuto, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported migration_policy %q", ErrValidation, raw)
+	}
+}
+
+// MigrationPolicyStrictness returns a strictness rank where higher is safer
+// (MANUAL_ONLY > AUTO_WITH_SNAPSHOT > AUTO).
+func MigrationPolicyStrictness(p MigrationPolicy) int {
+	switch p {
+	case MigrationPolicyManualOnly:
+		return 3
+	case MigrationPolicyAutoWithSnapshot:
+		return 2
+	case MigrationPolicyAuto:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// ValidateMigrationCommand validates that an argv-only migration command contains
+// no empty arguments, control characters, or raw shell invocations (`sh -c`).
+func ValidateMigrationCommand(argv []string) error {
+	if len(argv) == 0 {
+		return nil
+	}
+	for i, arg := range argv {
+		if arg == "" {
+			return fmt.Errorf("%w: migration_command[%d] must not be empty", ErrValidation, i)
+		}
+		if strings.ContainsAny(arg, "\x00\n\r") {
+			return fmt.Errorf("%w: migration_command[%d] contains forbidden control characters", ErrValidation, i)
+		}
+	}
+	cmdIdx := 0
+	if filepath.Base(argv[0]) == "env" {
+		cmdIdx = 1
+		for cmdIdx < len(argv) && (strings.HasPrefix(argv[cmdIdx], "-") || strings.Contains(argv[cmdIdx], "=")) {
+			cmdIdx++
+		}
+	}
+	if cmdIdx < len(argv) {
+		base := filepath.Base(argv[cmdIdx])
+		if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") && cmdIdx+1 < len(argv) {
+			for _, arg := range argv[cmdIdx+1:] {
+				if arg == "-c" || arg == "-lc" || arg == "-ec" {
+					return fmt.Errorf("%w: migration_command must be argv-only without shell invocation (%s %s)", ErrValidation, base, arg)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // Workflow models a durable record in orchestrator_workflows.
 type Workflow struct {
-	ID             string         `json:"id"`
-	WorkflowType   WorkflowType   `json:"workflow_type"`
-	AppID          string         `json:"app_id"`
-	NodeID         string         `json:"node_id"`
-	BuildNodeID    string         `json:"build_node_id"`
-	IdempotencyKey string         `json:"idempotency_key"`
-	Status         WorkflowStatus `json:"status"`
-	CurrentStage   StageName      `json:"current_stage"`
-	Attempt        int            `json:"attempt"`
-	MaxAttempts    int            `json:"max_attempts"`
-	LeaseOwner     string         `json:"lease_owner"`
-	LeaseExpiresAt time.Time      `json:"lease_expires_at"`
-	PayloadJSON    []byte         `json:"payload_json"`
-	LastError      string         `json:"last_error"`
-	CreatedAt      time.Time      `json:"created_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
+	ID                           string         `json:"id"`
+	WorkflowType                 WorkflowType   `json:"workflow_type"`
+	AppID                        string         `json:"app_id"`
+	NodeID                       string         `json:"node_id"`
+	BuildNodeID                  string         `json:"build_node_id"`
+	IdempotencyKey               string         `json:"idempotency_key"`
+	Status                       WorkflowStatus `json:"status"`
+	CurrentStage                 StageName      `json:"current_stage"`
+	Attempt                      int            `json:"attempt"`
+	MaxAttempts                  int            `json:"max_attempts"`
+	LeaseOwner                   string         `json:"lease_owner"`
+	LeaseExpiresAt               time.Time      `json:"lease_expires_at"`
+	PayloadJSON                  []byte         `json:"payload_json"`
+	LastError                    string         `json:"last_error"`
+	IrreversibleMigrationWarning string         `json:"irreversible_migration_warning,omitempty"`
+	ResultMetadata               map[string]any `json:"result_metadata,omitempty"`
+	CreatedAt                    time.Time      `json:"created_at"`
+	UpdatedAt                    time.Time      `json:"updated_at"`
 }
 
 // Clone returns a defensive deep copy of Workflow.
@@ -155,7 +232,81 @@ func (w Workflow) Clone() Workflow {
 		copy(cp, w.PayloadJSON)
 		w.PayloadJSON = cp
 	}
+	if w.ResultMetadata != nil {
+		if raw, err := json.Marshal(w.ResultMetadata); err == nil {
+			var cp map[string]any
+			if json.Unmarshal(raw, &cp) == nil {
+				w.ResultMetadata = cp
+			}
+		}
+	}
 	return w
+}
+
+// HydrateWorkflowResultMetadata projects durable step output metadata (such as
+// rollback IrreversibleMigrationWarning and Stage 4 migration audit notes) onto wf.
+func HydrateWorkflowResultMetadata(wf *Workflow, steps []WorkflowStep) {
+	if wf == nil || len(steps) == 0 {
+		return
+	}
+	var meta map[string]any
+	ensureMeta := func() map[string]any {
+		if meta == nil {
+			if wf.ResultMetadata != nil {
+				meta = wf.ResultMetadata
+			} else {
+				meta = make(map[string]any)
+			}
+		}
+		return meta
+	}
+
+	for _, st := range steps {
+		if st.Status != StepSucceeded || len(st.OutputJSON) == 0 {
+			continue
+		}
+		switch st.StageName {
+		case StageRollbackFinalize, StageRollbackValidate:
+			var out map[string]any
+			if json.Unmarshal(st.OutputJSON, &out) != nil {
+				continue
+			}
+			if warn, ok := out["irreversible_migration_warning"].(string); ok && warn != "" {
+				wf.IrreversibleMigrationWarning = warn
+				m := ensureMeta()
+				m["irreversible_migration_warning"] = warn
+				if relIDs, ok := out["migration_release_ids"]; ok {
+					m["migration_release_ids"] = relIDs
+				}
+			}
+			if st.StageName == StageRollbackFinalize {
+				if activeRel, ok := out["active_release_id"].(string); ok && activeRel != "" {
+					ensureMeta()["active_release_id"] = activeRel
+				}
+			}
+		case StageBuild:
+			var out map[string]any
+			if json.Unmarshal(st.OutputJSON, &out) != nil {
+				continue
+			}
+			if audit, ok := out["migration_audit"].(string); ok && audit != "" {
+				m := ensureMeta()
+				m["migration_audit"] = audit
+				if pol, ok := out["migration_policy"].(string); ok && pol != "" {
+					m["migration_policy"] = pol
+				}
+				if skipped, ok := out["migration_skipped"].(bool); ok {
+					m["migration_skipped"] = skipped
+				}
+				if ran, ok := out["irreversible_migration_ran"].(bool); ok && ran {
+					m["irreversible_migration_ran"] = true
+				}
+			}
+		}
+	}
+	if meta != nil {
+		wf.ResultMetadata = meta
+	}
 }
 
 // WorkflowStep models a durable per-stage checkpoint in orchestrator_workflow_steps.
@@ -205,23 +356,24 @@ func (d DeadLetterRecord) Clone() DeadLetterRecord {
 
 // ReleaseRecord stores immutable metadata and the pinned environment snapshot for a release.
 type ReleaseRecord struct {
-	ReleaseID       string            `json:"release_id"`
-	AppID           string            `json:"app_id"`
-	NodeID          string            `json:"node_id"`
-	ReleaseDir      string            `json:"release_dir"`
-	UnitName        string            `json:"unit_name"`
-	NginxConfigPath string            `json:"nginx_config_path"`
-	Port            int32             `json:"port"`
-	CommitSHA       string            `json:"commit_sha"`
-	ArtifactSHA256  string            `json:"artifact_sha256"`
-	BlobKey         string            `json:"blob_key"`
-	EnvSnapshot     map[string]string `json:"env_snapshot"`
-	ExecStart       []string          `json:"exec_start,omitempty"`
-	ExecReload      []string          `json:"exec_reload,omitempty"`
-	ServiceType     string            `json:"service_type,omitempty"`
-	ReadinessProbe  *ProbeConfig      `json:"readiness_probe,omitempty"`
-	Active          bool              `json:"active"`
-	CreatedAt       time.Time         `json:"created_at"`
+	ReleaseID                string            `json:"release_id"`
+	AppID                    string            `json:"app_id"`
+	NodeID                   string            `json:"node_id"`
+	ReleaseDir               string            `json:"release_dir"`
+	UnitName                 string            `json:"unit_name"`
+	NginxConfigPath          string            `json:"nginx_config_path"`
+	Port                     int32             `json:"port"`
+	CommitSHA                string            `json:"commit_sha"`
+	ArtifactSHA256           string            `json:"artifact_sha256"`
+	BlobKey                  string            `json:"blob_key"`
+	EnvSnapshot              map[string]string `json:"env_snapshot"`
+	ExecStart                []string          `json:"exec_start,omitempty"`
+	ExecReload               []string          `json:"exec_reload,omitempty"`
+	ServiceType              string            `json:"service_type,omitempty"`
+	ReadinessProbe           *ProbeConfig      `json:"readiness_probe,omitempty"`
+	IrreversibleMigrationRan bool              `json:"irreversible_migration_ran,omitempty"`
+	Active                   bool              `json:"active"`
+	CreatedAt                time.Time         `json:"created_at"`
 }
 
 // Clone returns a defensive deep copy of ReleaseRecord.
@@ -433,10 +585,15 @@ type DeployPayload struct {
 	GRPCEnabled           bool                      `json:"grpc_enabled"`
 	StaticRoot            string                    `json:"static_root"`
 	SPAFallback           bool                      `json:"spa_fallback"`
-	ReadinessProbe        ProbeConfig               `json:"readiness_probe"`
-	DrainTimeoutSec       int32                     `json:"drain_timeout_sec"`
-	RetentionCount        int                       `json:"retention_count"`
-	QuotaDiskFreeMinBytes int64                     `json:"quota_disk_free_min_bytes"`
+	ReadinessProbe        ProbeConfig     `json:"readiness_probe"`
+	DrainTimeoutSec       int32           `json:"drain_timeout_sec"`
+	RetentionCount        int             `json:"retention_count"`
+	QuotaDiskFreeMinBytes int64           `json:"quota_disk_free_min_bytes"`
+	MigrationPolicy       MigrationPolicy `json:"migration_policy,omitempty"`
+	HasPendingMigrations  bool            `json:"has_pending_migrations,omitempty"`
+	MigrationCommand      []string        `json:"migration_command,omitempty"`
+	PromotedFromAppID     string          `json:"promoted_from_app_id,omitempty"`
+	PromotedFromReleaseID string          `json:"promoted_from_release_id,omitempty"`
 }
 
 // RollbackPayload is the serialized command payload for ROLLBACK_APP workflows.
@@ -564,6 +721,14 @@ func (p DeployPayload) Validate() error {
 	}
 	if strings.Contains(p.WorkingDir, "..") || strings.ContainsAny(p.WorkingDir, "\n\r\x00") {
 		return fmt.Errorf("%w: invalid working_dir %q", ErrValidation, p.WorkingDir)
+	}
+	if p.MigrationPolicy != "" {
+		if _, err := NormalizeMigrationPolicy(p.MigrationPolicy); err != nil {
+			return err
+		}
+	}
+	if err := ValidateMigrationCommand(p.MigrationCommand); err != nil {
+		return err
 	}
 	return nil
 }

@@ -625,6 +625,10 @@ type RunnerConfig struct {
 	AppHydrator        orchestrator.AppHydrator
 	AppHydratorFactory func(pool *pgxpool.Pool, encryptor *crypto.Encryptor) orchestrator.AppHydrator
 
+	// Optional audit sink (wired by cmd/orchestrator composition root via identity/repo).
+	AuditSink        orchestrator.AuditSink
+	AuditSinkFactory func(pool *pgxpool.Pool) orchestrator.AuditSink
+
 	// Optional dependency overrides (primarily for integration / failover harnesses).
 	AgentDialer    orchestrator.AgentDialer
 	Blobs          orchestrator.BlobStore
@@ -900,6 +904,11 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 		appHydrator = cfg.AppHydratorFactory(pool, encryptor)
 	}
 
+	auditSink := cfg.AuditSink
+	if auditSink == nil && cfg.AuditSinkFactory != nil {
+		auditSink = cfg.AuditSinkFactory(pool)
+	}
+
 	orch, err := orchestrator.New(orchestrator.Config{
 		InstanceID:        cfg.InstanceID,
 		LeaseTTL:          cfg.LeaseTTL,
@@ -921,6 +930,7 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 		Invalidator: invAdapter,
 		DLQ:         dlqAdapter,
 		AppHydrator: appHydrator,
+		AuditSink:   auditSink,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init orchestrator: %w", err)

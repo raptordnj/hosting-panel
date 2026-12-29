@@ -25,6 +25,7 @@ func RegisterRoutes(mux *http.ServeMux, svc *applications.Service) {
 	mux.HandleFunc("GET /api/v1/apps/{id}", h.getApp)
 	mux.HandleFunc("PATCH /api/v1/apps/{id}", h.updateApp)
 	mux.HandleFunc("DELETE /api/v1/apps/{id}", h.deleteApp)
+	mux.Handle("POST /api/v1/apps/{id}/staging/clone", httpkit.NoStoreMiddleware(http.HandlerFunc(h.cloneToStaging)))
 
 	mux.Handle("GET /api/v1/apps/{id}/secrets", httpkit.NoStoreMiddleware(http.HandlerFunc(h.getDecryptedSecrets)))
 	mux.Handle("PUT /api/v1/apps/{id}/secrets", httpkit.NoStoreMiddleware(http.HandlerFunc(h.setSecrets)))
@@ -134,6 +135,24 @@ func (h *Handler) deleteApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) cloneToStaging(w http.ResponseWriter, r *http.Request) {
+	p, ok := requirePrincipal(w, r)
+	if !ok {
+		return
+	}
+	var req applications.CloneToStagingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpkit.WriteProblem(w, http.StatusBadRequest, "Bad Request", "invalid JSON payload")
+		return
+	}
+	app, err := h.svc.CloneToStaging(r.Context(), p.UserID, r.PathValue("id"), req)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusCreated, app)
 }
 
 func (h *Handler) runPreflight(w http.ResponseWriter, r *http.Request) {

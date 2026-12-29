@@ -491,3 +491,180 @@ func TestWorkflowHTTPHandlers(t *testing.T) {
 		t.Fatalf("expected durable workflow persisted despite enqueue error (3 total), got %d (err=%v)", len(afterList), err)
 	}
 }
+
+type stubReleaseLookup struct {
+	releases map[string]workflows.ReleaseInfo
+}
+
+func (r *stubReleaseLookup) GetActiveRelease(_ context.Context, appID string) (workflows.ReleaseInfo, bool, error) {
+	rel, ok := r.releases[appID]
+	return rel, ok, nil
+}
+
+func TestSubmitStagingPromoteEnforcesDualScopeAuthAndEnqueuesProductionDeploy(t *testing.T) {
+	ctx := context.Background()
+	store := workflows.NewMemoryStore()
+	enq := &spyEnqueuer{}
+	txRunner := workflows.NewMemoryTxRunner(store)
+
+	apps := &stubAppLookup{apps: map[string]workflows.AppScope{
+		"app-prod-sub1": {
+			AppID:           "app-prod-sub1",
+			ZoneID:          "zone-1",
+			SubzoneID:       strPtr("sub-1"),
+			TargetNodeID:    "node-prod-1",
+			MigrationPolicy: "MANUAL_ONLY",
+		},
+		"app-stg-sub1": {
+			AppID:           "app-stg-sub1",
+			ZoneID:          "zone-1",
+			SubzoneID:       strPtr("sub-1"),
+			TargetNodeID:    "node-stg-1",
+			StagingOfAppID:  strPtr("app-prod-sub1"),
+			ActiveReleaseID: "rel-stg-42",
+			MigrationPolicy: "MANUAL_ONLY",
+		},
+		// Edge case: staging app pointing at a production app in another subzone (to verify dual authz!).
+		"app-prod-sub2": {
+			AppID:           "app-prod-sub2",
+			ZoneID:          "zone-1",
+			SubzoneID:       strPtr("sub-2"),
+			TargetNodeID:    "node-prod-2",
+			MigrationPolicy: "MANUAL_ONLY",
+		},
+		"app-stg-cross": {
+			AppID:          "app-stg-cross",
+			ZoneID:         "zone-1",
+			SubzoneID:      strPtr("sub-1"),
+			TargetNodeID:   "node-stg-1",
+			StagingOfAppID: strPtr("app-prod-sub2"),
+		},
+	}}
+	releases := &stubReleaseLookup{releases: map[string]workflows.ReleaseInfo{
+		"app-stg-sub1": {
+			ReleaseID:      "rel-stg-42",
+			CommitSHA:      "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b",
+			ArtifactBlobID: "artifacts/app-stg-sub1/rel-stg-42/bundle.tar.gz",
+			ArtifactSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		},
+	}}
+	authz := &stubAuthz{
+		scopes: map[string]workflows.ScopeFilter{
+			"sub1-operator": {SubzoneOnly: []workflows.SubzoneRef{{ZoneID: "zone-1", SubzoneID: "sub-1"}}},
+			"sub1-viewer":   {SubzoneOnly: []workflows.SubzoneRef{{ZoneID: "zone-1", SubzoneID: "sub-1"}}},
+			"zone1-only":    {ZoneOnlyIDs: []string{"zone-1"}},
+		},
+		perms: map[string]map[string]bool{
+			"sub1-operator": {workflows.PermWorkflowsRead: true, workflows.PermWorkflowsWrite: true},
+			"sub1-viewer":   {workflows.PermWorkflowsRead: true},
+			"zone1-only":    {workflows.PermWorkflowsRead: true, workflows.PermWorkflowsWrite: true},
+		},
+	}
+
+	svc := workflows.NewService(workflows.Dependencies{
+		Store:         store,
+		TxRunner:      txRunner,
+		Enqueuer:      enq,
+		AppLookup:     apps,
+		Authorizer:    authz,
+		ReleaseLookup: releases,
+	})
+
+	// 1. Out-of-scope caller -> fail-closed ErrNotFound (404).
+	if _, err := svc.SubmitStagingPromote(ctx, "zone1-only", "app-stg-sub1", workflows.StagingPromoteRequest{
+		IdempotencyKey: "promote-idor-1",
+	}); !errors.Is(err, workflows.ErrNotFound) {
+		t.Fatalf("out-of-scope SubmitStagingPromote expected ErrNotFound, got %v", err)
+	}
+
+	// 2. Promoting a non-staging app -> fail-closed ErrNotFound (404).
+	if _, err := svc.SubmitStagingPromote(ctx, "sub1-operator", "app-prod-sub1", workflows.StagingPromoteRequest{
+		IdempotencyKey: "promote-not-staging",
+	}); !errors.Is(err, workflows.ErrNotFound) {
+		t.Fatalf("non-staging SubmitStagingPromote expected ErrNotFound, got %v", err)
+	}
+
+	// 3. Caller has access to staging app (sub-1) but NOT its production target (sub-2) -> fail-closed ErrNotFound (404).
+	if _, err := svc.SubmitStagingPromote(ctx, "sub1-operator", "app-stg-cross", workflows.StagingPromoteRequest{
+		IdempotencyKey: "promote-cross-prod",
+		CommitSHA:      "deadbeef",
+	}); !errors.Is(err, workflows.ErrNotFound) {
+		t.Fatalf("unauthorized prod target expected ErrNotFound, got %v", err)
+	}
+
+	// 4. Viewer lacking deploy perm -> ErrForbidden (403).
+	if _, err := svc.SubmitStagingPromote(ctx, "sub1-viewer", "app-stg-sub1", workflows.StagingPromoteRequest{
+		IdempotencyKey: "promote-viewer",
+	}); !errors.Is(err, workflows.ErrForbidden) {
+		t.Fatalf("viewer SubmitStagingPromote expected ErrForbidden, got %v", err)
+	}
+
+	// 5. Mismatched commit SHA vs verified staging active release rejected.
+	if _, err := svc.SubmitStagingPromote(ctx, "sub1-operator", "app-stg-sub1", workflows.StagingPromoteRequest{
+		IdempotencyKey: "promote-tampered",
+		CommitSHA:      "tampered-unverified-sha",
+	}); !errors.Is(err, workflows.ErrInvalidInput) {
+		t.Fatalf("tampered commit SHA expected ErrInvalidInput, got %v", err)
+	}
+
+	// 6. Happy path via HTTP POST /api/v1/apps/{id}/staging/promote -> 202 + no-store + prod DEPLOY_APP enqueued.
+	mux := http.NewServeMux()
+	wfhttp.RegisterRoutes(mux, svc)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/apps/app-stg-sub1/staging/promote", bytes.NewBufferString(`{"idempotency_key":"promote-happy-1"}`))
+	req = req.WithContext(httpkit.WithPrincipal(req.Context(), httpkit.Principal{UserID: "sub1-operator"}))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("POST staging/promote expected 202, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store, max-age=0" {
+		t.Fatalf("POST staging/promote expected Cache-Control no-store, got %q", cc)
+	}
+	if pr := rec.Header().Get("Pragma"); pr != "no-cache" {
+		t.Fatalf("POST staging/promote expected Pragma no-cache, got %q", pr)
+	}
+
+	var promotedWF workflows.Workflow
+	if err := json.Unmarshal(rec.Body.Bytes(), &promotedWF); err != nil {
+		t.Fatalf("unmarshal promoted workflow: %v", err)
+	}
+	if promotedWF.Kind != workflows.KindDeployApp {
+		t.Fatalf("expected DEPLOY_APP, got %s", promotedWF.Kind)
+	}
+	if promotedWF.AppID != "app-prod-sub1" || promotedWF.NodeID != "node-prod-1" {
+		t.Fatalf("promoted workflow must target production app, got app=%q node=%q", promotedWF.AppID, promotedWF.NodeID)
+	}
+	var deployPayload workflows.DeployRequest
+	if err := json.Unmarshal(promotedWF.Payload, &deployPayload); err != nil {
+		t.Fatalf("unmarshal deploy payload: %v", err)
+	}
+	if deployPayload.CommitSHA != "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b" ||
+		deployPayload.ArtifactBlobID != "artifacts/app-stg-sub1/rel-stg-42/bundle.tar.gz" ||
+		deployPayload.ArtifactSHA256 != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" ||
+		deployPayload.PromotedFromAppID != "app-stg-sub1" ||
+		deployPayload.PromotedFromReleaseID != "rel-stg-42" {
+		t.Fatalf("promoted deploy payload missing verified staging artifact metadata: %+v", deployPayload)
+	}
+	if enq.calls.Load() != 1 {
+		t.Fatalf("expected 1 post-commit enqueue for staging promote, got %d", enq.calls.Load())
+	}
+
+	// 7. SubmitDeploy MUST NOT weaken MANUAL_ONLY app policy via deploy request.
+	wfNoWeaken, err := svc.SubmitDeploy(ctx, "sub1-operator", "app-prod-sub1", workflows.DeployRequest{
+		IdempotencyKey:       "deploy-no-weaken-1",
+		MigrationPolicy:      "AUTO",
+		HasPendingMigrations: true,
+		MigrationCommand:     []string{"/usr/bin/php", "artisan", "migrate", "--force"},
+	})
+	if err != nil {
+		t.Fatalf("SubmitDeploy: %v", err)
+	}
+	var storedDeployReq workflows.DeployRequest
+	if err := json.Unmarshal(wfNoWeaken.Payload, &storedDeployReq); err != nil {
+		t.Fatalf("unmarshal stored deploy req: %v", err)
+	}
+	if storedDeployReq.MigrationPolicy != "MANUAL_ONLY" {
+		t.Fatalf("expected MANUAL_ONLY preserved (never weakened to AUTO), got %q", storedDeployReq.MigrationPolicy)
+	}
+}

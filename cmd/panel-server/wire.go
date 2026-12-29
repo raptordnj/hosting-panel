@@ -27,6 +27,7 @@ import (
 	nodesrepo "github.com/hosting-panel/hosting-panel/internal/modules/nodes/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/runtimes"
 	runtimeshttp "github.com/hosting-panel/hosting-panel/internal/modules/runtimes/http"
+	runtimeproviders "github.com/hosting-panel/hosting-panel/internal/modules/runtimes/providers"
 	runtimesrepo "github.com/hosting-panel/hosting-panel/internal/modules/runtimes/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/tenancy"
 	tenancyhttp "github.com/hosting-panel/hosting-panel/internal/modules/tenancy/http"
@@ -41,6 +42,7 @@ import (
 	"github.com/hosting-panel/hosting-panel/internal/platform/eventbus"
 	"github.com/hosting-panel/hosting-panel/internal/platform/httpkit"
 	"github.com/hosting-panel/hosting-panel/internal/platform/queue"
+	orchrepo "github.com/hosting-panel/hosting-panel/internal/services/orchestrator/repo"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
@@ -191,8 +193,12 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, fmt.Errorf("panel-server: initialize nodes service: %w", err)
 	}
 
-	// 4. Runtimes module (PostgreSQL store + Registry + CatalogCacheAdapter with DisableL2=true on matrix).
+	// 4. Runtimes module (PostgreSQL store + Registry + all 7 built-in providers + L1-only matrix cache).
 	runtimeRegistry := runtimes.NewRegistry()
+	if err := runtimeproviders.RegisterAll(runtimeRegistry); err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("panel-server: register runtime providers: %w", err)
+	}
 	runtimesStore := runtimesrepo.NewPostgresStore(pool)
 	runtimesCache := runtimesrepo.NewCatalogCacheAdapter(twoTierCache)
 	runtimesTxRunner := runtimesrepo.NewTxRunner(txMgr)
@@ -228,12 +234,18 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 	workflowsStore := workflowsrepo.NewPostgresStore(pool)
 	workflowsTxRunner := workflowsrepo.NewTxRunner(txMgr)
 	workflowsEnqueuer := workflowsrepo.NewStreamEnqueuer(streamQueue)
+	orchStore, err := orchrepo.NewPostgresWorkflowStore(pool, orchrepo.WithEncryptor(encryptor))
+	if err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("panel-server: init release lookup store: %w", err)
+	}
 	workflowsSvc := workflows.NewService(workflows.Dependencies{
-		Store:      workflowsStore,
-		TxRunner:   workflowsTxRunner,
-		Enqueuer:   workflowsEnqueuer,
-		AppLookup:  newWorkflowAppLookupAdapter(appsSvc, appsStore, appsCache),
-		Authorizer: newWorkflowsAuthorizerAdapter(tenancyAuthz),
+		Store:         workflowsStore,
+		TxRunner:      workflowsTxRunner,
+		Enqueuer:      workflowsEnqueuer,
+		AppLookup:     newWorkflowAppLookupAdapter(appsSvc, appsStore, appsCache),
+		Authorizer:    newWorkflowsAuthorizerAdapter(tenancyAuthz),
+		ReleaseLookup: newWorkflowReleaseLookupAdapter(orchStore),
 	})
 
 	// Optional idempotent bootstrap admin seeding.
@@ -420,7 +432,8 @@ func isSensitiveNoStorePath(p string) bool {
 	}
 	if rest, ok := strings.CutPrefix(p, "/api/v1/apps/"); ok {
 		if _, suffix, hasSlash := strings.Cut(rest, "/"); hasSlash {
-			if suffix == "secrets" || strings.HasPrefix(suffix, "secrets/") {
+			if suffix == "secrets" || strings.HasPrefix(suffix, "secrets/") ||
+				suffix == "staging/clone" || suffix == "staging/promote" {
 				return true
 			}
 		}

@@ -41,6 +41,18 @@ func unwrapPayloadEnvelope(raw []byte) ([]byte, error) {
 	return trimmed, nil
 }
 
+func extractEnvelopeSubmittedBy(raw []byte) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	var env storedPayloadEnvelope
+	if err := json.Unmarshal(trimmed, &env); err == nil && env.Version == 1 {
+		return strings.TrimSpace(env.SubmittedBy)
+	}
+	return ""
+}
+
 type deployRequestAliases struct {
 	CommitSHA      string `json:"commit_sha"`
 	ArtifactBlobID string `json:"artifact_blob_id"`
@@ -167,6 +179,12 @@ func finalizeDeployPayload(p DeployPayload) (DeployPayload, error) {
 		case len(p.InlineArtifact) > 0:
 			p.SourceType = agentv1.ReleaseSourceType_RELEASE_SOURCE_TYPE_BLOB
 		}
+	}
+
+	if p.MigrationPolicy == "" {
+		p.MigrationPolicy = MigrationPolicyManualOnly
+	} else if norm, err := NormalizeMigrationPolicy(p.MigrationPolicy); err == nil {
+		p.MigrationPolicy = norm
 	}
 
 	return p, nil

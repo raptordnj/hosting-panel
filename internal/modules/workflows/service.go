@@ -15,22 +15,24 @@ import (
 
 // Dependencies wires the narrow consumer interfaces required by the workflows facade.
 type Dependencies struct {
-	Store      WorkflowStore
-	TxRunner   TxRunner
-	Enqueuer   WorkflowEnqueuer
-	AppLookup  AppLookup
-	Authorizer Authorizer
+	Store         WorkflowStore
+	TxRunner      TxRunner
+	Enqueuer      WorkflowEnqueuer
+	AppLookup     AppLookup
+	Authorizer    Authorizer
+	ReleaseLookup ReleaseLookup
 }
 
 // Service is the thin Modular Monolith facade for durable workflow submission and status queries.
 // It never executes deployments or host operations inline; it writes durable workflow records
 // inside a DB transaction and enqueues commands onto panel:workflows:v1 strictly post-commit.
 type Service struct {
-	store     WorkflowStore
-	txRunner  TxRunner
-	enqueuer  WorkflowEnqueuer
-	appLookup AppLookup
-	authz     Authorizer
+	store         WorkflowStore
+	txRunner      TxRunner
+	enqueuer      WorkflowEnqueuer
+	appLookup     AppLookup
+	authz         Authorizer
+	releaseLookup ReleaseLookup
 }
 
 // NewService creates a workflows Service.
@@ -40,11 +42,12 @@ func NewService(deps Dependencies) *Service {
 		txRunner = directTxRunner{}
 	}
 	return &Service{
-		store:     deps.Store,
-		txRunner:  txRunner,
-		enqueuer:  deps.Enqueuer,
-		appLookup: deps.AppLookup,
-		authz:     deps.Authorizer,
+		store:         deps.Store,
+		txRunner:      txRunner,
+		enqueuer:      deps.Enqueuer,
+		appLookup:     deps.AppLookup,
+		authz:         deps.Authorizer,
+		releaseLookup: deps.ReleaseLookup,
 	}
 }
 
@@ -179,6 +182,74 @@ func (s *Service) submitTx(ctx context.Context, wf Workflow) (Workflow, error) {
 	return result, nil
 }
 
+func normalizeMigrationPolicyValue(raw string) (string, error) {
+	p := strings.ToUpper(strings.TrimSpace(raw))
+	switch p {
+	case "":
+		return "", nil
+	case "MANUAL_ONLY":
+		return "MANUAL_ONLY", nil
+	case "AUTO_WITH_SNAPSHOT":
+		return "AUTO_WITH_SNAPSHOT", nil
+	case "AUTO", "AUTO_UNSAFE":
+		return "AUTO", nil
+	default:
+		return "", fmt.Errorf("%w: unsupported migration_policy %q", ErrInvalidInput, raw)
+	}
+}
+
+func migrationPolicyStrictness(policy string) int {
+	switch policy {
+	case "MANUAL_ONLY":
+		return 3
+	case "AUTO_WITH_SNAPSHOT":
+		return 2
+	case "AUTO":
+		return 1
+	default:
+		return 0
+	}
+}
+
+func validateArgvCommand(field string, argv []string) error {
+	if len(argv) == 0 {
+		return nil
+	}
+	for i, arg := range argv {
+		if arg == "" {
+			return fmt.Errorf("%w: %s[%d] must not be empty", ErrInvalidInput, field, i)
+		}
+		if strings.ContainsAny(arg, "\x00\n\r") {
+			return fmt.Errorf("%w: %s[%d] contains forbidden control characters", ErrInvalidInput, field, i)
+		}
+	}
+	cmdIdx := 0
+	firstBase := argv[0]
+	if idx := strings.LastIndex(firstBase, "/"); idx >= 0 {
+		firstBase = firstBase[idx+1:]
+	}
+	if firstBase == "env" {
+		cmdIdx = 1
+		for cmdIdx < len(argv) && (strings.HasPrefix(argv[cmdIdx], "-") || strings.Contains(argv[cmdIdx], "=")) {
+			cmdIdx++
+		}
+	}
+	if cmdIdx < len(argv) {
+		base := argv[cmdIdx]
+		if idx := strings.LastIndex(base, "/"); idx >= 0 {
+			base = base[idx+1:]
+		}
+		if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") && cmdIdx+1 < len(argv) {
+			for _, flag := range argv[cmdIdx+1:] {
+				if flag == "-c" || flag == "-lc" || flag == "-ec" {
+					return fmt.Errorf("%w: %s must be argv-only without shell invocation (%s %s)", ErrInvalidInput, field, base, flag)
+				}
+			}
+		}
+	}
+	return nil
+}
+
 // SubmitDeploy creates a durable DEPLOY_APP workflow inside a transaction and enqueues it post-commit.
 func (s *Service) SubmitDeploy(ctx context.Context, userID, appID string, req DeployRequest) (Workflow, error) {
 	idemKey := strings.TrimSpace(req.IdempotencyKey)
@@ -190,10 +261,24 @@ func (s *Service) SubmitDeploy(ctx context.Context, userID, appID string, req De
 			return Workflow{}, fmt.Errorf("%w: invalid artifact_blob_id %q: %v", ErrInvalidInput, req.ArtifactBlobID, err)
 		}
 	}
+	reqPolicy, err := normalizeMigrationPolicyValue(req.MigrationPolicy)
+	if err != nil {
+		return Workflow{}, err
+	}
+	if err := validateArgvCommand("migration_command", req.MigrationCommand); err != nil {
+		return Workflow{}, err
+	}
 	appScope, err := s.resolveAuthorizedApp(ctx, userID, appID, PermWorkflowsWrite)
 	if err != nil {
 		return Workflow{}, err
 	}
+	if appPolicy, pErr := normalizeMigrationPolicyValue(appScope.MigrationPolicy); pErr == nil && appPolicy != "" {
+		if reqPolicy == "" || migrationPolicyStrictness(reqPolicy) < migrationPolicyStrictness(appPolicy) {
+			reqPolicy = appPolicy
+		}
+	}
+	req.MigrationPolicy = reqPolicy
+
 	rawPayload, err := json.Marshal(req)
 	if err != nil {
 		return Workflow{}, fmt.Errorf("%w: marshal deploy payload: %v", ErrInvalidInput, err)
@@ -208,6 +293,126 @@ func (s *Service) SubmitDeploy(ctx context.Context, userID, appID string, req De
 		NodeID:         appScope.TargetNodeID,
 		ZoneID:         appScope.ZoneID,
 		SubzoneID:      appScope.SubzoneID,
+		SubmittedBy:    userID,
+		Payload:        rawPayload,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	return s.submitTx(ctx, wf)
+}
+
+// SubmitStagingPromote validates caller deploy access to BOTH the staging application and
+// its StagingOfAppID production target (fail-closed 404 if unauthorized or not a staging app),
+// then enqueues a durable DEPLOY_APP workflow for the production target carrying the verified
+// staging release artifact/commit SHA.
+func (s *Service) SubmitStagingPromote(ctx context.Context, userID, stagingAppID string, req StagingPromoteRequest) (Workflow, error) {
+	idemKey := strings.TrimSpace(req.IdempotencyKey)
+	if idemKey == "" {
+		return Workflow{}, fmt.Errorf("%w: idempotency_key is required", ErrInvalidInput)
+	}
+	if err := validateArgvCommand("migration_command", req.MigrationCommand); err != nil {
+		return Workflow{}, err
+	}
+
+	// 1. Validate caller has deploy access to the staging app (fail-closed 404 if out-of-scope).
+	stagingScope, err := s.resolveAuthorizedApp(ctx, userID, stagingAppID, PermWorkflowsWrite)
+	if err != nil {
+		return Workflow{}, err
+	}
+	if stagingScope.StagingOfAppID == nil || strings.TrimSpace(*stagingScope.StagingOfAppID) == "" {
+		return Workflow{}, ErrNotFound
+	}
+	prodAppID := strings.TrimSpace(*stagingScope.StagingOfAppID)
+	if prodAppID == stagingScope.AppID {
+		return Workflow{}, fmt.Errorf("%w: staging app cannot reference itself as production parent", ErrInvalidInput)
+	}
+
+	// 2. Validate caller ALSO has deploy access to the production target (fail-closed 404 if out-of-scope).
+	prodScope, err := s.resolveAuthorizedApp(ctx, userID, prodAppID, PermWorkflowsWrite)
+	if err != nil {
+		return Workflow{}, err
+	}
+
+	commitSHA := strings.TrimSpace(req.CommitSHA)
+	artifactBlobID := strings.TrimSpace(req.ArtifactBlobID)
+	artifactSHA256 := strings.TrimSpace(req.ArtifactSHA256)
+	promotedFromReleaseID := strings.TrimSpace(stagingScope.ActiveReleaseID)
+
+	// 3. Resolve and verify the active staging release artifact / commit SHA when ReleaseLookup is wired.
+	if s.releaseLookup != nil {
+		rel, ok, err := s.releaseLookup.GetActiveRelease(ctx, stagingScope.AppID)
+		if err != nil {
+			return Workflow{}, err
+		}
+		if ok {
+			if rel.ReleaseID != "" {
+				promotedFromReleaseID = rel.ReleaseID
+			}
+			if commitSHA != "" && rel.CommitSHA != "" && commitSHA != rel.CommitSHA {
+				return Workflow{}, fmt.Errorf("%w: commit_sha does not match verified active staging release", ErrInvalidInput)
+			}
+			if commitSHA == "" {
+				commitSHA = rel.CommitSHA
+			}
+			if artifactBlobID != "" && rel.ArtifactBlobID != "" && artifactBlobID != rel.ArtifactBlobID {
+				return Workflow{}, fmt.Errorf("%w: artifact_blob_id does not match verified active staging release", ErrInvalidInput)
+			}
+			if artifactBlobID == "" {
+				artifactBlobID = rel.ArtifactBlobID
+			}
+			if artifactSHA256 == "" {
+				artifactSHA256 = rel.ArtifactSHA256
+			}
+		}
+	}
+
+	if commitSHA == "" && artifactBlobID == "" {
+		return Workflow{}, fmt.Errorf("%w: staging app has no verified release artifact or commit_sha to promote", ErrInvalidInput)
+	}
+	if artifactBlobID != "" {
+		if err := storage.ValidateKey(artifactBlobID); err != nil {
+			return Workflow{}, fmt.Errorf("%w: invalid artifact_blob_id %q: %v", ErrInvalidInput, artifactBlobID, err)
+		}
+	}
+
+	prodPolicy, err := normalizeMigrationPolicyValue(prodScope.MigrationPolicy)
+	if err != nil {
+		return Workflow{}, err
+	}
+
+	deployReq := DeployRequest{
+		IdempotencyKey:        idemKey,
+		GitURL:                strings.TrimSpace(req.GitURL),
+		GitRef:                strings.TrimSpace(req.GitRef),
+		CommitSHA:             commitSHA,
+		ArtifactBlobID:        artifactBlobID,
+		ReleaseID:             strings.TrimSpace(req.ReleaseID),
+		ExecStart:             append([]string(nil), req.ExecStart...),
+		ReadinessProbe:        req.ReadinessProbe,
+		ArtifactType:          strings.TrimSpace(req.ArtifactType),
+		ArtifactSHA256:        artifactSHA256,
+		BinaryName:            strings.TrimSpace(req.BinaryName),
+		MigrationPolicy:       prodPolicy,
+		HasPendingMigrations:  req.HasPendingMigrations,
+		MigrationCommand:      append([]string(nil), req.MigrationCommand...),
+		PromotedFromAppID:     stagingScope.AppID,
+		PromotedFromReleaseID: promotedFromReleaseID,
+	}
+
+	rawPayload, err := json.Marshal(deployReq)
+	if err != nil {
+		return Workflow{}, fmt.Errorf("%w: marshal promote deploy payload: %v", ErrInvalidInput, err)
+	}
+	now := time.Now().UTC()
+	wf := Workflow{
+		ID:             newWorkflowID(),
+		Kind:           KindDeployApp,
+		Status:         StatusPending,
+		IdempotencyKey: idemKey,
+		AppID:          prodScope.AppID,
+		NodeID:         prodScope.TargetNodeID,
+		ZoneID:         prodScope.ZoneID,
+		SubzoneID:      prodScope.SubzoneID,
 		SubmittedBy:    userID,
 		Payload:        rawPayload,
 		CreatedAt:      now,
