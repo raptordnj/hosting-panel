@@ -632,7 +632,16 @@ func (a *hostAdapter) AtomicCutover(ctx context.Context, req *agentv1.AtomicCuto
 	}
 
 	currentLink := filepath.Join(appDir, "current")
-	prevTarget, _ := os.Readlink(currentLink)
+	prevTarget, prevErr := os.Readlink(currentLink)
+	hasPrev := prevErr == nil && prevTarget != ""
+
+	restoreCurrent := func() {
+		if hasPrev {
+			_ = a.host.FlipSymlinkAtomic(currentLink, prevTarget)
+		} else {
+			_ = os.Remove(currentLink)
+		}
+	}
 
 	if err := a.host.FlipSymlinkAtomic(currentLink, targetDir); err != nil {
 		return nil, mapPrimitiveErr(err)
@@ -640,17 +649,47 @@ func (a *hostAdapter) AtomicCutover(ctx context.Context, req *agentv1.AtomicCuto
 
 	var nginxConfigPath string
 	var nginxSHA string
+	var prevNginxBytes []byte
+	var hadPrevNginx bool
 	if req.GetStagedNginxPath() != "" {
+		liveNginxPath := filepath.Join(a.cfg.NginxManagedDir, req.GetAppId()+".conf")
+		if b, rerr := os.ReadFile(liveNginxPath); rerr == nil {
+			prevNginxBytes = b
+			hadPrevNginx = true
+		}
 		promoteMgr := a.nginx
 		if !req.GetReloadNginx() || a.cfg.DryRunOS {
 			promoteMgr = nginx.NewManager(a.cfg.NginxStagingDir, a.cfg.NginxManagedDir, nil)
 		}
 		if err := promoteMgr.PromoteAndReload(ctx, req.GetAppId(), req.GetStagedNginxPath()); err != nil {
+			restoreCurrent()
 			return nil, mapPrimitiveErr(err)
 		}
-		nginxConfigPath = filepath.Join(a.cfg.NginxManagedDir, req.GetAppId()+".conf")
+		nginxConfigPath = liveNginxPath
 		if sum, herr := fileSHA256(nginxConfigPath); herr == nil {
 			nginxSHA = sum
+		}
+	}
+
+	restoreNginx := func() {
+		if nginxConfigPath == "" {
+			return
+		}
+		if hadPrevNginx {
+			if tmp, err := os.CreateTemp(a.cfg.NginxManagedDir, ".nginx-restore-*.tmp"); err == nil {
+				tmpPath := tmp.Name()
+				_, werr := tmp.Write(prevNginxBytes)
+				cerr := tmp.Close()
+				if werr == nil && cerr == nil && os.Chmod(tmpPath, 0o644) == nil {
+					if os.Rename(tmpPath, nginxConfigPath) == nil {
+						return
+					}
+				}
+				_ = os.Remove(tmpPath)
+			}
+			_ = os.WriteFile(nginxConfigPath, prevNginxBytes, 0o644)
+		} else {
+			_ = os.Remove(nginxConfigPath)
 		}
 	}
 
@@ -661,11 +700,15 @@ func (a *hostAdapter) AtomicCutover(ctx context.Context, req *agentv1.AtomicCuto
 				action = "start"
 			}
 			if err := a.systemd.Manage(ctx, req.GetNewUnitName(), action); err != nil {
+				restoreCurrent()
+				restoreNginx()
 				return nil, mapPrimitiveErr(err)
 			}
 		}
 		if req.GetPreviousUnitName() != "" && req.GetPreviousUnitName() != req.GetNewUnitName() {
 			if err := a.systemd.Manage(ctx, req.GetPreviousUnitName(), "stop"); err != nil {
+				restoreCurrent()
+				restoreNginx()
 				return nil, mapPrimitiveErr(err)
 			}
 		}
@@ -688,6 +731,11 @@ type execAdapter struct {
 }
 
 func (a *execAdapter) RunBuild(ctx context.Context, req *agentv1.RunBuildRequest, emit func(*agentv1.BuildLogChunk) error) error {
+	appRoot := filepath.Join(a.cfg.AppsRoot, req.GetAppId())
+	if err := ensureContained(appRoot, req.GetReleaseDir()); err != nil {
+		return status.Errorf(codes.InvalidArgument, "release_dir escapes app root: %v", err)
+	}
+
 	workDir := req.GetReleaseDir()
 	if req.GetWorkingDir() != "" {
 		workDir = filepath.Join(req.GetReleaseDir(), req.GetWorkingDir())
@@ -698,7 +746,11 @@ func (a *execAdapter) RunBuild(ctx context.Context, req *agentv1.RunBuildRequest
 
 	envMap := make(map[string]string, len(req.GetEnv()))
 	if req.GetEnvFilePath() != "" {
-		loaded, err := parseEnvFile(req.GetEnvFilePath())
+		expectedEnvFile := filepath.Join(a.cfg.SecretsDir, req.GetAppId()+".env")
+		if !sameCleanPath(req.GetEnvFilePath(), expectedEnvFile) {
+			return status.Errorf(codes.InvalidArgument, "env_file_path %q does not match app secrets file", req.GetEnvFilePath())
+		}
+		loaded, err := parseEnvFile(expectedEnvFile)
 		if err != nil {
 			return mapPrimitiveErr(err)
 		}
@@ -812,9 +864,17 @@ type systemdAdapter struct {
 }
 
 func (a *systemdAdapter) ApplyServiceUnit(ctx context.Context, req *agentv1.ApplyServiceUnitRequest) (*agentv1.ApplyServiceUnitResponse, error) {
+	appRoot := filepath.Join(a.cfg.AppsRoot, req.GetAppId())
+	if err := ensureContained(appRoot, req.GetWorkingDir()); err != nil {
+		return nil, status.Errorf(codes.InvalidArgument, "working_dir escapes app root: %v", err)
+	}
+
+	expectedEnvFile := filepath.Join(a.cfg.SecretsDir, req.GetAppId()+".env")
 	envFile := req.GetEnvironmentFile()
 	if envFile == "" {
-		envFile = filepath.Join(a.cfg.SecretsDir, req.GetAppId()+".env")
+		envFile = expectedEnvFile
+	} else if !sameCleanPath(envFile, expectedEnvFile) {
+		return nil, status.Errorf(codes.InvalidArgument, "environment_file %q does not match app secrets file", envFile)
 	}
 
 	limits := req.GetLimits()
@@ -825,6 +885,11 @@ func (a *systemdAdapter) ApplyServiceUnit(ctx context.Context, req *agentv1.Appl
 
 	var rwPaths []string
 	if h := req.GetHardening(); h != nil {
+		for _, p := range h.GetReadWritePaths() {
+			if err := ensureContained(appRoot, p); err != nil {
+				return nil, status.Errorf(codes.InvalidArgument, "read_write_path %q escapes app root: %v", p, err)
+			}
+		}
 		rwPaths = h.GetReadWritePaths()
 	}
 
@@ -1153,7 +1218,11 @@ type cgroupAdapter struct {
 
 func (a *cgroupAdapter) GetMetrics(ctx context.Context, req *agentv1.GetMetricsRequest) (*agentv1.GetMetricsResponse, error) {
 	cgPath := req.GetCgroupPath()
-	if cgPath == "" {
+	if cgPath != "" {
+		if err := ensureContained(a.cfg.CgroupRoot, cgPath); err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "cgroup_path escapes cgroup root: %v", err)
+		}
+	} else {
 		unit := req.GetUnitName()
 		if !strings.HasSuffix(unit, ".service") {
 			unit += ".service"
@@ -1677,6 +1746,15 @@ func ensureContained(root, target string) error {
 		return fmt.Errorf("path %q escapes root %q", target, root)
 	}
 	return nil
+}
+
+func sameCleanPath(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	return absA == absB
 }
 
 func fileSHA256(path string) (string, error) {

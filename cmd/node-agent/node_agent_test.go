@@ -821,6 +821,199 @@ func TestSecurityAndEdgeCases(t *testing.T) {
 	}
 }
 
+func TestPerAppPathContainmentAndCutoverRollback(t *testing.T) {
+	cfg := testRuntimeConfig(t, true)
+	client, cleanup := startTestNodeAgent(t, cfg)
+	defer cleanup()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	const (
+		appA = "tenant-a"
+		appB = "tenant-b"
+	)
+	for _, pair := range [][2]string{{appA, "ta01"}, {appB, "tb01"}} {
+		if _, err := client.EnsureAppUser(ctx, &agentv1.EnsureAppUserRequest{
+			AppId:   pair[0],
+			ShortId: pair[1],
+		}); err != nil {
+			t.Fatalf("EnsureAppUser %s: %v", pair[0], err)
+		}
+	}
+
+	secB, err := client.WriteSecretsFile(ctx, &agentv1.WriteSecretsFileRequest{
+		AppId: appB,
+		Env:   map[string]string{"SECRET_B": "top-secret"},
+	})
+	if err != nil {
+		t.Fatalf("WriteSecretsFile appB: %v", err)
+	}
+	stageA1, err := client.StageRelease(ctx, &agentv1.StageReleaseRequest{
+		AppId:          appA,
+		ReleaseId:      "rel-001",
+		SourceType:     agentv1.ReleaseSourceType_RELEASE_SOURCE_TYPE_BLOB,
+		InlineArtifact: []byte("v1"),
+	})
+	if err != nil {
+		t.Fatalf("StageRelease appA rel-001: %v", err)
+	}
+	stageA2, err := client.StageRelease(ctx, &agentv1.StageReleaseRequest{
+		AppId:          appA,
+		ReleaseId:      "rel-002",
+		SourceType:     agentv1.ReleaseSourceType_RELEASE_SOURCE_TYPE_BLOB,
+		InlineArtifact: []byte("v2"),
+	})
+	if err != nil {
+		t.Fatalf("StageRelease appA rel-002: %v", err)
+	}
+	stageB1, err := client.StageRelease(ctx, &agentv1.StageReleaseRequest{
+		AppId:          appB,
+		ReleaseId:      "rel-001",
+		SourceType:     agentv1.ReleaseSourceType_RELEASE_SOURCE_TYPE_BLOB,
+		InlineArtifact: []byte("b1"),
+	})
+	if err != nil {
+		t.Fatalf("StageRelease appB rel-001: %v", err)
+	}
+
+	// (a1) RunBuild: reject cross-app EnvFilePath.
+	st, err := client.RunBuild(ctx, &agentv1.RunBuildRequest{
+		AppId:       appA,
+		ReleaseId:   "rel-001",
+		ReleaseDir:  stageA1.GetReleaseDir(),
+		EnvFilePath: secB.GetPath(),
+		Command:     []string{"/usr/bin/env"},
+	})
+	if err == nil {
+		_, err = st.Recv()
+	}
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for cross-app EnvFilePath in RunBuild, got %v", err)
+	}
+
+	// (a2) RunBuild: reject cross-app ReleaseDir.
+	st, err = client.RunBuild(ctx, &agentv1.RunBuildRequest{
+		AppId:      appA,
+		ReleaseId:  "rel-001",
+		ReleaseDir: stageB1.GetReleaseDir(),
+		Command:    []string{"/usr/bin/env"},
+	})
+	if err == nil {
+		_, err = st.Recv()
+	}
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for cross-app ReleaseDir in RunBuild, got %v", err)
+	}
+
+	validLimits := &agentv1.CgroupLimits{
+		CpuQuotaPercent: 100,
+		MemoryHighMb:    128,
+		MemoryMaxMb:     256,
+		TasksMax:        32,
+	}
+
+	// (a3) ApplyServiceUnit: reject cross-app EnvironmentFile.
+	_, err = client.ApplyServiceUnit(ctx, &agentv1.ApplyServiceUnitRequest{
+		AppId:           appA,
+		ReleaseId:       "rel-001",
+		UnitName:        "hp-tenant-a.service",
+		Username:        "app_ta01",
+		GroupName:       "app_ta01",
+		WorkingDir:      stageA1.GetReleaseDir(),
+		ExecStart:       []string{"/usr/bin/env", "true"},
+		EnvironmentFile: secB.GetPath(),
+		Limits:          validLimits,
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for cross-app EnvironmentFile in ApplyServiceUnit, got %v", err)
+	}
+
+	// (a4) ApplyServiceUnit: reject cross-app WorkingDir.
+	_, err = client.ApplyServiceUnit(ctx, &agentv1.ApplyServiceUnitRequest{
+		AppId:      appA,
+		ReleaseId:  "rel-001",
+		UnitName:   "hp-tenant-a.service",
+		Username:   "app_ta01",
+		GroupName:  "app_ta01",
+		WorkingDir: stageB1.GetReleaseDir(),
+		ExecStart:  []string{"/usr/bin/env", "true"},
+		Limits:     validLimits,
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for cross-app WorkingDir in ApplyServiceUnit, got %v", err)
+	}
+
+	// (a5) ApplyServiceUnit: reject cross-app Hardening.ReadWritePaths.
+	_, err = client.ApplyServiceUnit(ctx, &agentv1.ApplyServiceUnitRequest{
+		AppId:      appA,
+		ReleaseId:  "rel-001",
+		UnitName:   "hp-tenant-a.service",
+		Username:   "app_ta01",
+		GroupName:  "app_ta01",
+		WorkingDir: stageA1.GetReleaseDir(),
+		ExecStart:  []string{"/usr/bin/env", "true"},
+		Limits:     validLimits,
+		Hardening: &agentv1.HardeningOptions{
+			ReadWritePaths: []string{filepath.Join(cfg.AppsRoot, appB, "shared")},
+		},
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for cross-app ReadWritePaths in ApplyServiceUnit, got %v", err)
+	}
+
+	// (a6) GetMetrics: reject CgroupPath outside CgroupRoot.
+	_, err = client.GetMetrics(ctx, &agentv1.GetMetricsRequest{
+		AppId:      appA,
+		CgroupPath: filepath.Join(cfg.AppsRoot, appB),
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("expected InvalidArgument for CgroupPath outside CgroupRoot, got %v", err)
+	}
+
+	// (b1) AtomicCutover failure on initial deploy (no prior current symlink) must remove current symlink.
+	currentLinkA := filepath.Join(cfg.AppsRoot, appA, "current")
+	missingStagedNginx := filepath.Join(cfg.NginxStagingDir, "does-not-exist.conf")
+	_, err = client.AtomicCutover(ctx, &agentv1.AtomicCutoverRequest{
+		AppId:            appA,
+		ReleaseId:        "rel-001",
+		TargetReleaseDir: stageA1.GetReleaseDir(),
+		StagedNginxPath:  missingStagedNginx,
+	})
+	if err == nil {
+		t.Fatal("expected AtomicCutover to fail when staged nginx config is missing")
+	}
+	if _, lerr := os.Lstat(currentLinkA); !os.IsNotExist(lerr) {
+		t.Fatalf("expected current symlink to be removed after failed initial cutover, lstat err=%v", lerr)
+	}
+
+	// (b2) AtomicCutover failure after an active release must restore previous current symlink.
+	if _, err := client.AtomicCutover(ctx, &agentv1.AtomicCutoverRequest{
+		AppId:            appA,
+		ReleaseId:        "rel-001",
+		TargetReleaseDir: stageA1.GetReleaseDir(),
+	}); err != nil {
+		t.Fatalf("initial AtomicCutover rel-001: %v", err)
+	}
+
+	_, err = client.AtomicCutover(ctx, &agentv1.AtomicCutoverRequest{
+		AppId:            appA,
+		ReleaseId:        "rel-002",
+		TargetReleaseDir: stageA2.GetReleaseDir(),
+		StagedNginxPath:  missingStagedNginx,
+	})
+	if err == nil {
+		t.Fatal("expected AtomicCutover rel-002 to fail when staged nginx config is missing")
+	}
+	gotTarget, err := os.Readlink(currentLinkA)
+	if err != nil {
+		t.Fatalf("readlink current after failed cutover: %v", err)
+	}
+	if gotTarget != stageA1.GetReleaseDir() {
+		t.Fatalf("current symlink = %q after failed cutover, want restored %q", gotTarget, stageA1.GetReleaseDir())
+	}
+}
+
 func TestRunGracefulShutdownAndSocketCleanup(t *testing.T) {
 	root := t.TempDir()
 	sockPath := filepath.Join(root, "run", "agent.sock")
