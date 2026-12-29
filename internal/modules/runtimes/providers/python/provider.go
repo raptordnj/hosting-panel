@@ -1055,23 +1055,25 @@ func (p *Provider) ProvisionService(_ context.Context, app runtimes.AppContext, 
 			return runtimes.ServiceUnitSpec{}, err
 		}
 		execStart = append([]string(nil), app.Spec.StartCommand...)
-		if server == "gunicorn" || strings.EqualFold(filepath.Base(execStart[0]), "gunicorn") {
-			execReload = []string{"/bin/kill", "-HUP", "$MAINPID"}
-		}
-	case len(release.Artifact.EntryPoint) > 0:
-		if err := common.ValidateArgv("entry_point", release.Artifact.EntryPoint); err != nil {
-			return runtimes.ServiceUnitSpec{}, err
-		}
-		if err := validateNoSystemPythonCommand("entry_point", release.Artifact.EntryPoint); err != nil {
-			return runtimes.ServiceUnitSpec{}, err
-		}
-		execStart = append([]string(nil), release.Artifact.EntryPoint...)
-		if server == "gunicorn" || strings.EqualFold(filepath.Base(execStart[0]), "gunicorn") {
+		if !app.Spec.IsWorker && isGunicornExec(execStart) {
 			execReload = []string{"/bin/kill", "-HUP", "$MAINPID"}
 		}
 	case app.Spec.IsWorker:
-		execStart = []string{filepath.Join(venvDir, "bin", "python"), "-m", "worker"}
+		if len(release.Artifact.EntryPoint) > 0 {
+			if err := common.ValidateArgv("entry_point", release.Artifact.EntryPoint); err != nil {
+				return runtimes.ServiceUnitSpec{}, err
+			}
+			if err := validateNoSystemPythonCommand("entry_point", release.Artifact.EntryPoint); err != nil {
+				return runtimes.ServiceUnitSpec{}, err
+			}
+			execStart = append([]string(nil), release.Artifact.EntryPoint...)
+		} else {
+			execStart = []string{filepath.Join(venvDir, "bin", "python"), "-m", "worker"}
+		}
 	default:
+		// Always compute the HTTP server ExecStart/ExecReload from the active
+		// app.Spec (including Blue/Green alternate Port or unix_socket) rather
+		// than stale build-time EntryPoint bindings.
 		execStart, execReload, err = buildServerExec(app.Spec, venvDir, server)
 		if err != nil {
 			return runtimes.ServiceUnitSpec{}, err
@@ -1906,26 +1908,199 @@ func validateNoSystemPythonCommand(field string, argv []string) error {
 	if isSystemPythonOrPip(target) {
 		return fmt.Errorf("%w: %s must never invoke system Python/pip (%q); use the app virtualenv under <releaseDir>/.venv", runtimes.ErrInvalidInput, field, target)
 	}
+
 	cleaned := filepath.Clean(target)
-	if strings.HasPrefix(cleaned, runtimesPythonRoot+"/") {
-		base := strings.ToLower(filepath.Base(cleaned))
-		if strings.HasPrefix(base, "pip") {
-			return fmt.Errorf("%w: %s must not install into shared runtime %q; use <releaseDir>/.venv/bin/pip", runtimes.ErrInvalidInput, field, target)
+	base := strings.ToLower(filepath.Base(cleaned))
+
+	// Any pip binary must reside inside an isolated app virtualenv (/.venv/bin/).
+	if isPipBinaryName(base) && !isVenvBinPath(cleaned) {
+		return fmt.Errorf("%w: %s must not invoke pip outside app virtualenv (%q); use <releaseDir>/.venv/bin/pip", runtimes.ErrInvalidInput, field, target)
+	}
+
+	// Any Python interpreter outside an app virtualenv (e.g. /opt/runtimes/python/<ver>/bin/python3)
+	// must never run pip, pip.*, ensurepip, ensurepip.*, or easy_install modules.
+	if isPythonBinaryName(base) && !isVenvBinPath(cleaned) {
+		if !strings.HasPrefix(cleaned, runtimesPythonRoot+"/") {
+			return fmt.Errorf("%w: %s must use app virtualenv or isolated /opt/runtimes/python interpreter, got %q", runtimes.ErrInvalidInput, field, target)
 		}
-		for i := 0; i < len(targetArgs)-1; i++ {
-			if targetArgs[i] == "-m" && strings.EqualFold(targetArgs[i+1], "pip") {
-				return fmt.Errorf("%w: %s must not run '-m pip' on shared runtime %q; use <releaseDir>/.venv/bin/python", runtimes.ErrInvalidInput, field, target)
-			}
+		if mod, ok := extractPythonModuleFlag(targetArgs); ok && isForbiddenPipModule(mod) {
+			return fmt.Errorf("%w: %s must not run '-m %s' on shared runtime %q; use <releaseDir>/.venv/bin/python", runtimes.ErrInvalidInput, field, mod, target)
 		}
 	}
-	for _, arg := range targetArgs {
+
+	isPkgMgr := isPythonPkgManagerBinary(base)
+	for i := 0; i < len(targetArgs); i++ {
+		arg := targetArgs[i]
 		if arg == "--break-system-packages" || strings.HasPrefix(arg, "--break-system-packages=") ||
 			arg == "--system" || strings.HasPrefix(arg, "--system=") ||
 			arg == "--user" || strings.HasPrefix(arg, "--user=") {
 			return fmt.Errorf("%w: %s must not use system/user site-packages flag %q", runtimes.ErrInvalidInput, field, arg)
 		}
+
+		// Reject --python=<val> / --python <val> (and -p=<val> / -p <val> on package managers)
+		// targeting system Python, shared /opt/runtimes/python, or relative/traversal paths.
+		if val, ok := extractFlagValue(targetArgs, &i, "--python"); ok {
+			if err := validateVenvPythonTarget(field, "--python", val); err != nil {
+				return err
+			}
+			continue
+		}
+		if isPkgMgr {
+			if val, ok := extractFlagValue(targetArgs, &i, "-p"); ok {
+				if err := validateVenvPythonTarget(field, "-p", val); err != nil {
+					return err
+				}
+				continue
+			}
+			if val, ok := extractFlagValue(targetArgs, &i, "--target"); ok {
+				if !isVenvPath(val) {
+					return fmt.Errorf("%w: %s --target %q must stay within app virtualenv", runtimes.ErrInvalidInput, field, val)
+				}
+				continue
+			}
+			if val, ok := extractFlagValue(targetArgs, &i, "--prefix"); ok {
+				if !isVenvPath(val) {
+					return fmt.Errorf("%w: %s --prefix %q must stay within app virtualenv", runtimes.ErrInvalidInput, field, val)
+				}
+				continue
+			}
+		}
+	}
+
+	// Reject `poetry env use <non-venv>` and `pdm use [-f] <non-venv>` targeting system/shared Python.
+	if base == "poetry" && len(targetArgs) >= 3 && targetArgs[0] == "env" && targetArgs[1] == "use" {
+		if err := validateVenvPythonTarget(field, "poetry env use", targetArgs[2]); err != nil {
+			return err
+		}
+	}
+	if base == "pdm" && len(targetArgs) >= 2 && targetArgs[0] == "use" {
+		for _, arg := range targetArgs[1:] {
+			if strings.HasPrefix(arg, "-") {
+				continue
+			}
+			if err := validateVenvPythonTarget(field, "pdm use", arg); err != nil {
+				return err
+			}
+			break
+		}
+	}
+
+	return nil
+}
+
+func extractFlagValue(args []string, idx *int, flag string) (string, bool) {
+	arg := args[*idx]
+	if arg == flag {
+		if *idx+1 < len(args) {
+			*idx++
+			return args[*idx], true
+		}
+		return "", true
+	}
+	if strings.HasPrefix(arg, flag+"=") {
+		return strings.TrimPrefix(arg, flag+"="), true
+	}
+	return "", false
+}
+
+func validateVenvPythonTarget(field, flagName, val string) error {
+	if strings.TrimSpace(val) == "" {
+		return fmt.Errorf("%w: %s %s target must not be empty", runtimes.ErrInvalidInput, field, flagName)
+	}
+	if strings.Contains(val, "..") || !filepath.IsAbs(val) || !isVenvPath(val) {
+		return fmt.Errorf("%w: %s %s target %q must point inside app virtualenv (<releaseDir>/.venv)", runtimes.ErrInvalidInput, field, flagName, val)
 	}
 	return nil
+}
+
+func isVenvPath(p string) bool {
+	if !filepath.IsAbs(p) || strings.Contains(p, "..") {
+		return false
+	}
+	cleaned := filepath.Clean(p)
+	return strings.HasSuffix(cleaned, "/.venv") || strings.Contains(cleaned, "/.venv/")
+}
+
+func isVenvBinPath(cleaned string) bool {
+	return filepath.IsAbs(cleaned) && strings.Contains(cleaned, "/.venv/bin/")
+}
+
+func isPipBinaryName(base string) bool {
+	return strings.HasPrefix(base, "pip") && sysPythonNameRe.MatchString(base)
+}
+
+func isPythonBinaryName(base string) bool {
+	return strings.HasPrefix(base, "python") && sysPythonNameRe.MatchString(base)
+}
+
+func isPythonPkgManagerBinary(base string) bool {
+	switch base {
+	case "uv", "poetry", "pdm", "pipenv", "pipx", "virtualenv":
+		return true
+	default:
+		return isPipBinaryName(base)
+	}
+}
+
+func extractPythonModuleFlag(args []string) (string, bool) {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			return "", false
+		}
+		if arg == "-m" {
+			if i+1 < len(args) {
+				return args[i+1], true
+			}
+			return "", false
+		}
+		if strings.HasPrefix(arg, "-m") && len(arg) > 2 {
+			return arg[2:], true
+		}
+		// Combined short flags like `-Im` + `pip` or `-Imp` (`-Impip`).
+		if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && len(arg) > 2 {
+			if idx := strings.IndexByte(arg[1:], 'm'); idx >= 0 {
+				rest := arg[1+idx+1:]
+				if rest != "" {
+					return rest, true
+				}
+				if i+1 < len(args) {
+					return args[i+1], true
+				}
+				return "", false
+			}
+		}
+		// First non-flag argument is the script path; stop scanning Python interpreter flags.
+		if !strings.HasPrefix(arg, "-") {
+			return "", false
+		}
+	}
+	return "", false
+}
+
+func isForbiddenPipModule(mod string) bool {
+	m := strings.ToLower(strings.TrimSpace(mod))
+	return m == "pip" || strings.HasPrefix(m, "pip.") ||
+		m == "ensurepip" || strings.HasPrefix(m, "ensurepip.") ||
+		m == "easy_install" || strings.HasPrefix(m, "easy_install.")
+}
+
+func isGunicornExec(execStart []string) bool {
+	if len(execStart) == 0 {
+		return false
+	}
+	target, targetArgs := extractExecutableAndArgs(execStart)
+	base := strings.ToLower(filepath.Base(target))
+	if base == "gunicorn" {
+		return true
+	}
+	if isPythonBinaryName(base) {
+		if mod, ok := extractPythonModuleFlag(targetArgs); ok {
+			m := strings.ToLower(strings.TrimSpace(mod))
+			return m == "gunicorn" || strings.HasPrefix(m, "gunicorn.")
+		}
+	}
+	return false
 }
 
 func extractExecutableAndArgs(argv []string) (string, []string) {
@@ -1967,15 +2142,18 @@ func extractExecutableAndArgs(argv []string) (string, []string) {
 }
 
 func isSystemPythonOrPip(bin string) bool {
-	cleaned := filepath.Clean(bin)
-	base := strings.ToLower(filepath.Base(cleaned))
+	if bin == "" {
+		return false
+	}
+	base := strings.ToLower(filepath.Base(bin))
 	if !sysPythonNameRe.MatchString(base) {
 		return false
 	}
-	// Bare `pip`/`python`/`python3` without explicit path is forbidden.
-	if !strings.Contains(cleaned, "/") {
+	// Reject bare binaries, relative paths, and any path traversal (e.g. "../../usr/bin/pip").
+	if !filepath.IsAbs(bin) || strings.Contains(bin, "..") {
 		return true
 	}
+	cleaned := filepath.Clean(bin)
 	// Explicit system bin directories are forbidden.
 	if strings.HasPrefix(cleaned, "/usr/bin/") ||
 		strings.HasPrefix(cleaned, "/usr/local/bin/") ||
@@ -2157,10 +2335,11 @@ func sanitizeUnitToken(shortID, appID string) string {
 			b.WriteRune(r)
 		}
 	}
-	if b.Len() == 0 {
+	cleaned := strings.TrimLeft(b.String(), "-")
+	if cleaned == "" {
 		return "app"
 	}
-	return b.String()
+	return cleaned
 }
 
 func hasMatchingVersion(installed []runtimes.InstalledVersion, requested string) bool {

@@ -364,6 +364,18 @@ func TestPythonProviderStrictVenvIsolationAllPackageManagers(t *testing.T) {
 			{"env", "env", "/usr/bin/pip", "install", "requests"},
 			{"/opt/runtimes/python/3.12.9/bin/pip", "install", "django"},
 			{"/opt/runtimes/python/3.12.9/bin/python3", "-m", "pip", "install", "django"},
+			{"/opt/runtimes/python/3.12.9/bin/python3", "-mpip", "install", "django"},
+			{"/opt/runtimes/python/3.12.9/bin/python3", "-m", "pip.__main__", "install", "django"},
+			{"/opt/runtimes/python/3.12.9/bin/python3", "-m", "ensurepip"},
+			{"/opt/runtimes/python/3.12.9/bin/python3", "-mensurepip"},
+			{"/opt/runtimes/python/3.12.9/bin/python3", "-Im", "pip", "install", "django"},
+			{"../../usr/bin/pip", "install", "django"},
+			{"./bin/python3", "-m", "pip", "install", "django"},
+			{"uv", "pip", "install", "--python", "/usr/bin/python3", "requests"},
+			{"uv", "pip", "install", "--python=/opt/runtimes/python/3.12.9/bin/python3", "requests"},
+			{"uv", "pip", "install", "-p", "/opt/runtimes/python/3.12.9/bin/python3", "requests"},
+			{"poetry", "env", "use", "/usr/bin/python3"},
+			{"pdm", "use", "-f", "/opt/runtimes/python/3.12.9/bin/python3"},
 		}
 		for _, badCmd := range forbiddenCmds {
 			spec := runtimes.AppSpec{
@@ -386,6 +398,20 @@ func TestPythonProviderStrictVenvIsolationAllPackageManagers(t *testing.T) {
 			if _, err := p.BuildApplication(ctx, app, "/srv/apps/app_sys_bad/releases/rel-1", &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
 				t.Errorf("BuildApplication accepted forbidden system Python/pip command %v, got err=%v", badCmd, err)
 			}
+		}
+
+		// Legitimate custom command targeting the app virtualenv MUST be allowed.
+		okSpec := runtimes.AppSpec{
+			AppID:          "app_sys_ok",
+			ShortID:        "sysok",
+			ProviderID:     runtimes.ProviderPython,
+			RuntimeVersion: "3.12.9",
+			InstallCommand: []string{"uv", "pip", "install", "--python", "/srv/apps/app_sys_ok/releases/rel-1/.venv/bin/python", "-r", "requirements.txt"},
+		}
+		if rep, err := p.ValidateRequirements(ctx, okSpec, host); err != nil {
+			t.Fatalf("ValidateRequirements(venv uv) error: %v", err)
+		} else if !rep.Valid {
+			t.Errorf("ValidateRequirements rejected legitimate venv uv command: %+v", rep.Issues)
 		}
 	})
 }
@@ -980,4 +1006,156 @@ func TestPythonProviderMissingInterpreterAndRollbackChecks(t *testing.T) {
 	if !errors.Is(err, runtimes.ErrNotFound) {
 		t.Fatalf("PrepareRollback(missing dir) error = %v, want ErrNotFound", err)
 	}
+}
+
+func TestPythonProviderBlueGreenAlternatePortAndExecReloadScoping(t *testing.T) {
+	ctx := context.Background()
+	p := python.NewProvider()
+	relDir := "/srv/apps/app_bg/releases/rel-9"
+	venvBin := filepath.Join(relDir, ".venv", "bin")
+
+	t.Run("BlueGreenAlternatePortRecomputesServerBind", func(t *testing.T) {
+		cases := []struct {
+			name      string
+			framework string
+			server    string
+			wantBind  string
+			staleBind string
+		}{
+			{"gunicorn", "flask", "gunicorn", "127.0.0.1:18902", "127.0.0.1:18901"},
+			{"uvicorn", "fastapi", "uvicorn", "--port 18902", "--port 18901"},
+			{"waitress", "pyramid", "waitress", "--listen=127.0.0.1:18902", "--listen=127.0.0.1:18901"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				node := newFakePythonNode()
+				buildApp := runtimes.AppContext{
+					Spec: runtimes.AppSpec{
+						AppID:          "app_bg",
+						ShortID:        "bg1",
+						Name:           "bg-svc",
+						ProviderID:     runtimes.ProviderPython,
+						RuntimeVersion: "3.12.9",
+						Framework:      tc.framework,
+						Domains:        []string{"bg.example.com"},
+						Port:           18901,
+						Options: map[string]string{
+							"package_manager": "pip",
+							"server":          tc.server,
+						},
+					},
+					Node:        node,
+					AppDir:      "/srv/apps/app_bg",
+					SharedDir:   "/srv/apps/app_bg/shared",
+					SecretsPath: "/etc/platform/secrets/app_bg.env",
+					Username:    "app_bg1",
+					GroupName:   "app_bg1",
+				}
+
+				art, err := p.BuildApplication(ctx, buildApp, relDir, &logBuffer{})
+				if err != nil {
+					t.Fatalf("BuildApplication(%s) error: %v", tc.name, err)
+				}
+				if !strings.Contains(strings.Join(art.EntryPoint, " "), tc.staleBind) {
+					t.Fatalf("expected build artifact EntryPoint to contain %q, got %v", tc.staleBind, art.EntryPoint)
+				}
+
+				// Stage 6/7 Blue/Green provisions the same artifact on alternate port 18902.
+				greenApp := buildApp
+				greenApp.Spec.Port = 18902
+				unit, err := p.ProvisionService(ctx, greenApp, runtimes.ReleaseContext{
+					ReleaseID:  "rel-9",
+					ReleaseDir: relDir,
+					Artifact:   art,
+				})
+				if err != nil {
+					t.Fatalf("ProvisionService(%s green) error: %v", tc.name, err)
+				}
+				if unit.Port != 18902 {
+					t.Errorf("unit.Port = %d, want 18902", unit.Port)
+				}
+				joined := strings.Join(unit.ExecStart, " ")
+				if !strings.Contains(joined, tc.wantBind) {
+					t.Errorf("green ExecStart = %v, want bind %q", unit.ExecStart, tc.wantBind)
+				}
+				if strings.Contains(joined, tc.staleBind) {
+					t.Errorf("green ExecStart %v still contains stale build-time bind %q", unit.ExecStart, tc.staleBind)
+				}
+				if tc.server == "gunicorn" {
+					if strings.Join(unit.ExecReload, " ") != "/bin/kill -HUP $MAINPID" {
+						t.Errorf("gunicorn ExecReload = %v, want [/bin/kill -HUP $MAINPID]", unit.ExecReload)
+					}
+				} else if len(unit.ExecReload) != 0 {
+					t.Errorf("%s should not attach Gunicorn ExecReload, got %v", tc.server, unit.ExecReload)
+				}
+			})
+		}
+	})
+
+	t.Run("ExecReloadNotAttachedToWorkersOrNonGunicornStartCommand", func(t *testing.T) {
+		// Generic worker with EntryPoint (options["server"] unset) MUST NOT get Gunicorn HUP ExecReload.
+		workerApp := runtimes.AppContext{
+			Spec: runtimes.AppSpec{
+				AppID:          "app_wrk_gen",
+				ShortID:        "wrkg",
+				ProviderID:     runtimes.ProviderPython,
+				RuntimeVersion: "3.12.9",
+				IsWorker:       true,
+			},
+			AppDir:      "/srv/apps/app_wrk_gen",
+			SharedDir:   "/srv/apps/app_wrk_gen/shared",
+			SecretsPath: "/etc/platform/secrets/app_wrk_gen.env",
+			Username:    "app_wrkg",
+			GroupName:   "app_wrkg",
+		}
+		wUnit, err := p.ProvisionService(ctx, workerApp, runtimes.ReleaseContext{
+			ReleaseID:  "rel-9",
+			ReleaseDir: relDir,
+			Artifact: runtimes.BuildArtifact{
+				ReleaseDir: relDir,
+				EntryPoint: []string{filepath.Join(venvBin, "python"), "-m", "worker"},
+			},
+		})
+		if err != nil {
+			t.Fatalf("ProvisionService(generic worker) error: %v", err)
+		}
+		if len(wUnit.ExecReload) != 0 {
+			t.Errorf("generic worker must not have ExecReload, got %v", wUnit.ExecReload)
+		}
+
+		// Custom StartCommand running uvicorn (options["server"] unset) MUST NOT get Gunicorn HUP ExecReload.
+		uvicornCustomApp := runtimes.AppContext{
+			Spec: runtimes.AppSpec{
+				AppID:          "app_custom_uv",
+				ShortID:        "cuv",
+				ProviderID:     runtimes.ProviderPython,
+				RuntimeVersion: "3.12.9",
+				Port:           18910,
+				StartCommand:   []string{filepath.Join(venvBin, "uvicorn"), "main:app", "--host", "127.0.0.1", "--port", "18910"},
+			},
+			AppDir:      "/srv/apps/app_custom_uv",
+			SharedDir:   "/srv/apps/app_custom_uv/shared",
+			SecretsPath: "/etc/platform/secrets/app_custom_uv.env",
+			Username:    "app_cuv",
+			GroupName:   "app_cuv",
+		}
+		uvUnit, err := p.ProvisionService(ctx, uvicornCustomApp, runtimes.ReleaseContext{ReleaseID: "rel-9", ReleaseDir: relDir})
+		if err != nil {
+			t.Fatalf("ProvisionService(custom uvicorn) error: %v", err)
+		}
+		if len(uvUnit.ExecReload) != 0 {
+			t.Errorf("custom uvicorn StartCommand must not attach Gunicorn ExecReload, got %v", uvUnit.ExecReload)
+		}
+
+		// Custom StartCommand running `python -m gunicorn` SHOULD attach Gunicorn HUP ExecReload.
+		gunicornModApp := uvicornCustomApp
+		gunicornModApp.Spec.StartCommand = []string{filepath.Join(venvBin, "python"), "-m", "gunicorn", "--bind", "127.0.0.1:18910", "app:app"}
+		gUnit, err := p.ProvisionService(ctx, gunicornModApp, runtimes.ReleaseContext{ReleaseID: "rel-9", ReleaseDir: relDir})
+		if err != nil {
+			t.Fatalf("ProvisionService(custom python -m gunicorn) error: %v", err)
+		}
+		if strings.Join(gUnit.ExecReload, " ") != "/bin/kill -HUP $MAINPID" {
+			t.Errorf("custom python -m gunicorn ExecReload = %v, want [/bin/kill -HUP $MAINPID]", gUnit.ExecReload)
+		}
+	})
 }
