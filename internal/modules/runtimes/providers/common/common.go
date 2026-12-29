@@ -448,19 +448,23 @@ func validateEnvWrapperTarget(field string, args []string) error {
 				seenDoubleDash = true
 				continue
 			}
-			if strings.HasPrefix(arg, "-") && len(arg) > 1 {
-				// Reject -S / --split-string outright since it re-tokenizes arbitrary commands.
-				if arg == "--split-string" || strings.HasPrefix(arg, "--split-string=") || (!strings.HasPrefix(arg, "--") && strings.ContainsRune(arg[1:], 'S')) {
-					return fmt.Errorf("%w: %s must not use env split-string flag %q", runtimes.ErrInvalidInput, field, arg)
-				}
-				if arg == "-u" || arg == "-C" || arg == "--unset" || arg == "--chdir" {
-					skipNext = true
-				}
+			// Allowlist only explicitly handled safe env options; fail closed on all other flags.
+			switch {
+			case arg == "-", arg == "-i", arg == "--ignore-environment":
 				continue
-			}
-			if strings.Contains(arg, "=") {
+			case arg == "-u", arg == "--unset", arg == "-C", arg == "--chdir":
+				skipNext = true
 				continue
+			case strings.HasPrefix(arg, "--unset="), strings.HasPrefix(arg, "--chdir="):
+				continue
+			case strings.HasPrefix(arg, "-"):
+				return fmt.Errorf("%w: %s uses unsupported env flag %q", runtimes.ErrInvalidInput, field, arg)
 			}
+		}
+
+		// GNU/POSIX env still parses NAME=VALUE assignments even after "--".
+		if strings.Contains(arg, "=") {
+			continue
 		}
 
 		// First non-option, non-assignment argument is the wrapped command binary.
