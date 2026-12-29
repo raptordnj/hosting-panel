@@ -1,0 +1,237 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: hosting-panel-testbed-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hosting_panel}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hosting_panel_testbed}
+      POSTGRES_DB: ${POSTGRES_DB:-hosting_panel_testbed}
+    ports:
+      - "${TESTBED_POSTGRES_PORT:-15432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - testbed
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hosting_panel} -d ${POSTGRES_DB:-hosting_panel_testbed}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  # Isolated L2 application cache instance: evictable LRU, persistence disabled.
+  valkey-cache:
+    image: valkey/valkey:9-alpine
+    container_name: hosting-panel-testbed-valkey-cache
+    command:
+      - valkey-server
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - allkeys-lru
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+    ports:
+      - "${TESTBED_VALKEY_CACHE_PORT:-16379}:6379"
+    networks:
+      - testbed
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  # Isolated durable job queue & distributed lock instance: noeviction + AOF persistence.
+  valkey-queue:
+    image: valkey/valkey:9-alpine
+    container_name: hosting-panel-testbed-valkey-queue
+    command:
+      - valkey-server
+      - --maxmemory-policy
+      - noeviction
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+    ports:
+      - "${TESTBED_VALKEY_QUEUE_PORT:-16380}:6379"
+    volumes:
+      - valkey_queue_data:/data
+    networks:
+      - testbed
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  challtestsrv:
+    image: ghcr.io/letsencrypt/pebble-challtestsrv:latest
+    container_name: hosting-panel-testbed-challtestsrv
+    command:
+      - -defaultIPv6
+      - ""
+      - -defaultIPv4
+      - 127.0.0.1
+      - -http01
+      - ":5002"
+      - -tlsalpn01
+      - ":5001"
+      - -dns01
+      - ":8053"
+      - -management
+      - ":8055"
+    ports:
+      - "${TESTBED_CHALLTESTSRV_HTTP01_PORT:-5002}:5002"
+      - "${TESTBED_CHALLTESTSRV_DNS01_PORT:-8053}:8053/udp"
+      - "${TESTBED_CHALLTESTSRV_MGMT_PORT:-8055}:8055"
+    networks:
+      - testbed
+
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:latest
+    container_name: hosting-panel-testbed-pebble
+    command:
+      - -config
+      - /test/config/pebble-config.json
+      - -dnsserver
+      - challtestsrv:8053
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+    ports:
+      - "${TESTBED_PEBBLE_ACME_PORT:-14000}:14000"
+      - "${TESTBED_PEBBLE_MGMT_PORT:-15000}:15000"
+    volumes:
+      - ./pebble/pebble-config.json:/test/config/pebble-config.json:ro
+    depends_on:
+      - challtestsrv
+    networks:
+      - testbed
+
+  gitea:
+    image: gitea/gitea:1.23
+    container_name: hosting-panel-testbed-gitea
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__server__DOMAIN: gitea
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__ROOT_URL: http://gitea:3000/
+      GITEA__server__SSH_PORT: "22"
+      GITEA__webhook__ALLOWED_HOST_LIST: "*"
+    ports:
+      - "${TESTBED_GITEA_HTTP_PORT:-13000}:3000"
+      - "${TESTBED_GITEA_SSH_PORT:-12222}:22"
+    volumes:
+      - gitea_data:/data
+    networks:
+      - testbed
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  node-ubuntu-2204:
+    build:
+      context: ./docker
+      dockerfile: ubuntu-22.04.Dockerfile
+    container_name: hosting-panel-node-ubuntu-2204
+    hostname: node-ubuntu-2204
+    privileged: true
+    cgroup: host
+    stop_signal: SIGRTMIN+3
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    networks:
+      - testbed
+    healthcheck:
+      test: ["CMD", "systemctl", "is-active", "--quiet", "nginx.service"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  node-ubuntu-2404:
+    build:
+      context: ./docker
+      dockerfile: ubuntu-24.04.Dockerfile
+    container_name: hosting-panel-node-ubuntu-2404
+    hostname: node-ubuntu-2404
+    privileged: true
+    cgroup: host
+    stop_signal: SIGRTMIN+3
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    networks:
+      - testbed
+    healthcheck:
+      test: ["CMD", "systemctl", "is-active", "--quiet", "nginx.service"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  node-debian-12:
+    build:
+      context: ./docker
+      dockerfile: debian-12.Dockerfile
+    container_name: hosting-panel-node-debian-12
+    hostname: node-debian-12
+    privileged: true
+    cgroup: host
+    stop_signal: SIGRTMIN+3
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    networks:
+      - testbed
+    healthcheck:
+      test: ["CMD", "systemctl", "is-active", "--quiet", "nginx.service"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  node-rocky-9:
+    build:
+      context: ./docker
+      dockerfile: rocky-9.Dockerfile
+    container_name: hosting-panel-node-rocky-9
+    hostname: node-rocky-9
+    privileged: true
+    cgroup: host
+    stop_signal: SIGRTMIN+3
+    volumes:
+      - /sys/fs/cgroup:/sys/fs/cgroup:rw
+    tmpfs:
+      - /run
+      - /run/lock
+      - /tmp
+    networks:
+      - testbed
+    healthcheck:
+      test: ["CMD", "systemctl", "is-active", "--quiet", "nginx.service"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+networks:
+  testbed:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  valkey_queue_data:
+  gitea_data:
