@@ -180,7 +180,64 @@ func (s *PostgresWorkflowStore) GetWorkflow(ctx context.Context, id string) (orc
 		}
 		return orchestrator.Workflow{}, fmt.Errorf("orchestrator/repo: get workflow %q: %w", id, err)
 	}
+	if err := s.hydrateWorkflowMetadata(ctx, &wf); err != nil {
+		return orchestrator.Workflow{}, err
+	}
 	return wf, nil
+}
+
+func (s *PostgresWorkflowStore) hydrateWorkflowMetadata(ctx context.Context, wf *orchestrator.Workflow) error {
+	if wf == nil || wf.ID == "" {
+		return nil
+	}
+	if wf.WorkflowType != orchestrator.WorkflowRollbackApp && wf.WorkflowType != orchestrator.WorkflowDeployApp {
+		return nil
+	}
+	const q = `
+		WITH ranked AS (
+			SELECT
+				stage_name,
+				output_json,
+				ROW_NUMBER() OVER (
+					PARTITION BY stage_name
+					ORDER BY attempt DESC, finished_at DESC NULLS LAST, started_at DESC, id DESC
+				) AS rn
+			FROM orchestrator_workflow_steps
+			WHERE workflow_id = $1
+			  AND status = 'succeeded'
+			  AND stage_name IN ('ROLLBACK_VALIDATE', 'ROLLBACK_FINALIZE', 'BUILD')
+		)
+		SELECT stage_name, output_json
+		FROM ranked
+		WHERE rn = 1
+	`
+	rows, err := s.pool.Query(ctx, q, wf.ID)
+	if err != nil {
+		return fmt.Errorf("orchestrator/repo: hydrate workflow metadata %q: %w", wf.ID, err)
+	}
+	defer rows.Close()
+
+	var steps []orchestrator.WorkflowStep
+	for rows.Next() {
+		var (
+			stageName  string
+			outputJSON []byte
+		)
+		if err := rows.Scan(&stageName, &outputJSON); err != nil {
+			return fmt.Errorf("orchestrator/repo: scan metadata step %q: %w", wf.ID, err)
+		}
+		steps = append(steps, orchestrator.WorkflowStep{
+			WorkflowID: wf.ID,
+			StageName:  orchestrator.StageName(stageName),
+			Status:     orchestrator.StepSucceeded,
+			OutputJSON: cloneBytes(outputJSON),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("orchestrator/repo: iterate metadata steps %q: %w", wf.ID, err)
+	}
+	orchestrator.HydrateWorkflowResultMetadata(wf, steps)
+	return nil
 }
 
 // ListWorkflowsByApp returns all workflows for appID ordered chronologically.
@@ -204,7 +261,16 @@ func (s *PostgresWorkflowStore) ListWorkflowsByApp(ctx context.Context, appID st
 	}
 	defer rows.Close()
 
-	return scanWorkflowRows(rows)
+	out, err := scanWorkflowRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if err := s.hydrateWorkflowMetadata(ctx, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // ClaimLease atomically claims or reclaims the execution lease for workflowID using
@@ -365,7 +431,16 @@ func (s *PostgresWorkflowStore) FindExpiredLeases(
 	}
 	defer rows.Close()
 
-	return scanWorkflowRows(rows)
+	out, err := scanWorkflowRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if err := s.hydrateWorkflowMetadata(ctx, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // FindPendingWorkflows returns PENDING workflows ordered by creation time.
@@ -409,7 +484,16 @@ func (s *PostgresWorkflowStore) FindPendingWorkflows(ctx context.Context, limit 
 	}
 	defer rows.Close()
 
-	return scanWorkflowRows(rows)
+	out, err := scanWorkflowRows(rows)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if err := s.hydrateWorkflowMetadata(ctx, &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // UpdateWorkflowState fences state mutations on lease_owner = ownerID so a fenced
@@ -641,30 +725,32 @@ func (s *PostgresWorkflowStore) ListSteps(ctx context.Context, workflowID string
 }
 
 type releaseMetadataBlob struct {
-	NodeID          string                    `json:"node_id,omitempty"`
-	ReleaseDir      string                    `json:"release_dir,omitempty"`
-	UnitName        string                    `json:"unit_name,omitempty"`
-	NginxConfigPath string                    `json:"nginx_config_path,omitempty"`
-	Port            int32                     `json:"port,omitempty"`
-	EnvSnapshot     map[string]string         `json:"env_snapshot,omitempty"`
-	ExecStart       []string                  `json:"exec_start,omitempty"`
-	ExecReload      []string                  `json:"exec_reload,omitempty"`
-	ServiceType     string                    `json:"service_type,omitempty"`
-	ReadinessProbe  *orchestrator.ProbeConfig `json:"readiness_probe,omitempty"`
+	NodeID                   string                    `json:"node_id,omitempty"`
+	ReleaseDir               string                    `json:"release_dir,omitempty"`
+	UnitName                 string                    `json:"unit_name,omitempty"`
+	NginxConfigPath          string                    `json:"nginx_config_path,omitempty"`
+	Port                     int32                     `json:"port,omitempty"`
+	EnvSnapshot              map[string]string         `json:"env_snapshot,omitempty"`
+	ExecStart                []string                  `json:"exec_start,omitempty"`
+	ExecReload               []string                  `json:"exec_reload,omitempty"`
+	ServiceType              string                    `json:"service_type,omitempty"`
+	ReadinessProbe           *orchestrator.ProbeConfig `json:"readiness_probe,omitempty"`
+	IrreversibleMigrationRan bool                      `json:"irreversible_migration_ran,omitempty"`
 }
 
 func (s *PostgresWorkflowStore) encodeReleaseMetadata(rec orchestrator.ReleaseRecord) ([]byte, error) {
 	blob := releaseMetadataBlob{
-		NodeID:          rec.NodeID,
-		ReleaseDir:      rec.ReleaseDir,
-		UnitName:        rec.UnitName,
-		NginxConfigPath: rec.NginxConfigPath,
-		Port:            rec.Port,
-		EnvSnapshot:     rec.EnvSnapshot,
-		ExecStart:       rec.ExecStart,
-		ExecReload:      rec.ExecReload,
-		ServiceType:     rec.ServiceType,
-		ReadinessProbe:  rec.ReadinessProbe,
+		NodeID:                   rec.NodeID,
+		ReleaseDir:               rec.ReleaseDir,
+		UnitName:                 rec.UnitName,
+		NginxConfigPath:          rec.NginxConfigPath,
+		Port:                     rec.Port,
+		EnvSnapshot:              rec.EnvSnapshot,
+		ExecStart:                rec.ExecStart,
+		ExecReload:               rec.ExecReload,
+		ServiceType:              rec.ServiceType,
+		ReadinessProbe:           rec.ReadinessProbe,
+		IrreversibleMigrationRan: rec.IrreversibleMigrationRan,
 	}
 	raw, err := json.Marshal(blob)
 	if err != nil {
@@ -768,7 +854,8 @@ func (s *PostgresWorkflowStore) SaveRelease(ctx context.Context, rec orchestrato
 			env_snapshot_ciphertext = $6,
 			status = $7,
 			is_active = $8,
-			activated_at = CASE WHEN $8 THEN COALESCE($9, NOW()) ELSE activated_at END
+			irreversible_migration = $9,
+			activated_at = CASE WHEN $8 THEN COALESCE($10, NOW()) ELSE activated_at END
 		WHERE app_id = $1 AND id = $2
 	`
 	tag, err := tx.Exec(ctx, updateQ,
@@ -780,6 +867,7 @@ func (s *PostgresWorkflowStore) SaveRelease(ctx context.Context, rec orchestrato
 		metaBytes,
 		relStatus,
 		rec.Active,
+		rec.IrreversibleMigrationRan,
 		activatedAt,
 	)
 	if err != nil {
@@ -803,7 +891,7 @@ func (s *PostgresWorkflowStore) SaveRelease(ctx context.Context, rec orchestrato
 			) VALUES (
 				$1, $2, NULL, $3, 'orchestrator',
 				$4, $5, $6, $7,
-				$8, $9, FALSE, '', $10, $11
+				$8, $9, $10, '', $11, $12
 			)
 		`
 		if _, err := tx.Exec(ctx, insertQ,
@@ -816,6 +904,7 @@ func (s *PostgresWorkflowStore) SaveRelease(ctx context.Context, rec orchestrato
 			metaBytes,
 			relStatus,
 			rec.Active,
+			rec.IrreversibleMigrationRan,
 			createdAt,
 			activatedAt,
 		); err != nil {
@@ -841,7 +930,7 @@ func (s *PostgresWorkflowStore) GetActiveRelease(ctx context.Context, appID stri
 	const q = `
 		SELECT
 			id, app_id, source_ref, artifact_key, artifact_sha256,
-			env_snapshot_ciphertext, is_active, created_at
+			env_snapshot_ciphertext, is_active, irreversible_migration, created_at
 		FROM deployments_releases
 		WHERE app_id = $1 AND is_active = TRUE
 		ORDER BY version_seq DESC, created_at DESC
@@ -865,7 +954,7 @@ func (s *PostgresWorkflowStore) GetRelease(ctx context.Context, appID, releaseID
 	const q = `
 		SELECT
 			id, app_id, source_ref, artifact_key, artifact_sha256,
-			env_snapshot_ciphertext, is_active, created_at
+			env_snapshot_ciphertext, is_active, irreversible_migration, created_at
 		FROM deployments_releases
 		WHERE app_id = $1 AND id = $2
 	`
@@ -887,7 +976,7 @@ func (s *PostgresWorkflowStore) ListReleases(ctx context.Context, appID string) 
 	const q = `
 		SELECT
 			id, app_id, source_ref, artifact_key, artifact_sha256,
-			env_snapshot_ciphertext, is_active, created_at
+			env_snapshot_ciphertext, is_active, irreversible_migration, created_at
 		FROM deployments_releases
 		WHERE app_id = $1
 		ORDER BY version_seq ASC, created_at ASC, id ASC
@@ -924,7 +1013,7 @@ func (s *PostgresWorkflowStore) PruneReleases(ctx context.Context, appID string,
 	const q = `
 		SELECT
 			id, app_id, source_ref, artifact_key, artifact_sha256,
-			env_snapshot_ciphertext, is_active, created_at
+			env_snapshot_ciphertext, is_active, irreversible_migration, created_at
 		FROM deployments_releases
 		WHERE app_id = $1
 		ORDER BY version_seq ASC, created_at ASC, id ASC
@@ -1220,18 +1309,19 @@ func scanWorkflowRows(rows pgx.Rows) ([]orchestrator.Workflow, error) {
 
 func (s *PostgresWorkflowStore) scanRelease(row pgx.Row) (orchestrator.ReleaseRecord, error) {
 	var (
-		id             string
-		appID          string
-		commitSHA      string
-		blobKey        string
-		artifactSHA256 string
-		metaRaw        []byte
-		isActive       bool
-		createdAt      time.Time
+		id                    string
+		appID                 string
+		commitSHA             string
+		blobKey               string
+		artifactSHA256        string
+		metaRaw               []byte
+		isActive              bool
+		irreversibleMigration bool
+		createdAt             time.Time
 	)
 	if err := row.Scan(
 		&id, &appID, &commitSHA, &blobKey, &artifactSHA256,
-		&metaRaw, &isActive, &createdAt,
+		&metaRaw, &isActive, &irreversibleMigration, &createdAt,
 	); err != nil {
 		return orchestrator.ReleaseRecord{}, err
 	}
@@ -1240,23 +1330,24 @@ func (s *PostgresWorkflowStore) scanRelease(row pgx.Row) (orchestrator.ReleaseRe
 		return orchestrator.ReleaseRecord{}, err
 	}
 	return orchestrator.ReleaseRecord{
-		ReleaseID:       id,
-		AppID:           appID,
-		NodeID:          meta.NodeID,
-		ReleaseDir:      meta.ReleaseDir,
-		UnitName:        meta.UnitName,
-		NginxConfigPath: meta.NginxConfigPath,
-		Port:            meta.Port,
-		CommitSHA:       commitSHA,
-		ArtifactSHA256:  artifactSHA256,
-		BlobKey:         blobKey,
-		EnvSnapshot:     meta.EnvSnapshot,
-		ExecStart:       meta.ExecStart,
-		ExecReload:      meta.ExecReload,
-		ServiceType:     meta.ServiceType,
-		ReadinessProbe:  meta.ReadinessProbe,
-		Active:          isActive,
-		CreatedAt:       createdAt.UTC(),
+		ReleaseID:                id,
+		AppID:                    appID,
+		NodeID:                   meta.NodeID,
+		ReleaseDir:               meta.ReleaseDir,
+		UnitName:                 meta.UnitName,
+		NginxConfigPath:          meta.NginxConfigPath,
+		Port:                     meta.Port,
+		CommitSHA:                commitSHA,
+		ArtifactSHA256:           artifactSHA256,
+		BlobKey:                  blobKey,
+		EnvSnapshot:              meta.EnvSnapshot,
+		ExecStart:                meta.ExecStart,
+		ExecReload:               meta.ExecReload,
+		ServiceType:              meta.ServiceType,
+		ReadinessProbe:           meta.ReadinessProbe,
+		IrreversibleMigrationRan: irreversibleMigration || meta.IrreversibleMigrationRan,
+		Active:                   isActive,
+		CreatedAt:                createdAt.UTC(),
 	}, nil
 }
 

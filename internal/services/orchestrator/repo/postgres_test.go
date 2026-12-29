@@ -1301,3 +1301,113 @@ func TestPostgresWorkflowStoreStrictTableOwnership(t *testing.T) {
 		t.Fatalf("ListDeadLetters: len=%d err=%v", len(dls), err)
 	}
 }
+
+func TestPostgresIrreversibleMigrationPersistenceAndRollbackWarning(t *testing.T) {
+	pool, _ := startEphemeralPostgres(t)
+	store, err := repo.NewPostgresWorkflowStore(pool)
+	if err != nil {
+		t.Fatalf("NewPostgresWorkflowStore: %v", err)
+	}
+
+	blobs, err := storage.NewLocalFSBlobStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewLocalFSBlobStore: %v", err)
+	}
+	locker := orchestrator.NewMemoryDistributedLocker(nil)
+	dialer := orchestrator.NewMemoryAgentDialer()
+	dialer.RegisterNode("node-pg-mig")
+
+	orch, err := orchestrator.New(orchestrator.Config{
+		InstanceID:         "orch-pg-mig",
+		LeaseTTL:           2 * time.Second,
+		LockTTL:            2 * time.Second,
+		HeartbeatInterval:  50 * time.Millisecond,
+		DefaultMaxAttempts: 3,
+	}, orchestrator.Dependencies{
+		Store:  store,
+		Locker: locker,
+		Dialer: dialer,
+		Blobs:  blobs,
+	})
+	if err != nil {
+		t.Fatalf("orchestrator.New: %v", err)
+	}
+
+	ctx := context.Background()
+	appID := "app-pg-mig-rb"
+
+	// 1. Deploy rel-1 (no migration).
+	p1 := orchestrator.DeployPayload{
+		AppID:           appID,
+		ShortID:         "pgmig1",
+		ReleaseID:       "rel-1",
+		TargetNodeID:    "node-pg-mig",
+		BuildNodeID:     "node-pg-mig",
+		ProviderID:      "php",
+		SourceType:      agentv1.ReleaseSourceType_RELEASE_SOURCE_TYPE_BLOB,
+		InlineArtifact:  []byte("v1"),
+		SkipBuild:       true,
+		ExecStart:       []string{"/usr/bin/env", "./app"},
+		Port:            18200,
+		AlternatePort:   18201,
+		Domains:         []string{"mig.pg.test"},
+		UpstreamKind:    agentv1.UpstreamKind_UPSTREAM_KIND_HTTP,
+		MigrationPolicy: orchestrator.MigrationPolicyManualOnly,
+	}
+	p1Bytes, _ := json.Marshal(p1)
+	res1, err := orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-pg-mig-1", WorkflowType: orchestrator.WorkflowDeployApp, AppID: appID, NodeID: "node-pg-mig",
+		IdempotencyKey: "pg-mig-1", PayloadJSON: p1Bytes,
+	})
+	if err != nil || res1.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("deploy rel-1 failed: status=%s err=%v", res1.Status, err)
+	}
+
+	// 2. Deploy rel-2 with AUTO migration -> MUST persist irreversible_migration = TRUE in deployments_releases!
+	p2 := p1
+	p2.ReleaseID = "rel-2"
+	p2.MigrationPolicy = orchestrator.MigrationPolicyAuto
+	p2.HasPendingMigrations = true
+	p2.MigrationCommand = []string{"/usr/bin/php", "artisan", "migrate", "--force"}
+	p2Bytes, _ := json.Marshal(p2)
+	res2, err := orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-pg-mig-2", WorkflowType: orchestrator.WorkflowDeployApp, AppID: appID, NodeID: "node-pg-mig",
+		IdempotencyKey: "pg-mig-2", PayloadJSON: p2Bytes,
+	})
+	if err != nil || res2.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("deploy rel-2 failed: status=%s err=%v lastErr=%s", res2.Status, err, res2.LastError)
+	}
+
+	var pgIrreversible bool
+	if err := pool.QueryRow(ctx, `SELECT irreversible_migration FROM deployments_releases WHERE app_id = $1 AND id = 'rel-2'`, appID).Scan(&pgIrreversible); err != nil {
+		t.Fatalf("query irreversible_migration column: %v", err)
+	}
+	if !pgIrreversible {
+		t.Fatal("expected deployments_releases.irreversible_migration = TRUE for rel-2")
+	}
+
+	// 3. Rollback to rel-1 -> MUST succeed AND hydrate IrreversibleMigrationWarning from PostgreSQL!
+	rbPayload, _ := json.Marshal(orchestrator.RollbackPayload{
+		AppID: appID, ShortID: "pgmig1", TargetNodeID: "node-pg-mig", TargetReleaseID: "rel-1",
+		Domains: []string{"mig.pg.test"},
+	})
+	rbRes, err := orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-pg-mig-rb", WorkflowType: orchestrator.WorkflowRollbackApp, AppID: appID, NodeID: "node-pg-mig",
+		IdempotencyKey: "pg-mig-rb", PayloadJSON: rbPayload,
+	})
+	if err != nil || rbRes.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("rollback failed: status=%s err=%v lastErr=%s", rbRes.Status, err, rbRes.LastError)
+	}
+	if rbRes.IrreversibleMigrationWarning == "" || !bytes.Contains([]byte(rbRes.IrreversibleMigrationWarning), []byte("rel-2")) {
+		t.Fatalf("expected PostgreSQL-hydrated IrreversibleMigrationWarning listing rel-2, got %q (meta=%+v)", rbRes.IrreversibleMigrationWarning, rbRes.ResultMetadata)
+	}
+
+	// Verify fresh GetWorkflow read from Postgres also returns IrreversibleMigrationWarning.
+	reloaded, err := store.GetWorkflow(ctx, rbRes.ID)
+	if err != nil {
+		t.Fatalf("GetWorkflow: %v", err)
+	}
+	if reloaded.IrreversibleMigrationWarning != rbRes.IrreversibleMigrationWarning {
+		t.Fatalf("reloaded warning mismatch: got %q want %q", reloaded.IrreversibleMigrationWarning, rbRes.IrreversibleMigrationWarning)
+	}
+}

@@ -19,6 +19,8 @@ import (
 	agentserver "github.com/hosting-panel/hosting-panel/internal/agent/server"
 	"github.com/hosting-panel/hosting-panel/internal/modules/applications"
 	appsrepo "github.com/hosting-panel/hosting-panel/internal/modules/applications/repo"
+	"github.com/hosting-panel/hosting-panel/internal/modules/identity"
+	identityrepo "github.com/hosting-panel/hosting-panel/internal/modules/identity/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
 	nodesrepo "github.com/hosting-panel/hosting-panel/internal/modules/nodes/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/workflows"
@@ -701,5 +703,197 @@ func TestOrchestratorEndToEndEnvelopeHydrationDynamicNodeLookupAndCustomAppsRoot
 	}
 	if len(cutovers) != 3 || cutovers[0] != "v1" || cutovers[1] != "v2" || cutovers[2] != "v1" {
 		t.Fatalf("unexpected cutover sequence: %v", cutovers)
+	}
+}
+
+func TestHydrateMigrationPolicyNeverWeakensManualOnlyAndAuditSinkPersistsIdentityAuditLog(t *testing.T) {
+	pool, dsn := startTestPostgres(t)
+	queueVK := startTestValkey(t, queue.PolicyNoEviction, true)
+	cacheVK := startTestValkey(t, queue.PolicyAllKeysLRU, false)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	now := time.Now().UTC()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO tenancy_zones (id, slug, name, status, created_at, updated_at)
+		VALUES ('zone_mig1', 'zone-mig-1', 'Migration Zone', 'active', $1, $1)
+	`, now); err != nil {
+		t.Fatalf("seed zone: %v", err)
+	}
+
+	tempRoot := t.TempDir()
+	sockPath := filepath.Join(tempRoot, "mig-agent.sock")
+	fakeBackend := &validatingTestAgent{
+		appsRoot:   filepath.Join(tempRoot, "apps"),
+		secretsDir: filepath.Join(tempRoot, "secrets"),
+	}
+	grpcSrv := grpc.NewServer()
+	agentv1.RegisterNodeAgentServiceServer(grpcSrv, agentserver.New(agentserver.Dependencies{
+		Host:    fakeBackend,
+		Systemd: fakeBackend,
+		Nginx:   fakeBackend,
+		Probe:   fakeBackend,
+	}))
+	unixLn, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatalf("listen unix: %v", err)
+	}
+	go func() { _ = grpcSrv.Serve(unixLn) }()
+	t.Cleanup(func() {
+		grpcSrv.Stop()
+		_ = unixLn.Close()
+	})
+
+	nodeID := "node_mig_1"
+	if err := nodesrepo.NewPostgresRepository(pool).CreateNode(ctx, nodes.NodeInfo{
+		ID:      nodeID,
+		Name:    "mig-node-1",
+		Address: "unix://" + sockPath,
+		Role:    nodes.RoleBoth,
+		Status:  nodes.StatusOnline,
+	}); err != nil {
+		t.Fatalf("CreateNode: %v", err)
+	}
+
+	appStore := appsrepo.NewPostgresStore(pool)
+	manualApp := applications.AppSpec{
+		ID:              "app_mig_manual_1",
+		Name:            "Billing Laravel",
+		Slug:            "billing-laravel",
+		ZoneID:          "zone_mig1",
+		TargetNodeID:    nodeID,
+		BuildNodeID:     nodeID,
+		ProviderID:      "php",
+		RuntimeVersion:  "8.3.20",
+		MigrationPolicy: applications.MigrationPolicyManualOnly,
+		Status:          applications.AppStatusActive,
+		Port:            18600,
+		PrimaryDomain:   "billing.mig.test",
+	}
+	if err := appStore.CreateApp(ctx, manualApp); err != nil {
+		t.Fatalf("CreateApp manual: %v", err)
+	}
+
+	autoApp := applications.AppSpec{
+		ID:              "app_mig_auto_1",
+		Name:            "Auto App",
+		Slug:            "auto-app",
+		ZoneID:          "zone_mig1",
+		TargetNodeID:    nodeID,
+		BuildNodeID:     nodeID,
+		ProviderID:      "php",
+		RuntimeVersion:  "8.3.20",
+		MigrationPolicy: applications.MigrationPolicyAuto,
+		Status:          applications.AppStatusActive,
+		Port:            18601,
+		PrimaryDomain:   "auto.mig.test",
+	}
+	if err := appStore.CreateApp(ctx, autoApp); err != nil {
+		t.Fatalf("CreateApp auto: %v", err)
+	}
+
+	// 1. Hydrator MUST default MANUAL_ONLY and NEVER allow weakening MANUAL_ONLY -> AUTO.
+	hydrator := newPostgresAppHydrator(appStore, nil)
+	wf := orchestrator.Workflow{ID: "wf_hyd_mig_1", WorkflowType: orchestrator.WorkflowDeployApp, AppID: manualApp.ID, NodeID: nodeID}
+	gotManual, err := hydrator.HydrateDeployPayload(ctx, wf, orchestrator.DeployPayload{
+		MigrationPolicy:      orchestrator.MigrationPolicyAuto,
+		HasPendingMigrations: true,
+		MigrationCommand:     []string{"/usr/bin/php", "artisan", "migrate", "--force"},
+	})
+	if err != nil {
+		t.Fatalf("HydrateDeployPayload manual: %v", err)
+	}
+	if gotManual.MigrationPolicy != orchestrator.MigrationPolicyManualOnly {
+		t.Fatalf("hydrator weakened MANUAL_ONLY to %q!", gotManual.MigrationPolicy)
+	}
+
+	// Tightening AUTO -> MANUAL_ONLY IS permitted.
+	wfAuto := orchestrator.Workflow{ID: "wf_hyd_mig_2", WorkflowType: orchestrator.WorkflowDeployApp, AppID: autoApp.ID, NodeID: nodeID}
+	gotTightened, err := hydrator.HydrateDeployPayload(ctx, wfAuto, orchestrator.DeployPayload{
+		MigrationPolicy: orchestrator.MigrationPolicyManualOnly,
+	})
+	if err != nil {
+		t.Fatalf("HydrateDeployPayload tighten: %v", err)
+	}
+	if gotTightened.MigrationPolicy != orchestrator.MigrationPolicyManualOnly {
+		t.Fatalf("expected tightened policy MANUAL_ONLY, got %q", gotTightened.MigrationPolicy)
+	}
+
+	// 2. End-to-end Start(ctx, cfg) wires AuditSink via identity/repo and inserts into identity_audit_logs!
+	runner, err := Start(ctx, Config{
+		DatabaseURL:       dsn,
+		CacheRedisURL:     cacheVK.url,
+		QueueRedisURL:     queueVK.url,
+		BlobDir:           t.TempDir(),
+		InstanceID:        "orch-mig-audit-e2e",
+		HealthAddr:        "127.0.0.1:0",
+		LeaseTTL:          1 * time.Second,
+		SweepInterval:     100 * time.Millisecond,
+		StreamBlock:       50 * time.Millisecond,
+		ClaimMinIdle:      200 * time.Millisecond,
+		ClaimInterval:     100 * time.Millisecond,
+		HeartbeatInterval: 100 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("Start orchestrator: %v", err)
+	}
+	t.Cleanup(func() {
+		sd, c := context.WithTimeout(context.Background(), 3*time.Second)
+		defer c()
+		_ = runner.Shutdown(sd)
+	})
+
+	wfStore := wfrepo.NewPostgresStore(pool)
+	q := queue.NewRedisStreamQueue(queueVK.client)
+
+	saved, created, err := wfStore.CreateOrGetByIdempotencyKey(ctx, workflows.Workflow{
+		ID:             "wf_mig_skip_audit",
+		Kind:           workflows.KindDeployApp,
+		Status:         workflows.StatusPending,
+		IdempotencyKey: "mig-skip-audit-001",
+		AppID:          manualApp.ID,
+		NodeID:         nodeID,
+		ZoneID:         "zone_mig1",
+		SubmittedBy:    "usr_ops_1",
+		Payload:        []byte(`{"idempotency_key":"mig-skip-audit-001","release_id":"v1-mig","skip_build":true,"migration_policy":"AUTO","has_pending_migrations":true,"migration_command":["/usr/bin/php","artisan","migrate","--force"]}`),
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	})
+	if err != nil || !created {
+		t.Fatalf("CreateOrGetByIdempotencyKey: created=%v err=%v", created, err)
+	}
+	if _, err := q.Enqueue(ctx, orchrepo.DefaultWorkflowStream, []byte(fmt.Sprintf(`{"workflow_id":%q}`, saved.ID))); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	var finalWf orchestrator.Workflow
+	for time.Now().Before(deadline) {
+		cur, err := runner.Store().GetWorkflow(ctx, saved.ID)
+		if err == nil && cur.Status.IsTerminal() {
+			finalWf = cur
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if finalWf.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("expected SUCCEEDED, got status=%s stage=%s err=%s", finalWf.Status, finalWf.CurrentStage, finalWf.LastError)
+	}
+
+	// Verify real identity_audit_logs row written by cmd/orchestrator's AuditSink!
+	auditLogs, err := identityrepo.NewPostgresRepository(pool).ListAuditLogs(ctx, identity.AuditLogFilter{
+		Action: "deployment.migration_skipped",
+	})
+	if err != nil {
+		t.Fatalf("ListAuditLogs: %v", err)
+	}
+	if len(auditLogs) != 1 {
+		t.Fatalf("expected 1 identity_audit_logs row for deployment.migration_skipped, got %d", len(auditLogs))
+	}
+	if auditLogs[0].ResourceID != manualApp.ID ||
+		auditLogs[0].ActorUserID != "usr_ops_1" ||
+		auditLogs[0].Metadata["detail"] != "migrations skipped by policy" {
+		t.Fatalf("unexpected identity_audit_logs entry: %+v", auditLogs[0])
 	}
 }

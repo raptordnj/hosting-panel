@@ -1,0 +1,63 @@
+# Managed by hosting-panel (app_id: app_static1) - DO NOT EDIT MANUALLY
+server {
+    listen 80;
+    listen [::]:80;
+    server_name docs.example.com www.docs.example.com;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/acme-challenge;
+        default_type "text/plain";
+        try_files $uri =404;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name docs.example.com www.docs.example.com;
+
+    ssl_certificate /etc/platform/certs/app_static1/fullchain.pem;
+    ssl_certificate_key /etc/platform/certs/app_static1/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    client_max_body_size 10m;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 256;
+    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript image/svg+xml;
+    brotli on;
+    brotli_static on;
+    brotli_comp_level 5;
+    brotli_types text/plain text/css application/json application/javascript text/xml application/xml+rss image/svg+xml;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/acme-challenge;
+        default_type "text/plain";
+        try_files $uri =404;
+    }
+
+    root /srv/apps/app_static1/current/dist;
+    index index.html;
+
+    location ~* \.(?:css|js|mjs|jpg|jpeg|gif|png|ico|svg|webp|avif|woff|woff2|ttf|eot)$ {
+        expires 1y;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header Cache-Control "public, immutable" always;
+        try_files $uri =404;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

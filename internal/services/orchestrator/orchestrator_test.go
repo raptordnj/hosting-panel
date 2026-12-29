@@ -5,8 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1535,5 +1541,693 @@ func TestOrchestratorCircuitBreakerFastFailAndNodeIsolation(t *testing.T) {
 	}
 	if got := h.orch.CircuitBreakers().State("node-bad"); got != orchestrator.CircuitClosed {
 		t.Fatalf("expected node-bad breaker CLOSED after recovery, got %s", got)
+	}
+}
+
+func TestMigrationPolicyManualOnlySkipsAndAudits(t *testing.T) {
+	blobs, err := storage.NewLocalFSBlobStore(t.TempDir())
+	if err != nil {
+		t.Fatalf("NewLocalFSBlobStore: %v", err)
+	}
+	store := orchestrator.NewMemoryWorkflowStore()
+	locker := orchestrator.NewMemoryDistributedLocker(nil)
+	dialer := orchestrator.NewMemoryAgentDialer()
+	invalidator := orchestrator.NewMemoryCacheInvalidator()
+	dlq := orchestrator.NewMemoryDLQPublisher()
+	auditSink := orchestrator.NewMemoryAuditSink()
+
+	agent := dialer.RegisterNode("node-1")
+	var buildCommands [][]string
+	var cmdMu sync.Mutex
+	agent.OnRunBuild = func(_ context.Context, req *agentv1.RunBuildRequest) ([]*agentv1.BuildLogChunk, error) {
+		cmdMu.Lock()
+		buildCommands = append(buildCommands, append([]string(nil), req.GetCommand()...))
+		cmdMu.Unlock()
+		return []*agentv1.BuildLogChunk{
+			{Stream: "stdout", Data: []byte("ok\n")},
+			{Done: true, ExitCode: 0},
+		}, nil
+	}
+
+	orch, err := orchestrator.New(orchestrator.Config{
+		InstanceID:         "orch-mig-manual",
+		LeaseTTL:           2 * time.Second,
+		LockTTL:            2 * time.Second,
+		HeartbeatInterval:  50 * time.Millisecond,
+		DefaultMaxAttempts: 3,
+	}, orchestrator.Dependencies{
+		Store:       store,
+		Locker:      locker,
+		Dialer:      dialer,
+		Blobs:       blobs,
+		Invalidator: invalidator,
+		DLQ:         dlq,
+		AuditSink:   auditSink,
+	})
+	if err != nil {
+		t.Fatalf("orchestrator.New: %v", err)
+	}
+
+	ctx := context.Background()
+	p := baseDeployPayload("app-billing-api", "rel-mig-1", "node-1")
+	p.ProviderID = "php"
+	p.SkipBuild = true // Even when build step is skipped, Stage 4 migration gate MUST run!
+	p.BuildCommand = nil
+	p.MigrationPolicy = "" // Default MUST be MANUAL_ONLY!
+	p.HasPendingMigrations = true
+	p.MigrationCommand = []string{"/usr/bin/php", "artisan", "migrate", "--force"}
+
+	res, err := orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID:           "wf-mig-manual-1",
+		WorkflowType: orchestrator.WorkflowDeployApp,
+		AppID:        p.AppID,
+		NodeID:       "node-1",
+		BuildNodeID:  "node-1",
+		MaxAttempts:  3,
+		PayloadJSON:  mustDeployPayloadJSON(t, p),
+	})
+	if err != nil || res.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("deploy with MANUAL_ONLY pending migrations failed: status=%s err=%v lastErr=%s", res.Status, err, res.LastError)
+	}
+
+	// Migration command MUST NEVER be executed under MANUAL_ONLY!
+	cmdMu.Lock()
+	ranCmds := append([][]string(nil), buildCommands...)
+	cmdMu.Unlock()
+	for _, cmd := range ranCmds {
+		if strings.Contains(strings.Join(cmd, " "), "migrate") {
+			t.Fatalf("SECURITY VIOLATION: MigrationCommand executed under MANUAL_ONLY policy: %v", cmd)
+		}
+	}
+	if len(ranCmds) != 0 {
+		t.Fatalf("expected 0 RunBuild calls (SkipBuild=true + MANUAL_ONLY), got %v", ranCmds)
+	}
+
+	// Stage 4 step output JSON MUST record "migrations skipped by policy".
+	steps, err := store.ListSteps(ctx, res.ID)
+	if err != nil {
+		t.Fatalf("ListSteps: %v", err)
+	}
+	var stage4Found bool
+	for _, st := range steps {
+		if st.StageName == orchestrator.StageBuild {
+			stage4Found = true
+			if !strings.Contains(string(st.OutputJSON), "migrations skipped by policy") {
+				t.Fatalf("Stage 4 OutputJSON missing %q: %s", "migrations skipped by policy", string(st.OutputJSON))
+			}
+		}
+	}
+	if !stage4Found {
+		t.Fatal("missing Stage 4 BUILD step")
+	}
+
+	// AuditSink MUST have recorded deployment.migration_skipped with "migrations skipped by policy".
+	events := auditSink.Events()
+	if len(events) != 1 {
+		t.Fatalf("expected 1 AuditEvent, got %d: %+v", len(events), events)
+	}
+	if events[0].Action != "deployment.migration_skipped" ||
+		events[0].Detail != "migrations skipped by policy" ||
+		events[0].AppID != p.AppID ||
+		events[0].WorkflowID != res.ID {
+		t.Fatalf("unexpected AuditEvent: %+v", events[0])
+	}
+
+	// ReleaseRecord MUST NOT mark IrreversibleMigrationRan = true when skipped.
+	active, ok, err := store.GetActiveRelease(ctx, p.AppID)
+	if err != nil || !ok {
+		t.Fatalf("GetActiveRelease: ok=%v err=%v", ok, err)
+	}
+	if active.IrreversibleMigrationRan {
+		t.Fatal("expected IrreversibleMigrationRan=false when migrations were skipped")
+	}
+
+	// Verify shell invocations, env wrapper bypasses, control chars, and whitespace binaries are rejected fail-closed.
+	bypassCmds := [][]string{
+		{"sh", "-c", "php artisan migrate --force"},
+		{"sh", "-ceu", "id"},
+		{"bash", "-xc", "id"},
+		{"/bin/ksh", "-c", "id"},
+		{"busybox", "sh", "-c", "id"},
+		{"sh", "/tmp/x.sh"},
+		{"/bin/ASH", "/tmp/x.sh"},
+		{"/usr/bin/env", "bash", "-c", "python manage.py migrate"},
+		{"env", "-S", "sh -c id"},
+		{"env", "-u", "FOO", "sh", "-c", "id"},
+		{"env", "env", "sh", "-c", "id"},
+		{"env", "--", "FOO=bar", "dash", "-c", "id"},
+		{"env", "-u"},
+		{"env", "--unknown-flag", "/usr/bin/php"},
+		{"/usr/bin/php", "artisan\x07migrate"},
+		{"/usr/bin/php", "artisan\x7f"},
+		{" /usr/bin/php", "artisan"},
+	}
+	for _, badCmd := range bypassCmds {
+		if err := orchestrator.ValidateMigrationCommand(badCmd); !errors.Is(err, orchestrator.ErrValidation) {
+			t.Fatalf("ValidateMigrationCommand(%q) expected ErrValidation, got %v", badCmd, err)
+		}
+		badBuild := baseDeployPayload("app-val-cmd", "rel-bad-1", "node-1")
+		badBuild.BuildCommand = badCmd
+		if err := badBuild.Validate(); !errors.Is(err, orchestrator.ErrValidation) {
+			t.Fatalf("DeployPayload.Validate(BuildCommand=%q) expected ErrValidation, got %v", badCmd, err)
+		}
+		badExec := baseDeployPayload("app-val-cmd", "rel-bad-2", "node-1")
+		badExec.ExecStart = badCmd
+		if err := badExec.Validate(); !errors.Is(err, orchestrator.ErrValidation) {
+			t.Fatalf("DeployPayload.Validate(ExecStart=%q) expected ErrValidation, got %v", badCmd, err)
+		}
+	}
+}
+
+func TestRollbackAcrossIrreversibleMigrationEmitsWarning(t *testing.T) {
+	h := newTestHarness(t)
+	agent := h.dialer.RegisterNode("node-1")
+
+	var ranCommands [][]string
+	var cmdMu sync.Mutex
+	agent.OnRunBuild = func(_ context.Context, req *agentv1.RunBuildRequest) ([]*agentv1.BuildLogChunk, error) {
+		cmdMu.Lock()
+		ranCommands = append(ranCommands, append([]string(nil), req.GetCommand()...))
+		cmdMu.Unlock()
+		return []*agentv1.BuildLogChunk{
+			{Stream: "stdout", Data: []byte("ok\n")},
+			{Done: true, ExitCode: 0},
+		}, nil
+	}
+
+	ctx := context.Background()
+	appID := "app-mig-rollback"
+
+	// Deploy rel-1 (no migration).
+	p1 := baseDeployPayload(appID, "rel-1", "node-1")
+	p1.MigrationPolicy = orchestrator.MigrationPolicyManualOnly
+	if res, err := h.orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-rbm-1", WorkflowType: orchestrator.WorkflowDeployApp, AppID: appID, NodeID: "node-1",
+		PayloadJSON: mustDeployPayloadJSON(t, p1),
+	}); err != nil || res.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("deploy rel-1 failed: status=%s err=%v", res.Status, err)
+	}
+
+	// Deploy rel-2 with AUTO_WITH_SNAPSHOT and pending migration -> MUST run argv-only MigrationCommand & mark IrreversibleMigrationRan=true!
+	p2 := baseDeployPayload(appID, "rel-2", "node-1")
+	p2.MigrationPolicy = orchestrator.MigrationPolicyAutoWithSnapshot
+	p2.HasPendingMigrations = true
+	p2.MigrationCommand = []string{"/usr/bin/php", "artisan", "migrate", "--force"}
+	if res, err := h.orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-rbm-2", WorkflowType: orchestrator.WorkflowDeployApp, AppID: appID, NodeID: "node-1",
+		PayloadJSON: mustDeployPayloadJSON(t, p2),
+	}); err != nil || res.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("deploy rel-2 failed: status=%s err=%v lastErr=%s", res.Status, err, res.LastError)
+	}
+
+	rel2, ok, err := h.store.GetRelease(ctx, appID, "rel-2")
+	if err != nil || !ok || !rel2.IrreversibleMigrationRan {
+		t.Fatalf("expected rel-2 IrreversibleMigrationRan=true, got ok=%v rec=%+v err=%v", ok, rel2, err)
+	}
+
+	// Confirm migration command actually ran argv-only.
+	cmdMu.Lock()
+	foundMigrate := false
+	for _, cmd := range ranCommands {
+		if len(cmd) == 4 && cmd[0] == "/usr/bin/php" && cmd[1] == "artisan" && cmd[2] == "migrate" && cmd[3] == "--force" {
+			foundMigrate = true
+		}
+	}
+	cmdMu.Unlock()
+	if !foundMigrate {
+		t.Fatalf("expected argv-only migration command executed in Stage 4, saw: %v", ranCommands)
+	}
+
+	// Deploy rel-3 (no migration) on top of rel-2.
+	p3 := baseDeployPayload(appID, "rel-3", "node-1")
+	p3.MigrationPolicy = orchestrator.MigrationPolicyManualOnly
+	if res, err := h.orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-rbm-3", WorkflowType: orchestrator.WorkflowDeployApp, AppID: appID, NodeID: "node-1",
+		PayloadJSON: mustDeployPayloadJSON(t, p3),
+	}); err != nil || res.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("deploy rel-3 failed: status=%s err=%v", res.Status, err)
+	}
+
+	// Rollback from rel-3 -> rel-2 does NOT cross any migration newer than rel-2 -> NO warning!
+	rbNoWarn, err := h.orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-rbm-nowarn", WorkflowType: orchestrator.WorkflowRollbackApp, AppID: appID, NodeID: "node-1",
+		PayloadJSON: mustRollbackPayloadJSON(t, orchestrator.RollbackPayload{
+			AppID: appID, ShortID: "a1b2c3", TargetNodeID: "node-1", TargetReleaseID: "rel-2",
+			Domains: []string{"app.acme.test"},
+		}),
+	})
+	if err != nil || rbNoWarn.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("rollback rel-3 -> rel-2 failed: status=%s err=%v", rbNoWarn.Status, err)
+	}
+	if rbNoWarn.IrreversibleMigrationWarning != "" {
+		t.Fatalf("rollback rel-3 -> rel-2 should not emit migration warning, got %q", rbNoWarn.IrreversibleMigrationWarning)
+	}
+
+	// Rollback from rel-2 -> rel-1 crosses rel-2 (which ran irreversible migration!) -> MUST succeed AND emit explicit warning listing rel-2!
+	rbWarn, err := h.orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-rbm-warn", WorkflowType: orchestrator.WorkflowRollbackApp, AppID: appID, NodeID: "node-1",
+		PayloadJSON: mustRollbackPayloadJSON(t, orchestrator.RollbackPayload{
+			AppID: appID, ShortID: "a1b2c3", TargetNodeID: "node-1", TargetReleaseID: "rel-1",
+			Domains: []string{"app.acme.test"},
+		}),
+	})
+	if err != nil || rbWarn.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("rollback rel-2 -> rel-1 failed: status=%s err=%v lastErr=%s", rbWarn.Status, err, rbWarn.LastError)
+	}
+
+	active, ok, _ := h.store.GetActiveRelease(ctx, appID)
+	if !ok || active.ReleaseID != "rel-1" {
+		t.Fatalf("expected active release rel-1 after rollback, got ok=%v rel=%s", ok, active.ReleaseID)
+	}
+	if rbWarn.IrreversibleMigrationWarning == "" || !strings.Contains(rbWarn.IrreversibleMigrationWarning, "rel-2") {
+		t.Fatalf("expected Workflow.IrreversibleMigrationWarning listing rel-2, got %q", rbWarn.IrreversibleMigrationWarning)
+	}
+	if wm, ok := rbWarn.ResultMetadata["irreversible_migration_warning"].(string); !ok || !strings.Contains(wm, "rel-2") {
+		t.Fatalf("expected Workflow.ResultMetadata[irreversible_migration_warning] listing rel-2, got %+v", rbWarn.ResultMetadata)
+	}
+
+	// Verify rollback step OutputJSON also contains the warning listing rel-2.
+	steps, err := h.store.ListSteps(ctx, rbWarn.ID)
+	if err != nil {
+		t.Fatalf("ListSteps rollback: %v", err)
+	}
+	var stepWarnFound bool
+	for _, st := range steps {
+		if st.StageName == orchestrator.StageRollbackFinalize {
+			var out map[string]any
+			if err := json.Unmarshal(st.OutputJSON, &out); err != nil {
+				t.Fatalf("unmarshal StageRollbackFinalize OutputJSON: %v", err)
+			}
+			if w, ok := out["irreversible_migration_warning"].(string); ok && strings.Contains(w, "rel-2") {
+				stepWarnFound = true
+			}
+		}
+	}
+	if !stepWarnFound {
+		t.Fatalf("StageRollbackFinalize OutputJSON missing irreversible_migration_warning listing rel-2; steps=%+v", steps)
+	}
+}
+
+func reserveManagedTCPPort(t *testing.T, exclude int32) int32 {
+	t.Helper()
+	for port := int32(28000); port < 48000; port++ {
+		if port == exclude {
+			continue
+		}
+		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			_ = ln.Close()
+			return port
+		}
+	}
+	t.Fatal("failed to find free managed port in [28000, 48000)")
+	return 0
+}
+
+func TestBlueGreenAlternatePortCutoverZero5xxUnderLiveLoad(t *testing.T) {
+	h := newTestHarness(t)
+	agent := h.dialer.RegisterNode("node-bg-1")
+
+	portA := reserveManagedTCPPort(t, 0)
+	portB := reserveManagedTCPPort(t, portA)
+
+	// Real local switching reverse proxy simulating Nginx atomic reload cutover
+	// with per-backend in-flight drain synchronization (mirroring Nginx worker drain).
+	type routedBackend struct {
+		proxy *httputil.ReverseProxy
+		wg    sync.WaitGroup
+	}
+	var (
+		routeMu       sync.RWMutex
+		activeBackend *routedBackend
+	)
+	newRoutedBackend := func(port int32) (*routedBackend, error) {
+		u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
+		if err != nil {
+			return nil, err
+		}
+		rp := &httputil.ReverseProxy{
+			Rewrite: func(r *httputil.ProxyRequest) {
+				r.SetURL(u)
+			},
+			Transport: &http.Transport{
+				MaxIdleConnsPerHost: 16,
+				IdleConnTimeout:     5 * time.Second,
+			},
+		}
+		return &routedBackend{proxy: rp}, nil
+	}
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		routeMu.RLock()
+		be := activeBackend
+		if be != nil {
+			be.wg.Add(1)
+		}
+		routeMu.RUnlock()
+		if be == nil {
+			http.Error(w, "no active backend", http.StatusServiceUnavailable)
+			return
+		}
+		defer be.wg.Done()
+		be.proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(proxySrv.Close)
+
+	type unitRuntime struct {
+		srv  *http.Server
+		port int32
+	}
+	var (
+		unitMu       sync.Mutex
+		stagedPorts  = map[string]int32{} // releaseID -> port
+		unitPorts    = map[string]int32{} // unitName -> port
+		runningUnits = map[string]*unitRuntime{}
+		drainedUnits []string
+		stoppedUnits []string
+	)
+	t.Cleanup(func() {
+		unitMu.Lock()
+		defer unitMu.Unlock()
+		for _, u := range runningUnits {
+			sdCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+			_ = u.srv.Shutdown(sdCtx)
+			cancel()
+		}
+	})
+
+	agent.OnApplyServiceUnit = func(_ context.Context, req *agentv1.ApplyServiceUnitRequest) (*agentv1.ApplyServiceUnitResponse, error) {
+		unitMu.Lock()
+		unitPorts[req.GetUnitName()] = req.GetPort()
+		unitMu.Unlock()
+		return &agentv1.ApplyServiceUnitResponse{
+			UnitName:    req.GetUnitName(),
+			UnitPath:    "/etc/systemd/system/" + req.GetUnitName(),
+			ActiveState: "inactive",
+		}, nil
+	}
+
+	agent.OnStageAndValidateNginx = func(_ context.Context, req *agentv1.StageAndValidateNginxRequest) (*agentv1.StageAndValidateNginxResponse, error) {
+		unitMu.Lock()
+		stagedPorts[req.GetReleaseId()] = req.GetUpstream().GetPort()
+		unitMu.Unlock()
+		return &agentv1.StageAndValidateNginxResponse{
+			StagedPath:       "/etc/nginx/conf.d/platform-managed/.staged-" + req.GetAppId() + "-" + req.GetReleaseId() + ".conf",
+			ConfigSha256:     "sha-" + req.GetReleaseId(),
+			Valid:            true,
+			ValidationOutput: "syntax is ok",
+		}, nil
+	}
+
+	agent.OnManageProcess = func(_ context.Context, req *agentv1.ManageProcessRequest) (*agentv1.ManageProcessResponse, error) {
+		unitName := req.GetUnitName()
+		switch req.GetAction() {
+		case agentv1.ProcessAction_PROCESS_ACTION_START:
+			unitMu.Lock()
+			port := unitPorts[unitName]
+			_, already := runningUnits[unitName]
+			unitMu.Unlock()
+			if !already {
+				ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+				if err != nil {
+					return nil, fmt.Errorf("listen %s on %d: %w", unitName, port, err)
+				}
+				mux := http.NewServeMux()
+				isBad := strings.Contains(unitName, "v3-bad")
+				label := "v1"
+				if strings.Contains(unitName, "-v2.") {
+					label = "v2"
+				} else if isBad {
+					label = "v3-bad"
+				}
+				mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+					if isBad {
+						w.WriteHeader(http.StatusServiceUnavailable)
+						_, _ = w.Write([]byte("unhealthy"))
+						return
+					}
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte("ok:" + label))
+				})
+				mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+					if isBad {
+						w.WriteHeader(http.StatusInternalServerError)
+						_, _ = w.Write([]byte("broken:" + label))
+						return
+					}
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte("release=" + label))
+				})
+				srv := &http.Server{Handler: mux}
+				go func() { _ = srv.Serve(ln) }()
+				unitMu.Lock()
+				runningUnits[unitName] = &unitRuntime{srv: srv, port: port}
+				unitMu.Unlock()
+			}
+			return &agentv1.ManageProcessResponse{
+				UnitName:    unitName,
+				Status:      agentv1.ProcessStatus_PROCESS_STATUS_ACTIVE,
+				ActiveState: "active",
+			}, nil
+
+		case agentv1.ProcessAction_PROCESS_ACTION_STOP:
+			unitMu.Lock()
+			u := runningUnits[unitName]
+			delete(runningUnits, unitName)
+			stoppedUnits = append(stoppedUnits, unitName)
+			unitMu.Unlock()
+			if u != nil {
+				sdCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				_ = u.srv.Shutdown(sdCtx)
+				cancel()
+			}
+			return &agentv1.ManageProcessResponse{
+				UnitName:    unitName,
+				Status:      agentv1.ProcessStatus_PROCESS_STATUS_INACTIVE,
+				ActiveState: "inactive",
+			}, nil
+		}
+		return &agentv1.ManageProcessResponse{UnitName: unitName, ActiveState: "active"}, nil
+	}
+
+	probeClient := &http.Client{Timeout: time.Second}
+	agent.OnRunHealthProbe = func(probeCtx context.Context, req *agentv1.RunHealthProbeRequest) (*agentv1.RunHealthProbeResponse, error) {
+		probeURL := fmt.Sprintf("http://%s:%d%s", req.GetHost(), req.GetPort(), req.GetPath())
+		httpReq, err := http.NewRequestWithContext(probeCtx, http.MethodGet, probeURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := probeClient.Do(httpReq)
+		if err != nil {
+			return &agentv1.RunHealthProbeResponse{Healthy: false, StatusCode: 0, Message: err.Error()}, nil
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		expected := req.GetExpectedStatusCode()
+		if expected == 0 {
+			expected = http.StatusOK
+		}
+		return &agentv1.RunHealthProbeResponse{
+			Healthy:    resp.StatusCode == int(expected),
+			StatusCode: int32(resp.StatusCode),
+			LatencyMs:  1,
+			Message:    string(body),
+		}, nil
+	}
+
+	agent.OnAtomicCutover = func(_ context.Context, req *agentv1.AtomicCutoverRequest) (*agentv1.AtomicCutoverResponse, error) {
+		unitMu.Lock()
+		newPort := stagedPorts[req.GetReleaseId()]
+		prevUnit := req.GetPreviousUnitName()
+		prevRuntime := runningUnits[prevUnit]
+		unitMu.Unlock()
+
+		// 1. Atomically switch reverse proxy to new alternate port BEFORE draining old unit!
+		nextBackend, err := newRoutedBackend(newPort)
+		if err != nil {
+			return nil, err
+		}
+		routeMu.Lock()
+		oldBackend := activeBackend
+		activeBackend = nextBackend
+		routeMu.Unlock()
+
+		// 2. Wait for in-flight requests on old backend, then gracefully drain previous unit.
+		if oldBackend != nil {
+			oldBackend.wg.Wait()
+		}
+		if prevUnit != "" && prevRuntime != nil {
+			sdCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			_ = prevRuntime.srv.Shutdown(sdCtx)
+			cancel()
+			unitMu.Lock()
+			delete(runningUnits, prevUnit)
+			drainedUnits = append(drainedUnits, prevUnit)
+			unitMu.Unlock()
+		}
+
+		return &agentv1.AtomicCutoverResponse{
+			ActiveReleaseDir:       req.GetTargetReleaseDir(),
+			NginxConfigPath:        "/etc/nginx/conf.d/platform-managed/" + req.GetAppId() + ".conf",
+			CutoverCompletedUnixMs: time.Now().UnixMilli(),
+		}, nil
+	}
+
+	ctx := context.Background()
+	appID := "app-bg-zero5xx"
+	makeBGPayload := func(relID string) orchestrator.DeployPayload {
+		p := baseDeployPayload(appID, relID, "node-bg-1")
+		p.SkipBuild = true
+		p.BuildCommand = nil
+		p.Port = portA
+		p.AlternatePort = portB
+		return p
+	}
+
+	// 1. Deploy v1 -> boots on Port A and sets initial proxy backend.
+	res1, err := h.orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-bg-v1", WorkflowType: orchestrator.WorkflowDeployApp, AppID: appID, NodeID: "node-bg-1",
+		PayloadJSON: mustDeployPayloadJSON(t, makeBGPayload("v1")),
+	})
+	if err != nil || res1.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("deploy v1 failed: status=%s err=%v lastErr=%s", res1.Status, err, res1.LastError)
+	}
+	rel1, ok, _ := h.store.GetActiveRelease(ctx, appID)
+	if !ok || rel1.Port != portA {
+		t.Fatalf("expected v1 active on portA %d, got ok=%v port=%d", portA, ok, rel1.Port)
+	}
+
+	// 2. Start continuous concurrent HTTP pollers hitting the switching reverse proxy.
+	var (
+		totalReqs     atomic.Int64
+		status5xx     atomic.Int64
+		transportErrs atomic.Int64
+		v1Hits        atomic.Int64
+		v2Hits        atomic.Int64
+		v3Hits        atomic.Int64
+	)
+	pollCtx, stopPolling := context.WithCancel(ctx)
+	var pollWG sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		pollWG.Add(1)
+		go func() {
+			defer pollWG.Done()
+			cli := &http.Client{Timeout: 2 * time.Second}
+			for pollCtx.Err() == nil {
+				req, _ := http.NewRequestWithContext(pollCtx, http.MethodGet, proxySrv.URL+"/", nil)
+				resp, err := cli.Do(req)
+				if err != nil {
+					if pollCtx.Err() != nil {
+						return
+					}
+					transportErrs.Add(1)
+					continue
+				}
+				body, _ := io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+				totalReqs.Add(1)
+				if resp.StatusCode >= 500 {
+					status5xx.Add(1)
+				}
+				switch string(body) {
+				case "release=v1":
+					v1Hits.Add(1)
+				case "release=v2":
+					v2Hits.Add(1)
+				case "release=v3-bad":
+					v3Hits.Add(1)
+				}
+				time.Sleep(2 * time.Millisecond)
+			}
+		}()
+	}
+
+	// Let pollers observe live v1 traffic first.
+	deadline := time.Now().Add(2 * time.Second)
+	for v1Hits.Load() < 5 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// 3. Deploy v2 -> MUST select AlternatePort B, probe healthy, cut over atomically, and drain v1 with 0 5xx!
+	res2, err := h.orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-bg-v2", WorkflowType: orchestrator.WorkflowDeployApp, AppID: appID, NodeID: "node-bg-1",
+		PayloadJSON: mustDeployPayloadJSON(t, makeBGPayload("v2")),
+	})
+	if err != nil || res2.Status != orchestrator.StatusSucceeded {
+		stopPolling()
+		pollWG.Wait()
+		t.Fatalf("deploy v2 failed: status=%s err=%v lastErr=%s", res2.Status, err, res2.LastError)
+	}
+	rel2, ok, _ := h.store.GetActiveRelease(ctx, appID)
+	if !ok || rel2.ReleaseID != "v2" || rel2.Port != portB {
+		stopPolling()
+		pollWG.Wait()
+		t.Fatalf("expected v2 active on AlternatePort %d, got ok=%v rel=%s port=%d", portB, ok, rel2.ReleaseID, rel2.Port)
+	}
+
+	// Let pollers confirm traffic switched cleanly to v2.
+	deadline = time.Now().Add(2 * time.Second)
+	for v2Hits.Load() < 5 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// 4. Deploy broken v3-bad -> fails Stage 7 readiness probe -> MUST roll back cleanly, stop v3-bad, keep serving v2 with 0 5xx!
+	res3, err := h.orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID: "wf-bg-v3-bad", WorkflowType: orchestrator.WorkflowDeployApp, AppID: appID, NodeID: "node-bg-1",
+		PayloadJSON: mustDeployPayloadJSON(t, makeBGPayload("v3-bad")),
+	})
+	if err == nil || res3.Status != orchestrator.StatusRolledBack {
+		stopPolling()
+		pollWG.Wait()
+		t.Fatalf("expected v3-bad to fail Stage 7 and ROLLED_BACK, got status=%s err=%v", res3.Status, err)
+	}
+
+	// Keep polling briefly post-rollback to verify v2 remains live and serving cleanly.
+	v2BeforePost := v2Hits.Load()
+	deadline = time.Now().Add(2 * time.Second)
+	for v2Hits.Load() < v2BeforePost+5 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	stopPolling()
+	pollWG.Wait()
+
+	// Final assertions.
+	if status5xx.Load() != 0 {
+		t.Fatalf("expected 0 HTTP 5xx during blue/green cutover and rollback, got %d (total=%d)", status5xx.Load(), totalReqs.Load())
+	}
+	if transportErrs.Load() != 0 {
+		t.Fatalf("expected 0 HTTP transport errors during blue/green cutover and rollback, got %d", transportErrs.Load())
+	}
+	if v1Hits.Load() == 0 || v2Hits.Load() == 0 || v3Hits.Load() != 0 {
+		t.Fatalf("unexpected release traffic distribution: v1=%d v2=%d v3=%d", v1Hits.Load(), v2Hits.Load(), v3Hits.Load())
+	}
+
+	activeAfter, ok, _ := h.store.GetActiveRelease(ctx, appID)
+	if !ok || activeAfter.ReleaseID != "v2" {
+		t.Fatalf("expected v2 preserved as active release after v3-bad rollback, got ok=%v rel=%s", ok, activeAfter.ReleaseID)
+	}
+
+	unitMu.Lock()
+	drained := append([]string(nil), drainedUnits...)
+	stopped := append([]string(nil), stoppedUnits...)
+	unitMu.Unlock()
+
+	v1Drained := false
+	for _, u := range drained {
+		if strings.Contains(u, "-v1.") {
+			v1Drained = true
+		}
+	}
+	if !v1Drained {
+		t.Fatalf("expected old v1 unit to be drained during v2 cutover, drained=%v", drained)
+	}
+	v3Stopped := false
+	for _, u := range stopped {
+		if strings.Contains(u, "v3-bad") {
+			v3Stopped = true
+		}
+	}
+	if !v3Stopped {
+		t.Fatalf("expected broken v3-bad unit stopped during Stage 7 rollback, stopped=%v", stopped)
 	}
 }

@@ -18,6 +18,7 @@ coverage.html
 
 # Worktrees & temporary files
 .worktrees/
+.superpowers/
 tmp/
 *.log
 

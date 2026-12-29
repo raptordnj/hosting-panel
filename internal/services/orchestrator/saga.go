@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
@@ -49,10 +50,16 @@ type stage3Output struct {
 }
 
 type stage4Output struct {
-	Skipped        bool   `json:"skipped"`
-	BlobKey        string `json:"blob_key,omitempty"`
-	ArtifactSHA256 string `json:"artifact_sha256,omitempty"`
-	SizeBytes      int64  `json:"size_bytes,omitempty"`
+	Skipped                  bool   `json:"skipped"`
+	BlobKey                  string `json:"blob_key,omitempty"`
+	ArtifactSHA256           string `json:"artifact_sha256,omitempty"`
+	SizeBytes                int64  `json:"size_bytes,omitempty"`
+	MigrationPolicy          string `json:"migration_policy,omitempty"`
+	MigrationAudit           string `json:"migration_audit,omitempty"`
+	MigrationSkipped         bool   `json:"migration_skipped,omitempty"`
+	MigrationExecuted        bool   `json:"migration_executed,omitempty"`
+	PreMigrationSnapshot     bool   `json:"pre_migration_snapshot,omitempty"`
+	IrreversibleMigrationRan bool   `json:"irreversible_migration_ran,omitempty"`
 }
 
 type stage5Output struct {
@@ -107,10 +114,11 @@ type deploySagaState struct {
 	BuildReleaseDir     string
 	TargetPort          int32
 	ResolvedCommitSHA   string
-	ArtifactSHA256      string
-	ArtifactBlobKey     string
-	ArtifactSizeBytes   int64
-	SecretsPath         string
+	ArtifactSHA256           string
+	ArtifactBlobKey          string
+	ArtifactSizeBytes        int64
+	IrreversibleMigrationRan bool
+	SecretsPath              string
 	SecretsWritten      bool
 	StagedUnitName      string
 	StagedUnitPath      string
@@ -198,6 +206,9 @@ func hydrateDeployState(payload DeployPayload, steps []WorkflowStep) (*deploySag
 				}
 				if out.SizeBytes > 0 {
 					st.ArtifactSizeBytes = out.SizeBytes
+				}
+				if out.IrreversibleMigrationRan {
+					st.IrreversibleMigrationRan = true
 				}
 			}
 		case StageStageSecrets:
@@ -328,7 +339,7 @@ func (o *Orchestrator) executeDeployStage(
 	case StageAcquireArtifact:
 		return o.stage3AcquireArtifact(ctx, state, maxAttempts)
 	case StageBuild:
-		return o.stage4Build(ctx, state, maxAttempts)
+		return o.stage4Build(ctx, wf, state, maxAttempts)
 	case StageStageSecrets:
 		return o.stage5StageSecrets(ctx, state, maxAttempts)
 	case StageProvisionStage:
@@ -558,12 +569,8 @@ func (o *Orchestrator) stage3AcquireArtifact(ctx context.Context, state *deployS
 	return out, attempts, err
 }
 
-func (o *Orchestrator) stage4Build(ctx context.Context, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
+func (o *Orchestrator) stage4Build(ctx context.Context, wf *Workflow, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
 	p := state.Payload
-	if p.SkipBuild || len(p.BuildCommand) == 0 {
-		out, err := json.Marshal(stage4Output{Skipped: true})
-		return out, 1, err
-	}
 
 	nodeID := state.BuildNodeID
 	uid, gid := state.BuildUID, state.BuildGID
@@ -572,78 +579,205 @@ func (o *Orchestrator) stage4Build(ctx context.Context, state *deploySagaState, 
 		uid, gid = state.TargetUID, state.TargetGID
 	}
 
-	var artifactBuf bytes.Buffer
-	attempts, err := o.callNodeWithRetry(ctx, nodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
-		artifactBuf.Reset()
-		stream, err := client.RunBuild(rpcCtx, &agentv1.RunBuildRequest{
-			AppId:          p.AppID,
-			ReleaseId:      p.ReleaseID,
-			ReleaseDir:     state.BuildReleaseDir,
-			WorkingDir:     p.WorkingDir,
-			Command:        p.BuildCommand,
-			Env:            p.BuildEnv,
-			Limits:         p.CgroupLimits.toProto(),
-			TimeoutSeconds: p.BuildTimeoutSec,
-			Uid:            uid,
-			Gid:            gid,
-		})
-		if err != nil {
-			return err
-		}
-		for {
-			chunk, recvErr := stream.Recv()
-			if errors.Is(recvErr, io.EOF) {
-				break
+	attempts := 1
+	outRec := stage4Output{}
+
+	if p.SkipBuild || len(p.BuildCommand) == 0 {
+		outRec.Skipped = true
+	} else {
+		var artifactBuf bytes.Buffer
+		buildAttempts, err := o.callNodeWithRetry(ctx, nodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
+			artifactBuf.Reset()
+			stream, err := client.RunBuild(rpcCtx, &agentv1.RunBuildRequest{
+				AppId:          p.AppID,
+				ReleaseId:      p.ReleaseID,
+				ReleaseDir:     state.BuildReleaseDir,
+				WorkingDir:     p.WorkingDir,
+				Command:        p.BuildCommand,
+				Env:            p.BuildEnv,
+				Limits:         p.CgroupLimits.toProto(),
+				TimeoutSeconds: p.BuildTimeoutSec,
+				Uid:            uid,
+				Gid:            gid,
+			})
+			if err != nil {
+				return err
 			}
-			if recvErr != nil {
-				return recvErr
-			}
-			if o.cfg.LogSink != nil {
-				o.cfg.LogSink(chunk)
-			}
-			if chunk.GetStream() == "artifact" && len(chunk.GetData()) > 0 {
-				_, _ = artifactBuf.Write(chunk.GetData())
-			}
-			if chunk.GetDone() {
-				if chunk.GetExitCode() != 0 || chunk.GetErrorMessage() != "" {
-					msg := chunk.GetErrorMessage()
-					if msg == "" {
-						msg = fmt.Sprintf("build failed with exit code %d", chunk.GetExitCode())
+			for {
+				chunk, recvErr := stream.Recv()
+				if errors.Is(recvErr, io.EOF) {
+					break
+				}
+				if recvErr != nil {
+					return recvErr
+				}
+				if o.cfg.LogSink != nil {
+					o.cfg.LogSink(chunk)
+				}
+				if chunk.GetStream() == "artifact" && len(chunk.GetData()) > 0 {
+					_, _ = artifactBuf.Write(chunk.GetData())
+				}
+				if chunk.GetDone() {
+					if chunk.GetExitCode() != 0 || chunk.GetErrorMessage() != "" {
+						msg := chunk.GetErrorMessage()
+						if msg == "" {
+							msg = fmt.Sprintf("build failed with exit code %d", chunk.GetExitCode())
+						}
+						return MarkNonRetryable(errors.New(msg))
 					}
-					return MarkNonRetryable(errors.New(msg))
 				}
 			}
+			return nil
+		})
+		if buildAttempts > attempts {
+			attempts = buildAttempts
 		}
-		return nil
-	})
-	if err != nil {
-		return nil, attempts, err
+		if err != nil {
+			return nil, attempts, err
+		}
+
+		outRec.Skipped = false
+		if state.SplitBuild {
+			if o.deps.Blobs == nil {
+				return nil, attempts, fmt.Errorf("%w: blob store is required for split build/runtime deployments", ErrValidation)
+			}
+			payloadBytes := artifactBuf.Bytes()
+			if len(payloadBytes) == 0 {
+				if len(p.InlineArtifact) > 0 {
+					payloadBytes = p.InlineArtifact
+				} else {
+					payloadBytes = []byte(fmt.Sprintf("release:%s:%s:%s", p.AppID, p.ReleaseID, state.ResolvedCommitSHA))
+				}
+			}
+			blobKey := fmt.Sprintf("artifacts/%s/%s/bundle.bin", p.AppID, p.ReleaseID)
+			meta, putErr := o.deps.Blobs.Put(ctx, blobKey, bytes.NewReader(payloadBytes))
+			if putErr != nil {
+				return nil, attempts, fmt.Errorf("persist split-build artifact to blob store: %w", putErr)
+			}
+			state.ArtifactBlobKey = meta.Key
+			state.ArtifactSHA256 = meta.SHA256
+			state.ArtifactSizeBytes = meta.Size
+			outRec.BlobKey = meta.Key
+			outRec.ArtifactSHA256 = meta.SHA256
+			outRec.SizeBytes = meta.Size
+		}
 	}
 
-	outRec := stage4Output{Skipped: false}
-	if state.SplitBuild {
-		if o.deps.Blobs == nil {
-			return nil, attempts, fmt.Errorf("%w: blob store is required for split build/runtime deployments", ErrValidation)
-		}
-		payloadBytes := artifactBuf.Bytes()
-		if len(payloadBytes) == 0 {
-			if len(p.InlineArtifact) > 0 {
-				payloadBytes = p.InlineArtifact
-			} else {
-				payloadBytes = []byte(fmt.Sprintf("release:%s:%s:%s", p.AppID, p.ReleaseID, state.ResolvedCommitSHA))
+	// Post-build migration safety gate (Review Focus #3).
+	policy, err := NormalizeMigrationPolicy(p.MigrationPolicy)
+	if err != nil {
+		return nil, attempts, MarkNonRetryable(err)
+	}
+	outRec.MigrationPolicy = string(policy)
+
+	if p.HasPendingMigrations {
+		switch policy {
+		case MigrationPolicyManualOnly:
+			// STRICT INVARIANT: NEVER execute MigrationCommand under MANUAL_ONLY!
+			outRec.MigrationAudit = MigrationAuditSkippedDetail
+			outRec.MigrationSkipped = true
+			if o.cfg.LogSink != nil {
+				o.cfg.LogSink(&agentv1.BuildLogChunk{
+					Stream:          "stdout",
+					Data:            []byte(MigrationAuditSkippedDetail + "\n"),
+					TimestampUnixMs: o.clock.Now().UnixMilli(),
+				})
 			}
+			if o.deps.AuditSink != nil {
+				wfID := ""
+				actorUserID := ""
+				if wf != nil {
+					wfID = wf.ID
+					actorUserID = extractEnvelopeSubmittedBy(wf.PayloadJSON)
+				}
+				if auditErr := o.deps.AuditSink.RecordAudit(ctx, AuditEvent{
+					ActorUserID:  actorUserID,
+					Action:       "deployment.migration_skipped",
+					ResourceType: "application",
+					ResourceID:   p.AppID,
+					WorkflowID:   wfID,
+					AppID:        p.AppID,
+					ReleaseID:    p.ReleaseID,
+					Detail:       MigrationAuditSkippedDetail,
+					Metadata: map[string]string{
+						"detail":           MigrationAuditSkippedDetail,
+						"migration_policy": string(policy),
+						"workflow_id":      wfID,
+						"release_id":       p.ReleaseID,
+					},
+					OccurredAt: o.clock.Now(),
+				}); auditErr != nil {
+					return nil, attempts, fmt.Errorf("record migration skipped audit: %w", auditErr)
+				}
+			}
+
+		case MigrationPolicyAuto, MigrationPolicyAutoWithSnapshot:
+			if len(p.MigrationCommand) == 0 {
+				return nil, attempts, MarkNonRetryable(fmt.Errorf("%w: migration_command is required when has_pending_migrations is true and migration_policy is %s", ErrValidation, policy))
+			}
+			if err := ValidateMigrationCommand(p.MigrationCommand); err != nil {
+				return nil, attempts, MarkNonRetryable(err)
+			}
+			migEnv := make(map[string]string, len(p.BuildEnv)+len(p.Env))
+			for k, v := range p.BuildEnv {
+				migEnv[k] = v
+			}
+			for k, v := range p.Env {
+				migEnv[k] = v
+			}
+
+			migAttempts, migErr := o.callNodeWithRetry(ctx, nodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
+				stream, err := client.RunBuild(rpcCtx, &agentv1.RunBuildRequest{
+					AppId:          p.AppID,
+					ReleaseId:      p.ReleaseID,
+					ReleaseDir:     state.BuildReleaseDir,
+					WorkingDir:     p.WorkingDir,
+					Command:        append([]string(nil), p.MigrationCommand...),
+					Env:            migEnv,
+					Limits:         p.CgroupLimits.toProto(),
+					TimeoutSeconds: p.BuildTimeoutSec,
+					Uid:            uid,
+					Gid:            gid,
+				})
+				if err != nil {
+					return err
+				}
+				for {
+					chunk, recvErr := stream.Recv()
+					if errors.Is(recvErr, io.EOF) {
+						break
+					}
+					if recvErr != nil {
+						return recvErr
+					}
+					if o.cfg.LogSink != nil {
+						o.cfg.LogSink(chunk)
+					}
+					if chunk.GetDone() {
+						if chunk.GetExitCode() != 0 || chunk.GetErrorMessage() != "" {
+							msg := chunk.GetErrorMessage()
+							if msg == "" {
+								msg = fmt.Sprintf("migration command failed with exit code %d", chunk.GetExitCode())
+							}
+							return MarkNonRetryable(errors.New(msg))
+						}
+					}
+				}
+				return nil
+			})
+			if migAttempts > attempts {
+				attempts = migAttempts
+			}
+			if migErr != nil {
+				return nil, attempts, migErr
+			}
+
+			state.IrreversibleMigrationRan = true
+			outRec.MigrationExecuted = true
+			outRec.MigrationAudit = "migrations executed"
+			outRec.PreMigrationSnapshot = policy == MigrationPolicyAutoWithSnapshot
+			outRec.IrreversibleMigrationRan = true
 		}
-		blobKey := fmt.Sprintf("artifacts/%s/%s/bundle.bin", p.AppID, p.ReleaseID)
-		meta, putErr := o.deps.Blobs.Put(ctx, blobKey, bytes.NewReader(payloadBytes))
-		if putErr != nil {
-			return nil, attempts, fmt.Errorf("persist split-build artifact to blob store: %w", putErr)
-		}
-		state.ArtifactBlobKey = meta.Key
-		state.ArtifactSHA256 = meta.SHA256
-		state.ArtifactSizeBytes = meta.Size
-		outRec.BlobKey = meta.Key
-		outRec.ArtifactSHA256 = meta.SHA256
-		outRec.SizeBytes = meta.Size
 	}
 
 	out, err := json.Marshal(outRec)
@@ -971,23 +1105,24 @@ func (o *Orchestrator) stage9PostDeployPrune(ctx context.Context, state *deployS
 	}
 
 	rec := ReleaseRecord{
-		ReleaseID:       p.ReleaseID,
-		AppID:           p.AppID,
-		NodeID:          state.TargetNodeID,
-		ReleaseDir:      state.TargetReleaseDir,
-		UnitName:        state.StagedUnitName,
-		NginxConfigPath: state.LiveNginxConfigPath,
-		Port:            state.TargetPort,
-		CommitSHA:       state.ResolvedCommitSHA,
-		ArtifactSHA256:  state.ArtifactSHA256,
-		BlobKey:         state.ArtifactBlobKey,
-		EnvSnapshot:     cloneStringMap(p.Env),
-		ExecStart:       append([]string(nil), p.ExecStart...),
-		ExecReload:      append([]string(nil), p.ExecReload...),
-		ServiceType:     p.ServiceType,
-		ReadinessProbe:  probeSnapshot,
-		Active:          true,
-		CreatedAt:       o.clock.Now(),
+		ReleaseID:                p.ReleaseID,
+		AppID:                    p.AppID,
+		NodeID:                   state.TargetNodeID,
+		ReleaseDir:               state.TargetReleaseDir,
+		UnitName:                 state.StagedUnitName,
+		NginxConfigPath:          state.LiveNginxConfigPath,
+		Port:                     state.TargetPort,
+		CommitSHA:                state.ResolvedCommitSHA,
+		ArtifactSHA256:           state.ArtifactSHA256,
+		BlobKey:                  state.ArtifactBlobKey,
+		EnvSnapshot:              cloneStringMap(p.Env),
+		ExecStart:                append([]string(nil), p.ExecStart...),
+		ExecReload:               append([]string(nil), p.ExecReload...),
+		ServiceType:              p.ServiceType,
+		ReadinessProbe:           probeSnapshot,
+		IrreversibleMigrationRan: state.IrreversibleMigrationRan,
+		Active:                   true,
+		CreatedAt:                o.clock.Now(),
 	}
 	if err := o.deps.Store.SaveRelease(ctx, rec); err != nil {
 		return nil, 1, fmt.Errorf("commit active release metadata: %w", err)
@@ -1160,6 +1295,42 @@ func (o *Orchestrator) runRollbackWorkflow(
 		return err
 	}
 
+	// Detect any irreversible database migrations in releases strictly newer than
+	// targetRel up to and including the active release (Review Focus #5).
+	var migrationReleaseIDs []string
+	var irreversibleWarning string
+	allReleases, err := o.deps.Store.ListReleases(execCtx, payload.AppID)
+	if err != nil {
+		return err
+	}
+	targetIdx := -1
+	activeIdx := -1
+	for i, r := range allReleases {
+		if r.ReleaseID == targetRel.ReleaseID {
+			targetIdx = i
+		}
+		if hasPrevActive && r.ReleaseID == prevActive.ReleaseID {
+			activeIdx = i
+		}
+	}
+	if !hasPrevActive {
+		activeIdx = len(allReleases) - 1
+	}
+	if targetIdx >= 0 && activeIdx > targetIdx {
+		for i := targetIdx + 1; i <= activeIdx; i++ {
+			if allReleases[i].IrreversibleMigrationRan {
+				migrationReleaseIDs = append(migrationReleaseIDs, allReleases[i].ReleaseID)
+			}
+		}
+	}
+	if len(migrationReleaseIDs) > 0 {
+		irreversibleWarning = fmt.Sprintf(
+			"rollback to %s crossed irreversible database migration(s) in release(s): %s; manual schema/data reconciliation may be required",
+			targetRel.ReleaseID,
+			strings.Join(migrationReleaseIDs, ", "),
+		)
+	}
+
 	var uid, gid int32
 	var username, groupName, appDir, sharedDir, logsDir, secretsPath, stagedNginxPath string
 	targetUnit := targetRel.UnitName
@@ -1186,18 +1357,24 @@ func (o *Orchestrator) runRollbackWorkflow(
 	// Hydrate rollback state from any already-completed rollback checkpoints on resume.
 	if st, ok := completed[StageRollbackValidate]; ok && len(st.OutputJSON) > 0 {
 		var out struct {
-			UID       int32  `json:"uid"`
-			GID       int32  `json:"gid"`
-			Username  string `json:"username"`
-			GroupName string `json:"group_name"`
-			AppDir    string `json:"app_dir"`
-			SharedDir string `json:"shared_dir"`
-			LogsDir   string `json:"logs_dir"`
+			UID                          int32    `json:"uid"`
+			GID                          int32    `json:"gid"`
+			Username                     string   `json:"username"`
+			GroupName                    string   `json:"group_name"`
+			AppDir                       string   `json:"app_dir"`
+			SharedDir                    string   `json:"shared_dir"`
+			LogsDir                      string   `json:"logs_dir"`
+			IrreversibleMigrationWarning string   `json:"irreversible_migration_warning"`
+			MigrationReleaseIDs          []string `json:"migration_release_ids"`
 		}
 		if json.Unmarshal(st.OutputJSON, &out) == nil {
 			uid, gid = out.UID, out.GID
 			username, groupName = out.Username, out.GroupName
 			appDir, sharedDir, logsDir = out.AppDir, out.SharedDir, out.LogsDir
+			if out.IrreversibleMigrationWarning != "" {
+				irreversibleWarning = out.IrreversibleMigrationWarning
+				migrationReleaseIDs = append([]string(nil), out.MigrationReleaseIDs...)
+			}
 		}
 	}
 	if st, ok := completed[StageRollbackSecrets]; ok && len(st.OutputJSON) > 0 {
@@ -1285,7 +1462,7 @@ func (o *Orchestrator) runRollbackWorkflow(
 		uid, gid = u.GetUid(), u.GetGid()
 		username, groupName = u.GetUsername(), u.GetGroupName()
 		appDir, sharedDir, logsDir = u.GetAppDir(), u.GetSharedDir(), u.GetLogsDir()
-		b, _ := json.Marshal(map[string]any{
+		validateOut := map[string]any{
 			"target_release_id": targetRel.ReleaseID,
 			"uid":               uid,
 			"gid":               gid,
@@ -1294,7 +1471,12 @@ func (o *Orchestrator) runRollbackWorkflow(
 			"app_dir":           appDir,
 			"shared_dir":        sharedDir,
 			"logs_dir":          logsDir,
-		})
+		}
+		if irreversibleWarning != "" {
+			validateOut["irreversible_migration_warning"] = irreversibleWarning
+			validateOut["migration_release_ids"] = migrationReleaseIDs
+		}
+		b, _ := json.Marshal(validateOut)
 		return b, attempts, nil
 	}); err != nil {
 		return err
@@ -1484,7 +1666,15 @@ func (o *Orchestrator) runRollbackWorkflow(
 		if o.deps.Invalidator != nil {
 			_ = o.deps.Invalidator.Evict(execCtx, evictKeys, []string{"apps:app:" + payload.AppID})
 		}
-		b, _ := json.Marshal(map[string]any{"active_release_id": restored.ReleaseID, "evicted_keys": evictKeys})
+		finalizeOut := map[string]any{
+			"active_release_id": restored.ReleaseID,
+			"evicted_keys":      evictKeys,
+		}
+		if irreversibleWarning != "" {
+			finalizeOut["irreversible_migration_warning"] = irreversibleWarning
+			finalizeOut["migration_release_ids"] = migrationReleaseIDs
+		}
+		b, _ := json.Marshal(finalizeOut)
 		return b, 1, nil
 	}); err != nil {
 		return err

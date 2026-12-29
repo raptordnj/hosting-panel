@@ -136,6 +136,74 @@ type RollbackHydrator interface {
 // LogSink receives streamed build log chunks during Stage 4.
 type LogSink func(chunk *agentv1.BuildLogChunk)
 
+// AuditEvent captures a durable operational/security policy audit event emitted
+// by the orchestrator (e.g., deployment.migration_skipped under MANUAL_ONLY).
+type AuditEvent struct {
+	ActorUserID  string            `json:"actor_user_id,omitempty"`
+	Action       string            `json:"action"`
+	ResourceType string            `json:"resource_type,omitempty"`
+	ResourceID   string            `json:"resource_id,omitempty"`
+	WorkflowID   string            `json:"workflow_id,omitempty"`
+	AppID        string            `json:"app_id,omitempty"`
+	ReleaseID    string            `json:"release_id,omitempty"`
+	Detail       string            `json:"detail"`
+	Metadata     map[string]string `json:"metadata,omitempty"`
+	OccurredAt   time.Time         `json:"occurred_at"`
+}
+
+// Clone returns a deep defensive copy of AuditEvent.
+func (e AuditEvent) Clone() AuditEvent {
+	e.Metadata = cloneStringMap(e.Metadata)
+	return e
+}
+
+// AuditSink persists orchestrator audit events cleanly outside orchestrator_*/deployments_*.
+type AuditSink interface {
+	RecordAudit(ctx context.Context, event AuditEvent) error
+}
+
+// MemoryAuditSink is a thread-safe in-memory AuditSink for testing.
+type MemoryAuditSink struct {
+	mu     sync.Mutex
+	events []AuditEvent
+	OnEmit func(ctx context.Context, event AuditEvent) error
+}
+
+// NewMemoryAuditSink creates an empty MemoryAuditSink.
+func NewMemoryAuditSink() *MemoryAuditSink {
+	return &MemoryAuditSink{}
+}
+
+// RecordAudit appends event to the in-memory sink.
+func (m *MemoryAuditSink) RecordAudit(ctx context.Context, event AuditEvent) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	hook := m.OnEmit
+	m.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx, event); err != nil {
+			return err
+		}
+	}
+	m.mu.Lock()
+	m.events = append(m.events, event.Clone())
+	m.mu.Unlock()
+	return nil
+}
+
+// Events returns a defensive copy of all recorded AuditEvent values.
+func (m *MemoryAuditSink) Events() []AuditEvent {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]AuditEvent, len(m.events))
+	for i, ev := range m.events {
+		out[i] = ev.Clone()
+	}
+	return out
+}
+
 // ============================================================================
 // Thread-Safe In-Memory Fakes for Exhaustive Testing
 // ============================================================================
@@ -211,7 +279,24 @@ func (s *MemoryWorkflowStore) GetWorkflow(ctx context.Context, id string) (Workf
 	if !ok {
 		return Workflow{}, ErrWorkflowNotFound
 	}
-	return wf.Clone(), nil
+	out := wf.Clone()
+	s.hydrateWorkflowLocked(&out)
+	return out, nil
+}
+
+func (s *MemoryWorkflowStore) hydrateWorkflowLocked(wf *Workflow) {
+	stepMap := s.steps[wf.ID]
+	order := s.stepOrder[wf.ID]
+	if len(order) == 0 {
+		return
+	}
+	steps := make([]WorkflowStep, 0, len(order))
+	for _, stage := range order {
+		if st, ok := stepMap[stage]; ok {
+			steps = append(steps, st)
+		}
+	}
+	HydrateWorkflowResultMetadata(wf, steps)
 }
 
 func (s *MemoryWorkflowStore) ListWorkflowsByApp(ctx context.Context, appID string) ([]Workflow, error) {
@@ -224,7 +309,9 @@ func (s *MemoryWorkflowStore) ListWorkflowsByApp(ctx context.Context, appID stri
 	var out []Workflow
 	for _, wf := range s.workflows {
 		if wf.AppID == appID {
-			out = append(out, wf.Clone())
+			cp := wf.Clone()
+			s.hydrateWorkflowLocked(&cp)
+			out = append(out, cp)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

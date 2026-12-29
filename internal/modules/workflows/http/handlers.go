@@ -23,6 +23,7 @@ func RegisterRoutes(mux *http.ServeMux, svc *workflows.Service) {
 
 	mux.Handle("POST /api/v1/apps/{id}/deploy", httpkit.NoStoreMiddleware(http.HandlerFunc(h.submitDeploy)))
 	mux.Handle("POST /api/v1/apps/{id}/rollback", httpkit.NoStoreMiddleware(http.HandlerFunc(h.submitRollback)))
+	mux.Handle("POST /api/v1/apps/{id}/staging/promote", httpkit.NoStoreMiddleware(http.HandlerFunc(h.submitStagingPromote)))
 	mux.Handle("GET /api/v1/workflows/{id}", httpkit.NoStoreMiddleware(http.HandlerFunc(h.getWorkflow)))
 	mux.Handle("GET /api/v1/apps/{id}/workflows", httpkit.NoStoreMiddleware(http.HandlerFunc(h.listAppWorkflows)))
 }
@@ -88,6 +89,27 @@ func (h *Handler) submitRollback(w http.ResponseWriter, r *http.Request) {
 		req.IdempotencyKey = strings.TrimSpace(r.Header.Get("Idempotency-Key"))
 	}
 	wf, err := h.svc.SubmitRollback(r.Context(), p.UserID, r.PathValue("id"), req)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusAccepted, wf)
+}
+
+func (h *Handler) submitStagingPromote(w http.ResponseWriter, r *http.Request) {
+	p, ok := requirePrincipal(w, r)
+	if !ok {
+		return
+	}
+	var req workflows.StagingPromoteRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		httpkit.WriteProblem(w, http.StatusBadRequest, "Bad Request", "invalid JSON payload")
+		return
+	}
+	if strings.TrimSpace(req.IdempotencyKey) == "" {
+		req.IdempotencyKey = strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	}
+	wf, err := h.svc.SubmitStagingPromote(r.Context(), p.UserID, r.PathValue("id"), req)
 	if err != nil {
 		writeServiceError(w, err)
 		return

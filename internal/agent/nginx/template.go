@@ -19,6 +19,7 @@ const (
 	UpstreamFastCGI    UpstreamKind = "fastcgi"
 	UpstreamStatic     UpstreamKind = "static"
 	UpstreamUnixSocket UpstreamKind = "unix_socket"
+	UpstreamProxyPool  UpstreamKind = "proxy_pool"
 )
 
 var (
@@ -39,8 +40,10 @@ type SiteSpec struct {
 	UpstreamHost       string
 	UpstreamPort       int
 	UpstreamSocketPath string
+	PoolAddresses      []string
 	StaticRoot         string
 	SPAFallback        bool
+	EnableCompression  bool
 	TLSEnabled         bool
 	TLSCertPath        string
 	TLSKeyPath         string
@@ -48,6 +51,8 @@ type SiteSpec struct {
 	HSTSEnabled        bool
 	ACMEChallengeRoot  string
 	WebSocketEnabled   bool
+	GRPCEnabled        bool
+	RateLimitRPS       int
 	ProxyReadTimeout   int
 	ClientMaxBodyMB    int
 	ExtraHeaders       map[string]string
@@ -88,8 +93,22 @@ func validateSiteSpec(spec SiteSpec) (SiteSpec, error) {
 		if err := validateNginxPath(spec.StaticRoot, "static_root"); err != nil {
 			return spec, err
 		}
+	case UpstreamProxyPool:
+		if len(spec.PoolAddresses) == 0 {
+			return spec, fmt.Errorf("%w: pool_addresses must not be empty for proxy_pool upstream", ErrInvalidSiteSpec)
+		}
 	default:
 		return spec, fmt.Errorf("%w: unsupported upstream kind %q", ErrInvalidSiteSpec, spec.UpstreamKind)
+	}
+
+	for _, addr := range spec.PoolAddresses {
+		if err := validatePoolAddress(addr); err != nil {
+			return spec, err
+		}
+	}
+
+	if spec.RateLimitRPS < 0 {
+		return spec, fmt.Errorf("%w: invalid rate_limit_rps %d", ErrInvalidSiteSpec, spec.RateLimitRPS)
 	}
 
 	if spec.TLSEnabled {
@@ -126,7 +145,7 @@ func validateSiteSpec(spec SiteSpec) (SiteSpec, error) {
 	}
 
 	for loc, fsPath := range spec.StaticLocations {
-		if !urlPathRe.MatchString(loc) || strings.Contains(loc, "..") {
+		if !urlPathRe.MatchString(loc) || strings.Contains(loc, "..") || hasForbiddenNginxChars(loc) {
 			return spec, fmt.Errorf("%w: invalid static location %q", ErrInvalidSiteSpec, loc)
 		}
 		if err := validateNginxPath(fsPath, "static_location:"+loc); err != nil {
@@ -142,6 +161,27 @@ func validateSiteSpec(spec SiteSpec) (SiteSpec, error) {
 	}
 
 	return spec, nil
+}
+
+func validatePoolAddress(addr string) error {
+	if addr == "" || strings.TrimSpace(addr) != addr {
+		return fmt.Errorf("%w: invalid pool address %q", ErrInvalidSiteSpec, addr)
+	}
+	if hasForbiddenNginxChars(addr) || strings.Contains(addr, "..") || strings.ContainsAny(addr, " \t()") {
+		return fmt.Errorf("%w: pool address %q contains forbidden characters", ErrInvalidSiteSpec, addr)
+	}
+	host, portStr, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("%w: invalid pool address %q: %v", ErrInvalidSiteSpec, addr, err)
+	}
+	if err := validateHost(host); err != nil {
+		return fmt.Errorf("%w: invalid pool host in %q: %v", ErrInvalidSiteSpec, addr, err)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 || strconv.Itoa(port) != portStr {
+		return fmt.Errorf("%w: invalid pool port in %q", ErrInvalidSiteSpec, addr)
+	}
+	return nil
 }
 
 func validateServerName(name string) error {
@@ -181,10 +221,8 @@ func validateNginxPath(p, field string) error {
 	if hasForbiddenNginxChars(p) || strings.ContainsAny(p, " \t") {
 		return fmt.Errorf("%w: %s contains forbidden characters", ErrInvalidSiteSpec, field)
 	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
-			return fmt.Errorf("%w: %s must not contain path traversal", ErrInvalidSiteSpec, field)
-		}
+	if strings.Contains(p, "..") {
+		return fmt.Errorf("%w: %s must not contain path traversal", ErrInvalidSiteSpec, field)
 	}
 	return nil
 }
@@ -219,6 +257,20 @@ func renderSite(spec SiteSpec) (string, error) {
 
 	b.WriteString("# Managed by hosting-panel (app_id: " + s.AppID + ") - DO NOT EDIT MANUALLY\n")
 
+	if s.UpstreamKind == UpstreamProxyPool {
+		b.WriteString("upstream pool_" + s.AppID + " {\n")
+		b.WriteString("    least_conn;\n")
+		for _, addr := range s.PoolAddresses {
+			b.WriteString("    server " + addr + ";\n")
+		}
+		b.WriteString("    keepalive 32;\n")
+		b.WriteString("}\n\n")
+	}
+
+	if s.RateLimitRPS > 0 {
+		b.WriteString("limit_req_zone $binary_remote_addr zone=rl_" + s.AppID + ":10m rate=" + strconv.Itoa(s.RateLimitRPS) + "r/s;\n\n")
+	}
+
 	if s.TLSEnabled && s.ForceHTTPS {
 		b.WriteString("server {\n")
 		b.WriteString("    listen 80;\n")
@@ -238,6 +290,9 @@ func renderSite(spec SiteSpec) (string, error) {
 	if s.TLSEnabled {
 		b.WriteString("    listen 443 ssl http2;\n")
 		b.WriteString("    listen [::]:443 ssl http2;\n")
+	} else if s.GRPCEnabled {
+		b.WriteString("    listen 80 http2;\n")
+		b.WriteString("    listen [::]:80 http2;\n")
 	} else {
 		b.WriteString("    listen 80;\n")
 		b.WriteString("    listen [::]:80;\n")
@@ -259,21 +314,22 @@ func renderSite(spec SiteSpec) (string, error) {
 
 	b.WriteString("\n    client_max_body_size " + strconv.Itoa(s.ClientMaxBodyMB) + "m;\n")
 
+	if s.EnableCompression {
+		b.WriteString("\n    gzip on;\n")
+		b.WriteString("    gzip_vary on;\n")
+		b.WriteString("    gzip_min_length 256;\n")
+		b.WriteString("    gzip_types text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript image/svg+xml;\n")
+		b.WriteString("    brotli on;\n")
+		b.WriteString("    brotli_static on;\n")
+		b.WriteString("    brotli_comp_level 5;\n")
+		b.WriteString("    brotli_types text/plain text/css application/json application/javascript text/xml application/xml+rss image/svg+xml;\n")
+	}
+
 	// Deterministic headers (HSTS first when enabled, then sorted ExtraHeaders).
 	hasHeaders := (s.TLSEnabled && s.HSTSEnabled) || len(s.ExtraHeaders) > 0
 	if hasHeaders {
 		b.WriteString("\n")
-		if s.TLSEnabled && s.HSTSEnabled {
-			b.WriteString("    add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;\n")
-		}
-		headerKeys := make([]string, 0, len(s.ExtraHeaders))
-		for k := range s.ExtraHeaders {
-			headerKeys = append(headerKeys, k)
-		}
-		sort.Strings(headerKeys)
-		for _, k := range headerKeys {
-			b.WriteString("    add_header " + k + " \"" + s.ExtraHeaders[k] + "\" always;\n")
-		}
+		writeServerHeaders(&b, s, "    ", false)
 	}
 
 	if s.ACMEChallengeRoot != "" {
@@ -300,34 +356,66 @@ func renderSite(spec SiteSpec) (string, error) {
 	switch s.UpstreamKind {
 	case UpstreamHTTP:
 		b.WriteString("    location / {\n")
-		b.WriteString("        proxy_pass http://" + s.UpstreamHost + ":" + strconv.Itoa(s.UpstreamPort) + ";\n")
-		b.WriteString("        proxy_http_version 1.1;\n")
-		b.WriteString("        proxy_set_header Host $host;\n")
-		b.WriteString("        proxy_set_header X-Real-IP $remote_addr;\n")
-		b.WriteString("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
-		b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
-		if s.WebSocketEnabled {
-			b.WriteString("        proxy_set_header Upgrade $http_upgrade;\n")
-			b.WriteString("        proxy_set_header Connection \"upgrade\";\n")
+		writeRateLimit(&b, s)
+		if s.GRPCEnabled {
+			writeGRPCForward(&b, "grpc://"+s.UpstreamHost+":"+strconv.Itoa(s.UpstreamPort), s.ProxyReadTimeout)
+		} else {
+			b.WriteString("        proxy_pass http://" + s.UpstreamHost + ":" + strconv.Itoa(s.UpstreamPort) + ";\n")
+			b.WriteString("        proxy_http_version 1.1;\n")
+			b.WriteString("        proxy_set_header Host $host;\n")
+			b.WriteString("        proxy_set_header X-Real-IP $remote_addr;\n")
+			b.WriteString("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
+			b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
+			if s.WebSocketEnabled {
+				b.WriteString("        proxy_set_header Upgrade $http_upgrade;\n")
+				b.WriteString("        proxy_set_header Connection \"upgrade\";\n")
+			}
+			b.WriteString("        proxy_read_timeout " + strconv.Itoa(s.ProxyReadTimeout) + "s;\n")
 		}
-		b.WriteString("        proxy_read_timeout " + strconv.Itoa(s.ProxyReadTimeout) + "s;\n")
 		b.WriteString("    }\n")
 	case UpstreamUnixSocket:
 		b.WriteString("    location / {\n")
-		b.WriteString("        proxy_pass http://unix:" + s.UpstreamSocketPath + ":;\n")
-		b.WriteString("        proxy_http_version 1.1;\n")
-		b.WriteString("        proxy_set_header Host $host;\n")
-		b.WriteString("        proxy_set_header X-Real-IP $remote_addr;\n")
-		b.WriteString("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
-		b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
-		if s.WebSocketEnabled {
-			b.WriteString("        proxy_set_header Upgrade $http_upgrade;\n")
-			b.WriteString("        proxy_set_header Connection \"upgrade\";\n")
+		writeRateLimit(&b, s)
+		if s.GRPCEnabled {
+			writeGRPCForward(&b, "grpc://unix:"+s.UpstreamSocketPath, s.ProxyReadTimeout)
+		} else {
+			b.WriteString("        proxy_pass http://unix:" + s.UpstreamSocketPath + ":;\n")
+			b.WriteString("        proxy_http_version 1.1;\n")
+			b.WriteString("        proxy_set_header Host $host;\n")
+			b.WriteString("        proxy_set_header X-Real-IP $remote_addr;\n")
+			b.WriteString("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
+			b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
+			if s.WebSocketEnabled {
+				b.WriteString("        proxy_set_header Upgrade $http_upgrade;\n")
+				b.WriteString("        proxy_set_header Connection \"upgrade\";\n")
+			}
+			b.WriteString("        proxy_read_timeout " + strconv.Itoa(s.ProxyReadTimeout) + "s;\n")
 		}
-		b.WriteString("        proxy_read_timeout " + strconv.Itoa(s.ProxyReadTimeout) + "s;\n")
+		b.WriteString("    }\n")
+	case UpstreamProxyPool:
+		b.WriteString("    location / {\n")
+		writeRateLimit(&b, s)
+		if s.GRPCEnabled {
+			writeGRPCForward(&b, "grpc://pool_"+s.AppID, s.ProxyReadTimeout)
+		} else {
+			b.WriteString("        proxy_pass http://pool_" + s.AppID + ";\n")
+			b.WriteString("        proxy_http_version 1.1;\n")
+			b.WriteString("        proxy_set_header Host $host;\n")
+			b.WriteString("        proxy_set_header X-Real-IP $remote_addr;\n")
+			b.WriteString("        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
+			b.WriteString("        proxy_set_header X-Forwarded-Proto $scheme;\n")
+			if s.WebSocketEnabled {
+				b.WriteString("        proxy_set_header Upgrade $http_upgrade;\n")
+				b.WriteString("        proxy_set_header Connection \"upgrade\";\n")
+			} else {
+				b.WriteString("        proxy_set_header Connection \"\";\n")
+			}
+			b.WriteString("        proxy_read_timeout " + strconv.Itoa(s.ProxyReadTimeout) + "s;\n")
+		}
 		b.WriteString("    }\n")
 	case UpstreamFastCGI:
 		b.WriteString("    location / {\n")
+		writeRateLimit(&b, s)
 		b.WriteString("        include fastcgi_params;\n")
 		b.WriteString("        fastcgi_pass unix:" + s.UpstreamSocketPath + ";\n")
 		b.WriteString("        fastcgi_read_timeout " + strconv.Itoa(s.ProxyReadTimeout) + "s;\n")
@@ -335,7 +423,14 @@ func renderSite(spec SiteSpec) (string, error) {
 	case UpstreamStatic:
 		b.WriteString("    root " + s.StaticRoot + ";\n")
 		b.WriteString("    index index.html;\n\n")
+		b.WriteString("    location ~* \\.(?:css|js|mjs|jpg|jpeg|gif|png|ico|svg|webp|avif|woff|woff2|ttf|eot)$ {\n")
+		b.WriteString("        expires 1y;\n")
+		writeServerHeaders(&b, s, "        ", true)
+		b.WriteString("        add_header Cache-Control \"public, immutable\" always;\n")
+		b.WriteString("        try_files $uri =404;\n")
+		b.WriteString("    }\n\n")
 		b.WriteString("    location / {\n")
+		writeRateLimit(&b, s)
 		if s.SPAFallback {
 			b.WriteString("        try_files $uri $uri/ /index.html;\n")
 		} else {
@@ -346,6 +441,38 @@ func renderSite(spec SiteSpec) (string, error) {
 
 	b.WriteString("}\n")
 	return b.String(), nil
+}
+
+func writeServerHeaders(b *strings.Builder, s SiteSpec, indent string, skipCacheControl bool) {
+	if s.TLSEnabled && s.HSTSEnabled {
+		b.WriteString(indent + "add_header Strict-Transport-Security \"max-age=31536000; includeSubDomains\" always;\n")
+	}
+	headerKeys := make([]string, 0, len(s.ExtraHeaders))
+	for k := range s.ExtraHeaders {
+		if skipCacheControl && strings.EqualFold(k, "Cache-Control") {
+			continue
+		}
+		headerKeys = append(headerKeys, k)
+	}
+	sort.Strings(headerKeys)
+	for _, k := range headerKeys {
+		b.WriteString(indent + "add_header " + k + " \"" + s.ExtraHeaders[k] + "\" always;\n")
+	}
+}
+
+func writeRateLimit(b *strings.Builder, s SiteSpec) {
+	if s.RateLimitRPS > 0 {
+		burst := s.RateLimitRPS * 2
+		b.WriteString("        limit_req zone=rl_" + s.AppID + " burst=" + strconv.Itoa(burst) + " nodelay;\n")
+	}
+}
+
+func writeGRPCForward(b *strings.Builder, target string, timeoutSec int) {
+	b.WriteString("        grpc_pass " + target + ";\n")
+	b.WriteString("        grpc_set_header Host $host;\n")
+	b.WriteString("        grpc_set_header X-Real-IP $remote_addr;\n")
+	b.WriteString("        grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n")
+	b.WriteString("        grpc_read_timeout " + strconv.Itoa(timeoutSec) + "s;\n")
 }
 
 func writeACMELocation(b *strings.Builder, root string) {

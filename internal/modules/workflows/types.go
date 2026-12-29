@@ -176,21 +176,44 @@ func (p *ReadinessProbe) UnmarshalJSON(data []byte) error {
 
 // DeployRequest submits an asynchronous DEPLOY_APP workflow.
 type DeployRequest struct {
-	IdempotencyKey string          `json:"idempotency_key"`
-	GitURL         string          `json:"git_url,omitempty"`
-	GitRef         string          `json:"git_ref,omitempty"`
-	CommitSHA      string          `json:"commit_sha,omitempty"`
-	ArtifactBlobID string          `json:"artifact_blob_id,omitempty"`
-	ReleaseID      string          `json:"release_id,omitempty"`
-	ExecStart      []string        `json:"exec_start,omitempty"`
-	ReadinessProbe *ReadinessProbe `json:"readiness_probe,omitempty"`
-	SkipBuild      bool            `json:"skip_build,omitempty"`
-	BuildCommand   []string        `json:"build_command,omitempty"`
-	Port           int32           `json:"port,omitempty"`
-	AlternatePort  int32           `json:"alternate_port,omitempty"`
-	ArtifactType   string          `json:"artifact_type,omitempty"`
-	ArtifactSHA256 string          `json:"artifact_sha256,omitempty"`
-	BinaryName     string          `json:"binary_name,omitempty"`
+	IdempotencyKey        string          `json:"idempotency_key"`
+	GitURL                string          `json:"git_url,omitempty"`
+	GitRef                string          `json:"git_ref,omitempty"`
+	CommitSHA             string          `json:"commit_sha,omitempty"`
+	ArtifactBlobID        string          `json:"artifact_blob_id,omitempty"`
+	ReleaseID             string          `json:"release_id,omitempty"`
+	ExecStart             []string        `json:"exec_start,omitempty"`
+	ReadinessProbe        *ReadinessProbe `json:"readiness_probe,omitempty"`
+	SkipBuild             bool            `json:"skip_build,omitempty"`
+	BuildCommand          []string        `json:"build_command,omitempty"`
+	Port                  int32           `json:"port,omitempty"`
+	AlternatePort         int32           `json:"alternate_port,omitempty"`
+	ArtifactType          string          `json:"artifact_type,omitempty"`
+	ArtifactSHA256        string          `json:"artifact_sha256,omitempty"`
+	BinaryName            string          `json:"binary_name,omitempty"`
+	MigrationPolicy       string          `json:"migration_policy,omitempty"`
+	HasPendingMigrations  bool            `json:"has_pending_migrations,omitempty"`
+	MigrationCommand      []string        `json:"migration_command,omitempty"`
+	PromotedFromAppID     string          `json:"promoted_from_app_id,omitempty"`
+	PromotedFromReleaseID string          `json:"promoted_from_release_id,omitempty"`
+}
+
+// StagingPromoteRequest submits a durable DEPLOY_APP workflow promoting a verified
+// staging release artifact/commit SHA into the staging app's parent production app.
+type StagingPromoteRequest struct {
+	IdempotencyKey       string          `json:"idempotency_key"`
+	ReleaseID            string          `json:"release_id,omitempty"`
+	CommitSHA            string          `json:"commit_sha,omitempty"`
+	ArtifactBlobID       string          `json:"artifact_blob_id,omitempty"`
+	ArtifactSHA256       string          `json:"artifact_sha256,omitempty"`
+	ArtifactType         string          `json:"artifact_type,omitempty"`
+	BinaryName           string          `json:"binary_name,omitempty"`
+	GitURL               string          `json:"git_url,omitempty"`
+	GitRef               string          `json:"git_ref,omitempty"`
+	ExecStart            []string        `json:"exec_start,omitempty"`
+	ReadinessProbe       *ReadinessProbe `json:"readiness_probe,omitempty"`
+	HasPendingMigrations bool            `json:"has_pending_migrations,omitempty"`
+	MigrationCommand     []string        `json:"migration_command,omitempty"`
 }
 
 // RollbackRequest submits an asynchronous ROLLBACK_APP workflow.
@@ -212,10 +235,27 @@ type NodeWorkflowRequest struct {
 
 // AppScope is the narrow application scope metadata returned by AppLookup.
 type AppScope struct {
-	AppID        string
-	ZoneID       string
-	SubzoneID    *string
-	TargetNodeID string
+	AppID           string
+	ZoneID          string
+	SubzoneID       *string
+	TargetNodeID    string
+	StagingOfAppID  *string
+	ActiveReleaseID string
+	MigrationPolicy string
+}
+
+// ReleaseInfo captures the verified active release metadata of an application
+// used during one-click staging promotion.
+type ReleaseInfo struct {
+	ReleaseID      string
+	CommitSHA      string
+	ArtifactBlobID string
+	ArtifactSHA256 string
+}
+
+// ReleaseLookup optionally resolves an application's active verified release.
+type ReleaseLookup interface {
+	GetActiveRelease(ctx context.Context, appID string) (ReleaseInfo, bool, error)
 }
 
 // SubzoneRef uniquely identifies a Subzone within its parent Zone.

@@ -2,23 +2,28 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"github.com/hosting-panel/hosting-panel/internal/modules/applications"
+	"github.com/hosting-panel/hosting-panel/internal/modules/identity"
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
 	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
 	"github.com/hosting-panel/hosting-panel/internal/services/orchestrator"
 	orchrepo "github.com/hosting-panel/hosting-panel/internal/services/orchestrator/repo"
 )
 
-// Compile-time checks verifying pgAppHydrator satisfies both deploy & rollback hydration ports.
+// Compile-time checks verifying composition-root adapters satisfy orchestrator ports.
 var (
 	_ orchestrator.AppHydrator      = (*pgAppHydrator)(nil)
 	_ orchestrator.RollbackHydrator = (*pgAppHydrator)(nil)
+	_ orchestrator.AuditSink        = (*identityAuditSinkAdapter)(nil)
 )
 
 // appHydratorStore is the narrow read-only subset of applications.AppStore
@@ -81,6 +86,15 @@ func (h *pgAppHydrator) HydrateDeployPayload(
 			if p.BuildNodeID == "" {
 				p.BuildNodeID = p.TargetNodeID
 			}
+			if p.MigrationPolicy == "" {
+				p.MigrationPolicy = orchestrator.MigrationPolicyManualOnly
+			} else {
+				norm, normErr := orchestrator.NormalizeMigrationPolicy(p.MigrationPolicy)
+				if normErr != nil {
+					return p, normErr
+				}
+				p.MigrationPolicy = norm
+			}
 			if p.Validate() == nil {
 				return p, nil
 			}
@@ -107,6 +121,25 @@ func (h *pgAppHydrator) HydrateDeployPayload(
 	}
 	if p.RuntimeVersion == "" {
 		p.RuntimeVersion = strings.TrimSpace(app.RuntimeVersion)
+	}
+	// Hydrate authoritative MigrationPolicy (default MANUAL_ONLY) and NEVER allow a
+	// deploy request to weaken the application's configured migration safety policy.
+	appPolicy, err := orchestrator.NormalizeMigrationPolicy(orchestrator.MigrationPolicy(app.MigrationPolicy))
+	if err != nil {
+		appPolicy = orchestrator.MigrationPolicyManualOnly
+	}
+	if p.MigrationPolicy == "" {
+		p.MigrationPolicy = appPolicy
+	} else {
+		reqPolicy, normErr := orchestrator.NormalizeMigrationPolicy(p.MigrationPolicy)
+		if normErr != nil {
+			return p, normErr
+		}
+		if orchestrator.MigrationPolicyStrictness(reqPolicy) < orchestrator.MigrationPolicyStrictness(appPolicy) {
+			p.MigrationPolicy = appPolicy
+		} else {
+			p.MigrationPolicy = reqPolicy
+		}
 	}
 	if p.Port == 0 && app.Port > 0 {
 		p.Port = int32(app.Port)
@@ -297,4 +330,68 @@ func newDynamicNodeAddressResolver(
 		}
 		return "", fmt.Errorf("%w: node %q", nodes.ErrNotFound, id)
 	}
+}
+
+type identityAuditWriter interface {
+	InsertAuditLog(ctx context.Context, entry identity.AuditLog) error
+}
+
+// identityAuditSinkAdapter bridges orchestrator.AuditSink to identity/repo.PostgresRepository
+// strictly at the cmd/orchestrator composition root so orchestrator/repo stays scoped to
+// orchestrator_* and deployments_releases tables.
+type identityAuditSinkAdapter struct {
+	writer identityAuditWriter
+}
+
+func newIdentityAuditSinkAdapter(writer identityAuditWriter) *identityAuditSinkAdapter {
+	return &identityAuditSinkAdapter{writer: writer}
+}
+
+func (a *identityAuditSinkAdapter) RecordAudit(ctx context.Context, ev orchestrator.AuditEvent) error {
+	if a == nil || a.writer == nil {
+		return nil
+	}
+	meta := make(map[string]string, len(ev.Metadata)+4)
+	for k, v := range ev.Metadata {
+		meta[k] = v
+	}
+	if ev.Detail != "" {
+		meta["detail"] = ev.Detail
+	}
+	if ev.WorkflowID != "" {
+		meta["workflow_id"] = ev.WorkflowID
+	}
+	if ev.AppID != "" {
+		meta["app_id"] = ev.AppID
+	}
+	if ev.ReleaseID != "" {
+		meta["release_id"] = ev.ReleaseID
+	}
+
+	resType := strings.TrimSpace(ev.ResourceType)
+	if resType == "" {
+		resType = "application"
+	}
+	resID := strings.TrimSpace(ev.ResourceID)
+	if resID == "" {
+		resID = strings.TrimSpace(ev.AppID)
+	}
+	ts := ev.OccurredAt.UTC()
+	if ts.IsZero() {
+		ts = time.Now().UTC()
+	}
+
+	var randBuf [8]byte
+	if _, err := rand.Read(randBuf[:]); err != nil {
+		return fmt.Errorf("audit sink: generate audit id: %w", err)
+	}
+	return a.writer.InsertAuditLog(ctx, identity.AuditLog{
+		ID:           "aud_" + hex.EncodeToString(randBuf[:]),
+		ActorUserID:  strings.TrimSpace(ev.ActorUserID),
+		Action:       strings.TrimSpace(ev.Action),
+		ResourceType: resType,
+		ResourceID:   resID,
+		Metadata:     meta,
+		CreatedAt:    ts,
+	})
 }

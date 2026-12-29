@@ -792,3 +792,333 @@ func (s *Service) ListDBAttachments(ctx context.Context, userID, appID string) (
 func (s *Service) CountDependentApps(ctx context.Context, nodeID, providerID, version string) ([]string, error) {
 	return s.store.ListDependentApps(ctx, nodeID, providerID, version)
 }
+
+// CloneToStaging clones a production application into an isolated staging application
+// within the exact same (ZoneID, SubzoneID) scope, enforcing fail-closed 404 IDOR checks,
+// isolated staging domain allow-list & uniqueness, quota headroom, optional separate logical
+// DB attachment, freshly re-encrypted AES-256-GCM secrets, and strict post-commit cache eviction.
+func (s *Service) CloneToStaging(ctx context.Context, userID, prodAppID string, req CloneToStagingRequest) (AppSpec, error) {
+	prodID := strings.TrimSpace(prodAppID)
+	if prodID == "" {
+		return AppSpec{}, ErrNotFound
+	}
+	prodApp, err := s.store.GetApp(ctx, prodID)
+	if err != nil {
+		return AppSpec{}, err
+	}
+	if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsWrite, prodApp); err != nil {
+		return AppSpec{}, err
+	}
+	if prodApp.StagingOfAppID != nil && strings.TrimSpace(*prodApp.StagingOfAppID) != "" {
+		return AppSpec{}, fmt.Errorf("%w: cannot clone a staging app into another staging app", ErrInvalidInput)
+	}
+
+	if req.CloneSecrets {
+		if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsSecretsRead, prodApp); err != nil {
+			return AppSpec{}, err
+		}
+	}
+	if req.CloneSecrets || len(req.Secrets) > 0 {
+		if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsSecretsWrite, prodApp); err != nil {
+			return AppSpec{}, err
+		}
+	}
+
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		name = prodApp.Name + " (Staging)"
+	}
+	slug := strings.TrimSpace(req.Slug)
+	if slug == "" {
+		base := prodApp.Slug
+		if len(base) > 55 {
+			base = base[:55]
+		}
+		slug = base + "-staging"
+	}
+	if !slugRegexp.MatchString(slug) {
+		return AppSpec{}, fmt.Errorf("%w: invalid staging slug %q", ErrInvalidInput, slug)
+	}
+	if slug == prodApp.Slug {
+		return AppSpec{}, fmt.Errorf("%w: staging slug must differ from production slug", ErrConflict)
+	}
+
+	if strings.TrimSpace(req.PrimaryDomain) == "" && len(req.Domains) == 0 {
+		return AppSpec{}, fmt.Errorf("%w: isolated staging domain is required", ErrInvalidInput)
+	}
+	var primaryDomain string
+	if strings.TrimSpace(req.PrimaryDomain) != "" {
+		primaryDomain, err = validateDomain(req.PrimaryDomain)
+		if err != nil {
+			return AppSpec{}, err
+		}
+	}
+	domains := make([]string, 0, len(req.Domains))
+	for _, raw := range req.Domains {
+		d, derr := validateDomain(raw)
+		if derr != nil {
+			return AppSpec{}, derr
+		}
+		domains = append(domains, d)
+	}
+
+	if err := validatePort(req.Port); err != nil {
+		return AppSpec{}, err
+	}
+
+	resources := prodApp.Resources
+	if req.Resources != nil {
+		if err := validateResourceLimits(*req.Resources); err != nil {
+			return AppSpec{}, err
+		}
+		resources = *req.Resources
+	}
+
+	policy := prodApp.MigrationPolicy
+	if req.MigrationPolicy != "" {
+		policy, err = validateMigrationPolicy(req.MigrationPolicy)
+		if err != nil {
+			return AppSpec{}, err
+		}
+	} else {
+		policy, err = validateMigrationPolicy(policy)
+		if err != nil {
+			return AppSpec{}, err
+		}
+	}
+
+	reqTargetNode := strings.TrimSpace(req.TargetNodeID)
+	targetNode := reqTargetNode
+	if targetNode == "" {
+		targetNode = prodApp.TargetNodeID
+	}
+	reqBuildNode := strings.TrimSpace(req.BuildNodeID)
+	buildNode := reqBuildNode
+	if buildNode == "" {
+		buildNode = prodApp.BuildNodeID
+	}
+	if buildNode == "" {
+		buildNode = targetNode
+	}
+
+	// Validate explicit target/build node overrides against existence, status, role, and Zone allow-list.
+	if s.nodes != nil {
+		if reqTargetNode != "" {
+			tn, nErr := s.nodes.GetNode(ctx, reqTargetNode)
+			if nErr != nil {
+				return AppSpec{}, nErr
+			}
+			if tn.Status != "" && tn.Status != "online" {
+				return AppSpec{}, fmt.Errorf("%w: target node %q is %s", ErrInvalidInput, tn.ID, tn.Status)
+			}
+			if tn.Role != "" && tn.Role != "runtime" && tn.Role != "both" {
+				return AppSpec{}, fmt.Errorf("%w: target node %q has role %q and cannot host runtime workloads", ErrInvalidInput, tn.ID, tn.Role)
+			}
+			if !nodeAllowsZone(tn, prodApp.ZoneID) {
+				return AppSpec{}, fmt.Errorf("%w: target node %q is not assigned to zone %q", ErrForbidden, tn.ID, prodApp.ZoneID)
+			}
+		}
+		if reqBuildNode != "" {
+			bn, nErr := s.nodes.GetNode(ctx, reqBuildNode)
+			if nErr != nil {
+				return AppSpec{}, nErr
+			}
+			if bn.Status != "" && bn.Status != "online" {
+				return AppSpec{}, fmt.Errorf("%w: build node %q is %s", ErrInvalidInput, bn.ID, bn.Status)
+			}
+			if bn.Role != "" && bn.Role != "build" && bn.Role != "both" {
+				return AppSpec{}, fmt.Errorf("%w: build node %q has role %q and cannot run builds", ErrInvalidInput, bn.ID, bn.Role)
+			}
+			if !nodeAllowsZone(bn, prodApp.ZoneID) {
+				return AppSpec{}, fmt.Errorf("%w: build node %q is not assigned to zone %q", ErrForbidden, bn.ID, prodApp.ZoneID)
+			}
+		}
+	}
+
+	if req.Port != 0 && prodApp.Port != 0 && req.Port == prodApp.Port && targetNode == prodApp.TargetNodeID {
+		return AppSpec{}, fmt.Errorf("%w: staging port %d conflicts with production app port on node %s", ErrConflict, req.Port, targetNode)
+	}
+
+	var subzoneID *string
+	if prodApp.SubzoneID != nil && strings.TrimSpace(*prodApp.SubzoneID) != "" {
+		sz := strings.TrimSpace(*prodApp.SubzoneID)
+		subzoneID = &sz
+	}
+	parentRef := prodApp.ID
+	now := time.Now().UTC()
+
+	stagingApp := AppSpec{
+		ID:              newID("app"),
+		Name:            name,
+		Slug:            slug,
+		ZoneID:          prodApp.ZoneID,
+		SubzoneID:       subzoneID,
+		BuildNodeID:     buildNode,
+		TargetNodeID:    targetNode,
+		ProviderID:      prodApp.ProviderID,
+		RuntimeVersion:  prodApp.RuntimeVersion,
+		MigrationPolicy: policy,
+		Status:          AppStatusActive,
+		Port:            req.Port,
+		PrimaryDomain:   primaryDomain,
+		Domains:         domains,
+		Resources:       resources,
+		StagingOfAppID:  &parentRef,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}.Clone()
+
+	// Ensure staging domains never overlap production app's bound domains.
+	prodDomains := make(map[string]struct{}, len(prodApp.AllDomains()))
+	for _, d := range prodApp.AllDomains() {
+		prodDomains[d] = struct{}{}
+	}
+	for _, d := range stagingApp.AllDomains() {
+		if _, overlaps := prodDomains[d]; overlaps {
+			return AppSpec{}, fmt.Errorf("%w: staging domain %q overlaps production app domain", ErrConflict, d)
+		}
+	}
+
+	if s.quota != nil {
+		for _, d := range stagingApp.AllDomains() {
+			if err := s.quota.VerifyDomainAllowed(ctx, stagingApp.ZoneID, stagingApp.SubzoneID, d); err != nil {
+				return AppSpec{}, fmt.Errorf("%w: %v", ErrForbidden, err)
+			}
+		}
+		if err := s.quota.CheckQuotaHeadroom(ctx, stagingApp.ZoneID, stagingApp.SubzoneID, QuotaRequest{
+			Apps:          1,
+			CPUMillicores: stagingApp.Resources.CPUMillicores,
+			MemoryMB:      stagingApp.Resources.MemoryMB,
+			DiskGB:        stagingApp.Resources.DiskGB,
+		}); err != nil {
+			return AppSpec{}, fmt.Errorf("%w: %v", ErrQuotaExceeded, err)
+		}
+	}
+
+	// Prepare isolated AES-256-GCM secrets (re-encrypted with fresh random nonces).
+	var secretRecords []SecretRecord
+	if req.CloneSecrets || len(req.Secrets) > 0 {
+		if s.encryptor == nil {
+			return AppSpec{}, errors.New("applications: encryptor not configured")
+		}
+		for k, v := range req.Secrets {
+			if err := validateEnvKey(k); err != nil {
+				return AppSpec{}, err
+			}
+			if err := validateEnvValue(v); err != nil {
+				return AppSpec{}, err
+			}
+		}
+		mergedPlain := make(map[string]string, len(req.Secrets))
+		if req.CloneSecrets {
+			prodSecrets, err := s.store.ListSecretRecords(ctx, prodApp.ID)
+			if err != nil {
+				return AppSpec{}, err
+			}
+			for _, rec := range prodSecrets {
+				pt, err := s.encryptor.Decrypt(rec.Ciphertext)
+				if err != nil {
+					return AppSpec{}, fmt.Errorf("applications: decrypt prod secret %s: %w", rec.Key, err)
+				}
+				mergedPlain[rec.Key] = string(pt)
+			}
+		}
+		for k, v := range req.Secrets {
+			mergedPlain[k] = v
+		}
+		secretRecords = make([]SecretRecord, 0, len(mergedPlain))
+		for k, v := range mergedPlain {
+			ct, err := s.encryptor.Encrypt([]byte(v))
+			if err != nil {
+				return AppSpec{}, fmt.Errorf("applications: encrypt staging secret %s: %w", k, err)
+			}
+			secretRecords = append(secretRecords, SecretRecord{
+				AppID:      stagingApp.ID,
+				Key:        k,
+				Ciphertext: ct,
+				UpdatedAt:  now,
+			})
+		}
+	}
+
+	// Prepare optional isolated logical DB attachment (must NOT share prod's logical DB).
+	var dbAttachmentRec *DBAttachmentRecord
+	if req.DBAttachment != nil {
+		if s.encryptor == nil {
+			return AppSpec{}, errors.New("applications: encryptor not configured")
+		}
+		engineRec, err := s.store.GetDBEngine(ctx, req.DBAttachment.EngineID)
+		if err != nil {
+			return AppSpec{}, err
+		}
+		if !dbIdentRegexp.MatchString(req.DBAttachment.LogicalDBName) || !dbIdentRegexp.MatchString(req.DBAttachment.DBUser) {
+			return AppSpec{}, fmt.Errorf("%w: invalid logical_db_name or db_user", ErrInvalidInput)
+		}
+		envPrefix := strings.TrimSpace(req.DBAttachment.EnvPrefix)
+		if envPrefix == "" {
+			envPrefix = "DATABASE"
+		}
+		if err := validateEnvKey(envPrefix); err != nil {
+			return AppSpec{}, err
+		}
+		if strings.TrimSpace(req.DBAttachment.ConnectionDSN) == "" {
+			return AppSpec{}, fmt.Errorf("%w: connection_dsn is required", ErrInvalidInput)
+		}
+		if err := validateEnvValue(req.DBAttachment.ConnectionDSN); err != nil {
+			return AppSpec{}, err
+		}
+		prodAtts, err := s.store.ListDBAttachments(ctx, prodApp.ID)
+		if err != nil {
+			return AppSpec{}, err
+		}
+		for _, pa := range prodAtts {
+			if pa.EngineID == engineRec.Engine.ID && strings.EqualFold(pa.LogicalDBName, req.DBAttachment.LogicalDBName) {
+				return AppSpec{}, fmt.Errorf("%w: staging app must attach a separate logical database from production app", ErrInvalidInput)
+			}
+		}
+		encDSN, err := s.encryptor.Encrypt([]byte(req.DBAttachment.ConnectionDSN))
+		if err != nil {
+			return AppSpec{}, fmt.Errorf("applications: encrypt staging db dsn: %w", err)
+		}
+		dbAttachmentRec = &DBAttachmentRecord{
+			Attachment: DBAttachment{
+				ID:            newID("dba"),
+				AppID:         stagingApp.ID,
+				EngineID:      engineRec.Engine.ID,
+				EngineType:    engineRec.Engine.EngineType,
+				LogicalDBName: req.DBAttachment.LogicalDBName,
+				DBUser:        req.DBAttachment.DBUser,
+				EnvPrefix:     envPrefix,
+				MaskedDSN:     MaskedSecretValue,
+				CreatedAt:     now,
+			},
+			EncryptedDSN: encDSN,
+		}
+	}
+
+	err = s.txRunner.RunInTx(ctx, func(ctx context.Context, tx TxContext) error {
+		if err := s.store.CreateApp(ctx, stagingApp); err != nil {
+			return err
+		}
+		if len(secretRecords) > 0 {
+			if err := s.store.UpsertSecrets(ctx, stagingApp.ID, secretRecords); err != nil {
+				return err
+			}
+		}
+		if dbAttachmentRec != nil {
+			if err := s.store.CreateDBAttachment(ctx, *dbAttachmentRec); err != nil {
+				return err
+			}
+		}
+		evictKeys := []string{CacheKeySpec(stagingApp.ID)}
+		for _, d := range stagingApp.AllDomains() {
+			evictKeys = append(evictKeys, CacheKeyDomain(d))
+		}
+		tx.DeferEvict(evictKeys, []string{CacheTagApp(stagingApp.ID)})
+		return nil
+	})
+	if err != nil {
+		return AppSpec{}, err
+	}
+	return stagingApp.Clone(), nil
+}
