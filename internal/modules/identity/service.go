@@ -1,0 +1,491 @@
+package identity
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"sort"
+	"strings"
+	"time"
+
+	platformcrypto "github.com/hosting-panel/hosting-panel/internal/platform/crypto"
+)
+
+const (
+	defaultSessionTTL    = 24 * time.Hour
+	defaultAuditLimit    = 50
+	maxAuditLimit        = 500
+	randomTokenBytes     = 32
+	apiTokenPrefixString = "hp_"
+)
+
+// Service defines the public contract of the identity module.
+type Service interface {
+	CreateUser(ctx context.Context, input CreateUserInput) (User, error)
+	AuthenticatePassword(ctx context.Context, email, password string) (User, error)
+
+	CreateSession(ctx context.Context, input CreateSessionInput) (CreatedSession, error)
+	ValidateSession(ctx context.Context, rawToken string) (ValidatedSession, error)
+	RevokeSession(ctx context.Context, sessionID string) error
+
+	CreateAPIToken(ctx context.Context, input CreateAPITokenInput) (CreatedAPIToken, error)
+	ValidateAPIToken(ctx context.Context, rawToken string) (ValidatedAPIToken, error)
+	RevokeAPIToken(ctx context.Context, tokenID string) error
+	RevokeUserAPIToken(ctx context.Context, userID, tokenID string) error
+	ListAPITokens(ctx context.Context, userID string) ([]APIToken, error)
+
+	RecordAudit(ctx context.Context, input RecordAuditInput) (AuditLog, error)
+	ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]AuditLog, error)
+}
+
+// ServiceOption configures a Service instance.
+type ServiceOption func(*service)
+
+// WithClock overrides the time source used for timestamps and expiration checks.
+func WithClock(fn func() time.Time) ServiceOption {
+	return func(s *service) {
+		if fn != nil {
+			s.now = fn
+		}
+	}
+}
+
+// WithSessionTTL overrides the default session lifetime.
+func WithSessionTTL(ttl time.Duration) ServiceOption {
+	return func(s *service) {
+		if ttl > 0 {
+			s.sessionTTL = ttl
+		}
+	}
+}
+
+type service struct {
+	repo       Repository
+	now        func() time.Time
+	sessionTTL time.Duration
+}
+
+// NewService constructs an identity Service backed by repo.
+func NewService(repo Repository, opts ...ServiceOption) Service {
+	if repo == nil {
+		panic("identity: nil repository")
+	}
+	s := &service{
+		repo:       repo,
+		now:        func() time.Time { return time.Now().UTC() },
+		sessionTTL: defaultSessionTTL,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s
+}
+
+// HashToken computes the hex-encoded SHA-256 digest of a raw session or API token.
+func HashToken(rawToken string) string {
+	sum := sha256.Sum256([]byte(rawToken))
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *service) CreateUser(ctx context.Context, input CreateUserInput) (User, error) {
+	email, err := validateEmail(input.Email)
+	if err != nil {
+		return User{}, err
+	}
+	if input.Password == "" {
+		return User{}, fmt.Errorf("%w: password is required", ErrInvalidInput)
+	}
+
+	hash, err := platformcrypto.HashPassword(input.Password)
+	if err != nil {
+		return User{}, fmt.Errorf("identity: hash password: %w", err)
+	}
+
+	id, err := newUUID()
+	if err != nil {
+		return User{}, fmt.Errorf("identity: generate user id: %w", err)
+	}
+
+	now := s.now().UTC()
+	user := User{
+		ID:           id,
+		Email:        email,
+		DisplayName:  strings.TrimSpace(input.DisplayName),
+		PasswordHash: hash,
+		Status:       UserStatusActive,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if err := s.repo.CreateUser(ctx, user); err != nil {
+		return User{}, err
+	}
+	return user.Clone(), nil
+}
+
+func (s *service) AuthenticatePassword(ctx context.Context, email, password string) (User, error) {
+	normalized, err := validateEmail(email)
+	if err != nil || password == "" {
+		return User{}, ErrInvalidCredentials
+	}
+
+	user, err := s.repo.GetUserByEmail(ctx, normalized)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return User{}, ErrInvalidCredentials
+		}
+		return User{}, err
+	}
+	if !user.IsActive() {
+		return User{}, ErrInvalidCredentials
+	}
+
+	ok, err := platformcrypto.VerifyPassword(password, user.PasswordHash)
+	if err != nil || !ok {
+		return User{}, ErrInvalidCredentials
+	}
+	return user.Clone(), nil
+}
+
+func (s *service) CreateSession(ctx context.Context, input CreateSessionInput) (CreatedSession, error) {
+	if strings.TrimSpace(input.UserID) == "" {
+		return CreatedSession{}, fmt.Errorf("%w: user_id is required", ErrInvalidInput)
+	}
+	if input.TTL < 0 {
+		return CreatedSession{}, fmt.Errorf("%w: ttl must not be negative", ErrInvalidInput)
+	}
+
+	user, err := s.repo.GetUserByID(ctx, input.UserID)
+	if err != nil {
+		return CreatedSession{}, err
+	}
+	if !user.IsActive() {
+		return CreatedSession{}, ErrForbidden
+	}
+
+	ttl := input.TTL
+	if ttl == 0 {
+		ttl = s.sessionTTL
+	}
+
+	id, err := newUUID()
+	if err != nil {
+		return CreatedSession{}, fmt.Errorf("identity: generate session id: %w", err)
+	}
+	rawToken, err := generateRandomToken(randomTokenBytes)
+	if err != nil {
+		return CreatedSession{}, fmt.Errorf("identity: generate session token: %w", err)
+	}
+	csrfToken, err := generateRandomToken(randomTokenBytes)
+	if err != nil {
+		return CreatedSession{}, fmt.Errorf("identity: generate csrf token: %w", err)
+	}
+
+	now := s.now().UTC()
+	sess := Session{
+		ID:        id,
+		UserID:    user.ID,
+		TokenHash: HashToken(rawToken),
+		CSRFToken: csrfToken,
+		UserAgent: strings.TrimSpace(input.UserAgent),
+		IPAddress: strings.TrimSpace(input.IPAddress),
+		ExpiresAt: now.Add(ttl),
+		CreatedAt: now,
+	}
+	if err := s.repo.CreateSession(ctx, sess); err != nil {
+		return CreatedSession{}, err
+	}
+	return CreatedSession{
+		Session:  sess.Clone(),
+		RawToken: rawToken,
+	}, nil
+}
+
+func (s *service) ValidateSession(ctx context.Context, rawToken string) (ValidatedSession, error) {
+	if rawToken == "" {
+		return ValidatedSession{}, ErrSessionInvalid
+	}
+
+	sess, err := s.repo.GetSessionByHash(ctx, HashToken(rawToken))
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ValidatedSession{}, ErrSessionInvalid
+		}
+		return ValidatedSession{}, err
+	}
+	if !sess.IsActive(s.now().UTC()) {
+		return ValidatedSession{}, ErrSessionInvalid
+	}
+
+	user, err := s.repo.GetUserByID(ctx, sess.UserID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ValidatedSession{}, ErrSessionInvalid
+		}
+		return ValidatedSession{}, err
+	}
+	if !user.IsActive() {
+		return ValidatedSession{}, ErrSessionInvalid
+	}
+
+	return ValidatedSession{
+		Session: sess.Clone(),
+		User:    user.Clone(),
+	}, nil
+}
+
+func (s *service) RevokeSession(ctx context.Context, sessionID string) error {
+	if strings.TrimSpace(sessionID) == "" {
+		return fmt.Errorf("%w: session_id is required", ErrInvalidInput)
+	}
+	return s.repo.RevokeSession(ctx, sessionID, s.now().UTC())
+}
+
+func (s *service) CreateAPIToken(ctx context.Context, input CreateAPITokenInput) (CreatedAPIToken, error) {
+	if strings.TrimSpace(input.UserID) == "" {
+		return CreatedAPIToken{}, fmt.Errorf("%w: user_id is required", ErrInvalidInput)
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" {
+		return CreatedAPIToken{}, fmt.Errorf("%w: token name is required", ErrInvalidInput)
+	}
+	if input.TTL < 0 {
+		return CreatedAPIToken{}, fmt.Errorf("%w: ttl must not be negative", ErrInvalidInput)
+	}
+	scopes, err := normalizeScopes(input.Scopes)
+	if err != nil {
+		return CreatedAPIToken{}, err
+	}
+
+	user, err := s.repo.GetUserByID(ctx, input.UserID)
+	if err != nil {
+		return CreatedAPIToken{}, err
+	}
+	if !user.IsActive() {
+		return CreatedAPIToken{}, ErrForbidden
+	}
+
+	id, err := newUUID()
+	if err != nil {
+		return CreatedAPIToken{}, fmt.Errorf("identity: generate api token id: %w", err)
+	}
+	secretPart, err := generateRandomToken(randomTokenBytes)
+	if err != nil {
+		return CreatedAPIToken{}, fmt.Errorf("identity: generate api token: %w", err)
+	}
+	rawToken := apiTokenPrefixString + secretPart
+
+	now := s.now().UTC()
+	var expiresAt *time.Time
+	if input.TTL > 0 {
+		exp := now.Add(input.TTL)
+		expiresAt = &exp
+	}
+
+	prefixLen := len(apiTokenPrefixString) + 8
+	if prefixLen > len(rawToken) {
+		prefixLen = len(rawToken)
+	}
+
+	tok := APIToken{
+		ID:        id,
+		UserID:    user.ID,
+		Name:      name,
+		Prefix:    rawToken[:prefixLen],
+		TokenHash: HashToken(rawToken),
+		Scopes:    scopes,
+		ExpiresAt: expiresAt,
+		CreatedAt: now,
+	}
+	if err := s.repo.CreateAPIToken(ctx, tok); err != nil {
+		return CreatedAPIToken{}, err
+	}
+	return CreatedAPIToken{
+		Token:    tok.Clone(),
+		RawToken: rawToken,
+	}, nil
+}
+
+func (s *service) ValidateAPIToken(ctx context.Context, rawToken string) (ValidatedAPIToken, error) {
+	if rawToken == "" {
+		return ValidatedAPIToken{}, ErrTokenInvalid
+	}
+
+	tok, err := s.repo.GetAPITokenByHash(ctx, HashToken(rawToken))
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ValidatedAPIToken{}, ErrTokenInvalid
+		}
+		return ValidatedAPIToken{}, err
+	}
+	if !tok.IsActive(s.now().UTC()) {
+		return ValidatedAPIToken{}, ErrTokenInvalid
+	}
+
+	user, err := s.repo.GetUserByID(ctx, tok.UserID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return ValidatedAPIToken{}, ErrTokenInvalid
+		}
+		return ValidatedAPIToken{}, err
+	}
+	if !user.IsActive() {
+		return ValidatedAPIToken{}, ErrTokenInvalid
+	}
+
+	return ValidatedAPIToken{
+		Token: tok.Clone(),
+		User:  user.Clone(),
+	}, nil
+}
+
+func (s *service) RevokeAPIToken(ctx context.Context, tokenID string) error {
+	if strings.TrimSpace(tokenID) == "" {
+		return fmt.Errorf("%w: token_id is required", ErrInvalidInput)
+	}
+	return s.repo.RevokeAPIToken(ctx, tokenID, s.now().UTC())
+}
+
+func (s *service) RevokeUserAPIToken(ctx context.Context, userID, tokenID string) error {
+	if strings.TrimSpace(userID) == "" || strings.TrimSpace(tokenID) == "" {
+		return fmt.Errorf("%w: user_id and token_id are required", ErrInvalidInput)
+	}
+	ext, ok := s.repo.(APITokenStoreExt)
+	if !ok {
+		return fmt.Errorf("%w: repository does not support token ownership verification", ErrForbidden)
+	}
+	tok, err := ext.GetAPITokenByID(ctx, tokenID)
+	if err != nil {
+		return err
+	}
+	if tok.UserID != userID {
+		return ErrNotFound
+	}
+	return s.repo.RevokeAPIToken(ctx, tokenID, s.now().UTC())
+}
+
+func (s *service) ListAPITokens(ctx context.Context, userID string) ([]APIToken, error) {
+	if strings.TrimSpace(userID) == "" {
+		return nil, fmt.Errorf("%w: user_id is required", ErrInvalidInput)
+	}
+	ext, ok := s.repo.(APITokenStoreExt)
+	if !ok {
+		return []APIToken{}, nil
+	}
+	tokens, err := ext.ListAPITokensByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	sort.Slice(tokens, func(i, j int) bool {
+		if tokens[i].CreatedAt.Equal(tokens[j].CreatedAt) {
+			return tokens[i].ID < tokens[j].ID
+		}
+		return tokens[i].CreatedAt.After(tokens[j].CreatedAt)
+	})
+	return tokens, nil
+}
+
+func (s *service) RecordAudit(ctx context.Context, input RecordAuditInput) (AuditLog, error) {
+	action := strings.TrimSpace(input.Action)
+	if action == "" {
+		return AuditLog{}, fmt.Errorf("%w: action is required", ErrInvalidInput)
+	}
+
+	id, err := newUUID()
+	if err != nil {
+		return AuditLog{}, fmt.Errorf("identity: generate audit log id: %w", err)
+	}
+
+	entry := AuditLog{
+		ID:           id,
+		ActorUserID:  strings.TrimSpace(input.ActorUserID),
+		ActorEmail:   strings.TrimSpace(input.ActorEmail),
+		Action:       action,
+		ResourceType: strings.TrimSpace(input.ResourceType),
+		ResourceID:   strings.TrimSpace(input.ResourceID),
+		IPAddress:    strings.TrimSpace(input.IPAddress),
+		UserAgent:    strings.TrimSpace(input.UserAgent),
+		Metadata:     cloneStringMap(input.Metadata),
+		CreatedAt:    s.now().UTC(),
+	}
+	if err := s.repo.InsertAuditLog(ctx, entry); err != nil {
+		return AuditLog{}, err
+	}
+	return entry.Clone(), nil
+}
+
+func (s *service) ListAuditLogs(ctx context.Context, filter AuditLogFilter) ([]AuditLog, error) {
+	if filter.Offset < 0 {
+		return nil, fmt.Errorf("%w: offset must not be negative", ErrInvalidInput)
+	}
+	if filter.Limit <= 0 {
+		filter.Limit = defaultAuditLimit
+	} else if filter.Limit > maxAuditLimit {
+		filter.Limit = maxAuditLimit
+	}
+	return s.repo.ListAuditLogs(ctx, filter)
+}
+
+func validateEmail(raw string) (string, error) {
+	email := strings.ToLower(strings.TrimSpace(raw))
+	if email == "" || len(email) > 254 {
+		return "", fmt.Errorf("%w: invalid email", ErrInvalidInput)
+	}
+	if strings.ContainsAny(email, " \t\r\n") {
+		return "", fmt.Errorf("%w: invalid email", ErrInvalidInput)
+	}
+	local, domain, ok := strings.Cut(email, "@")
+	if !ok || local == "" || domain == "" || strings.Contains(domain, "@") || !strings.Contains(domain, ".") {
+		return "", fmt.Errorf("%w: invalid email", ErrInvalidInput)
+	}
+	return email, nil
+}
+
+func normalizeScopes(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("%w: at least one explicit scope is required", ErrInvalidInput)
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, s := range raw {
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" || strings.ContainsAny(trimmed, " \t\r\n") {
+			return nil, fmt.Errorf("%w: invalid scope %q", ErrInvalidInput, s)
+		}
+		if _, dup := seen[trimmed]; dup {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		out = append(out, trimmed)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%w: at least one explicit scope is required", ErrInvalidInput)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func generateRandomToken(numBytes int) (string, error) {
+	buf := make([]byte, numBytes)
+	if _, err := io.ReadFull(rand.Reader, buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+func newUUID() (string, error) {
+	var b [16]byte
+	if _, err := io.ReadFull(rand.Reader, b[:]); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40 // version 4
+	b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122 variant
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
+		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}

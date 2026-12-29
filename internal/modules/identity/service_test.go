@@ -1,0 +1,459 @@
+package identity_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/hosting-panel/hosting-panel/internal/modules/identity"
+)
+
+func TestPasswordLoginSessionLifecycleAndRevocation(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+
+	repo := identity.NewMemoryRepository()
+	svc := identity.NewService(repo, identity.WithClock(clock), identity.WithSessionTTL(2*time.Hour))
+
+	user, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:       "  Admin@Example.COM ",
+		DisplayName: "Platform Admin",
+		Password:    "correct-horse-battery-staple",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	if user.ID == "" {
+		t.Fatal("expected generated user ID")
+	}
+	if user.Email != "admin@example.com" {
+		t.Fatalf("expected normalized email admin@example.com, got %q", user.Email)
+	}
+	if !strings.HasPrefix(user.PasswordHash, "$argon2id$") {
+		t.Fatalf("expected Argon2id hash, got %q", user.PasswordHash)
+	}
+	if user.PasswordHash == "correct-horse-battery-staple" {
+		t.Fatal("password hash must not store plaintext")
+	}
+
+	// Duplicate email must be rejected.
+	if _, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "admin@example.com",
+		Password: "another-password",
+	}); !errors.Is(err, identity.ErrAlreadyExists) {
+		t.Fatalf("expected ErrAlreadyExists for duplicate email, got %v", err)
+	}
+
+	// Wrong password fails with ErrInvalidCredentials.
+	if _, err := svc.AuthenticatePassword(ctx, "admin@example.com", "wrong-password"); !errors.Is(err, identity.ErrInvalidCredentials) {
+		t.Fatalf("expected ErrInvalidCredentials for wrong password, got %v", err)
+	}
+
+	// Unknown user fails with ErrInvalidCredentials (no user enumeration).
+	if _, err := svc.AuthenticatePassword(ctx, "nobody@example.com", "anything"); !errors.Is(err, identity.ErrInvalidCredentials) {
+		t.Fatalf("expected ErrInvalidCredentials for unknown email, got %v", err)
+	}
+
+	// Correct password authenticates (case-insensitive email).
+	authed, err := svc.AuthenticatePassword(ctx, "ADMIN@example.com", "correct-horse-battery-staple")
+	if err != nil {
+		t.Fatalf("AuthenticatePassword: %v", err)
+	}
+	if authed.ID != user.ID {
+		t.Fatalf("expected user ID %s, got %s", user.ID, authed.ID)
+	}
+
+	// Create session and verify SHA-256 hash stored at rest.
+	created, err := svc.CreateSession(ctx, identity.CreateSessionInput{
+		UserID:    user.ID,
+		UserAgent: "test-agent/1.0",
+		IPAddress: "127.0.0.1",
+	})
+	if err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	if created.RawToken == "" {
+		t.Fatal("expected non-empty raw session token")
+	}
+	if created.Session.CSRFToken == "" {
+		t.Fatal("expected non-empty CSRF token")
+	}
+	if created.Session.TokenHash == created.RawToken {
+		t.Fatal("session token hash must not equal raw token")
+	}
+	sum := sha256.Sum256([]byte(created.RawToken))
+	expectedHash := hex.EncodeToString(sum[:])
+	if created.Session.TokenHash != expectedHash {
+		t.Fatalf("expected SHA-256 hash %s, got %s", expectedHash, created.Session.TokenHash)
+	}
+
+	// Validate active session.
+	validated, err := svc.ValidateSession(ctx, created.RawToken)
+	if err != nil {
+		t.Fatalf("ValidateSession: %v", err)
+	}
+	if validated.User.ID != user.ID || validated.Session.ID != created.Session.ID {
+		t.Fatalf("unexpected validated session: %+v", validated)
+	}
+	if validated.Session.CSRFToken != created.Session.CSRFToken {
+		t.Fatalf("CSRF token mismatch: want %s, got %s", created.Session.CSRFToken, validated.Session.CSRFToken)
+	}
+
+	// Revoke session and verify validation fails.
+	if err := svc.RevokeSession(ctx, created.Session.ID); err != nil {
+		t.Fatalf("RevokeSession: %v", err)
+	}
+	if _, err := svc.ValidateSession(ctx, created.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("expected ErrSessionInvalid after revocation, got %v", err)
+	}
+
+	// Create a second session and verify expiration.
+	expiring, err := svc.CreateSession(ctx, identity.CreateSessionInput{
+		UserID: user.ID,
+		TTL:    10 * time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("CreateSession (expiring): %v", err)
+	}
+	mu.Lock()
+	now = now.Add(11 * time.Minute)
+	mu.Unlock()
+	if _, err := svc.ValidateSession(ctx, expiring.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("expected ErrSessionInvalid after expiry, got %v", err)
+	}
+}
+
+func TestScopedAPITokenHashedAtRestAndValidated(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	clock := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+
+	repo := identity.NewMemoryRepository()
+	svc := identity.NewService(repo, identity.WithClock(clock))
+
+	user, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:       "ci@example.com",
+		DisplayName: "CI Bot",
+		Password:    "ci-secret-password",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+
+	// Explicit scopes are required.
+	if _, err := svc.CreateAPIToken(ctx, identity.CreateAPITokenInput{
+		UserID: user.ID,
+		Name:   "empty-scopes",
+		Scopes: nil,
+	}); !errors.Is(err, identity.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for empty scopes, got %v", err)
+	}
+
+	inputScopes := []string{"deployments:write", "apps:read", "apps:read"}
+	created, err := svc.CreateAPIToken(ctx, identity.CreateAPITokenInput{
+		UserID: user.ID,
+		Name:   "github-actions",
+		Scopes: inputScopes,
+		TTL:    time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+	if created.RawToken == "" {
+		t.Fatal("expected non-empty raw API token returned once")
+	}
+	if created.Token.TokenHash == created.RawToken {
+		t.Fatal("API token must be hashed at rest")
+	}
+
+	// Mutating caller slice must not affect stored scopes.
+	inputScopes[0] = "global:admin"
+
+	sum := sha256.Sum256([]byte(created.RawToken))
+	expectedHash := hex.EncodeToString(sum[:])
+	stored, err := repo.GetAPITokenByHash(ctx, expectedHash)
+	if err != nil {
+		t.Fatalf("GetAPITokenByHash: %v", err)
+	}
+	if stored.ID != created.Token.ID {
+		t.Fatalf("expected stored token ID %s, got %s", created.Token.ID, stored.ID)
+	}
+	if stored.TokenHash != expectedHash {
+		t.Fatalf("expected SHA-256 hash %s, got %s", expectedHash, stored.TokenHash)
+	}
+
+	// Raw token authenticates and preserves deduplicated scopes.
+	validated, err := svc.ValidateAPIToken(ctx, created.RawToken)
+	if err != nil {
+		t.Fatalf("ValidateAPIToken: %v", err)
+	}
+	if validated.User.ID != user.ID {
+		t.Fatalf("expected user ID %s, got %s", user.ID, validated.User.ID)
+	}
+	if len(validated.Token.Scopes) != 2 || validated.Token.Scopes[0] != "apps:read" || validated.Token.Scopes[1] != "deployments:write" {
+		t.Fatalf("unexpected scopes: %v", validated.Token.Scopes)
+	}
+
+	// Mutating returned scopes must not pollute stored token.
+	validated.Token.Scopes[0] = "mutated:scope"
+	revalidated, err := svc.ValidateAPIToken(ctx, created.RawToken)
+	if err != nil {
+		t.Fatalf("ValidateAPIToken (second): %v", err)
+	}
+	if revalidated.Token.Scopes[0] != "apps:read" {
+		t.Fatalf("stored scopes mutated via returned slice: %v", revalidated.Token.Scopes)
+	}
+
+	// Revoke token and verify it fails validation.
+	if err := svc.RevokeAPIToken(ctx, created.Token.ID); err != nil {
+		t.Fatalf("RevokeAPIToken: %v", err)
+	}
+	if _, err := svc.ValidateAPIToken(ctx, created.RawToken); !errors.Is(err, identity.ErrTokenInvalid) {
+		t.Fatalf("expected ErrTokenInvalid after revocation, got %v", err)
+	}
+
+	// Verify expired token fails validation.
+	shortLived, err := svc.CreateAPIToken(ctx, identity.CreateAPITokenInput{
+		UserID: user.ID,
+		Name:   "short-lived",
+		Scopes: []string{"apps:read"},
+		TTL:    5 * time.Minute,
+	})
+	if err != nil {
+		t.Fatalf("CreateAPIToken (short): %v", err)
+	}
+	mu.Lock()
+	now = now.Add(6 * time.Minute)
+	mu.Unlock()
+	if _, err := svc.ValidateAPIToken(ctx, shortLived.RawToken); !errors.Is(err, identity.ErrTokenInvalid) {
+		t.Fatalf("expected ErrTokenInvalid after expiry, got %v", err)
+	}
+}
+
+func TestAuditLogRecordingAndFiltering(t *testing.T) {
+	ctx := context.Background()
+	repo := identity.NewMemoryRepository()
+	svc := identity.NewService(repo)
+
+	meta := map[string]string{"method": "password", "zone": "z-1"}
+	first, err := svc.RecordAudit(ctx, identity.RecordAuditInput{
+		ActorUserID:  "user-1",
+		ActorEmail:   "u1@example.com",
+		Action:       "auth.login",
+		ResourceType: "session",
+		ResourceID:   "sess-1",
+		IPAddress:    "10.0.0.1",
+		UserAgent:    "browser/1.0",
+		Metadata:     meta,
+	})
+	if err != nil {
+		t.Fatalf("RecordAudit (1): %v", err)
+	}
+	// Mutating caller metadata must not mutate stored audit entry.
+	meta["zone"] = "tampered"
+
+	if _, err := svc.RecordAudit(ctx, identity.RecordAuditInput{
+		ActorUserID:  "user-2",
+		ActorEmail:   "u2@example.com",
+		Action:       "auth.api_token.created",
+		ResourceType: "api_token",
+		ResourceID:   "tok-1",
+	}); err != nil {
+		t.Fatalf("RecordAudit (2): %v", err)
+	}
+
+	all, err := svc.ListAuditLogs(ctx, identity.AuditLogFilter{})
+	if err != nil {
+		t.Fatalf("ListAuditLogs (all): %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("expected 2 audit logs, got %d", len(all))
+	}
+
+	filtered, err := svc.ListAuditLogs(ctx, identity.AuditLogFilter{
+		ActorUserID: "user-1",
+		Action:      "auth.login",
+	})
+	if err != nil {
+		t.Fatalf("ListAuditLogs (filtered): %v", err)
+	}
+	if len(filtered) != 1 || filtered[0].ID != first.ID {
+		t.Fatalf("unexpected filtered audit logs: %+v", filtered)
+	}
+	if filtered[0].Metadata["zone"] != "z-1" {
+		t.Fatalf("expected immutable metadata zone=z-1, got %q", filtered[0].Metadata["zone"])
+	}
+	filtered[0].Metadata["zone"] = "mutated-output"
+
+	again, err := svc.ListAuditLogs(ctx, identity.AuditLogFilter{ActorUserID: "user-1"})
+	if err != nil {
+		t.Fatalf("ListAuditLogs (again): %v", err)
+	}
+	if again[0].Metadata["zone"] != "z-1" {
+		t.Fatalf("stored metadata mutated via returned map: %+v", again[0].Metadata)
+	}
+}
+
+func TestMemoryRepositoryConcurrentAccess(t *testing.T) {
+	ctx := context.Background()
+	repo := identity.NewMemoryRepository()
+	svc := identity.NewService(repo)
+
+	user, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "concurrent@example.com",
+		Password: "concurrent-password",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+
+	const workers = 16
+	var wg sync.WaitGroup
+	errCh := make(chan error, workers*3)
+
+	for i := 0; i < workers; i++ {
+		i := i
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sess, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: user.ID})
+			if err != nil {
+				errCh <- fmt.Errorf("CreateSession %d: %w", i, err)
+				return
+			}
+			if _, err := svc.ValidateSession(ctx, sess.RawToken); err != nil {
+				errCh <- fmt.Errorf("ValidateSession %d: %w", i, err)
+				return
+			}
+			tok, err := svc.CreateAPIToken(ctx, identity.CreateAPITokenInput{
+				UserID: user.ID,
+				Name:   fmt.Sprintf("tok-%d", i),
+				Scopes: []string{"apps:read"},
+			})
+			if err != nil {
+				errCh <- fmt.Errorf("CreateAPIToken %d: %w", i, err)
+				return
+			}
+			if _, err := svc.ValidateAPIToken(ctx, tok.RawToken); err != nil {
+				errCh <- fmt.Errorf("ValidateAPIToken %d: %w", i, err)
+				return
+			}
+			if _, err := svc.RecordAudit(ctx, identity.RecordAuditInput{
+				ActorUserID: user.ID,
+				Action:      "test.concurrent",
+				Metadata:    map[string]string{"worker": fmt.Sprintf("%d", i)},
+			}); err != nil {
+				errCh <- fmt.Errorf("RecordAudit %d: %w", i, err)
+				return
+			}
+			if err := svc.RevokeSession(ctx, sess.Session.ID); err != nil {
+				errCh <- fmt.Errorf("RevokeSession %d: %w", i, err)
+				return
+			}
+			if err := svc.RevokeAPIToken(ctx, tok.Token.ID); err != nil {
+				errCh <- fmt.Errorf("RevokeAPIToken %d: %w", i, err)
+				return
+			}
+		}()
+	}
+
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Error(err)
+	}
+}
+
+// baseOnlyRepository intentionally implements only identity.Repository without
+// identity.APITokenStoreExt to verify fail-closed ownership checks.
+type baseOnlyRepository struct {
+	inner identity.Repository
+}
+
+func (b baseOnlyRepository) CreateUser(ctx context.Context, user identity.User) error {
+	return b.inner.CreateUser(ctx, user)
+}
+func (b baseOnlyRepository) GetUserByEmail(ctx context.Context, email string) (identity.User, error) {
+	return b.inner.GetUserByEmail(ctx, email)
+}
+func (b baseOnlyRepository) GetUserByID(ctx context.Context, id string) (identity.User, error) {
+	return b.inner.GetUserByID(ctx, id)
+}
+func (b baseOnlyRepository) CreateSession(ctx context.Context, session identity.Session) error {
+	return b.inner.CreateSession(ctx, session)
+}
+func (b baseOnlyRepository) GetSessionByHash(ctx context.Context, tokenHash string) (identity.Session, error) {
+	return b.inner.GetSessionByHash(ctx, tokenHash)
+}
+func (b baseOnlyRepository) RevokeSession(ctx context.Context, sessionID string, revokedAt time.Time) error {
+	return b.inner.RevokeSession(ctx, sessionID, revokedAt)
+}
+func (b baseOnlyRepository) CreateAPIToken(ctx context.Context, token identity.APIToken) error {
+	return b.inner.CreateAPIToken(ctx, token)
+}
+func (b baseOnlyRepository) GetAPITokenByHash(ctx context.Context, tokenHash string) (identity.APIToken, error) {
+	return b.inner.GetAPITokenByHash(ctx, tokenHash)
+}
+func (b baseOnlyRepository) RevokeAPIToken(ctx context.Context, tokenID string, revokedAt time.Time) error {
+	return b.inner.RevokeAPIToken(ctx, tokenID, revokedAt)
+}
+func (b baseOnlyRepository) InsertAuditLog(ctx context.Context, entry identity.AuditLog) error {
+	return b.inner.InsertAuditLog(ctx, entry)
+}
+func (b baseOnlyRepository) ListAuditLogs(ctx context.Context, filter identity.AuditLogFilter) ([]identity.AuditLog, error) {
+	return b.inner.ListAuditLogs(ctx, filter)
+}
+
+func TestRevokeUserAPITokenFailsClosedWithoutOwnershipStore(t *testing.T) {
+	ctx := context.Background()
+	mem := identity.NewMemoryRepository()
+	svc := identity.NewService(baseOnlyRepository{inner: mem})
+
+	userA, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "a@example.com",
+		Password: "password-a",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser A: %v", err)
+	}
+	userB, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "b@example.com",
+		Password: "password-b",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser B: %v", err)
+	}
+	tokA, err := svc.CreateAPIToken(ctx, identity.CreateAPITokenInput{
+		UserID: userA.ID,
+		Name:   "a-token",
+		Scopes: []string{"apps:read"},
+	})
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+
+	if err := svc.RevokeUserAPIToken(ctx, userB.ID, tokA.Token.ID); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when repo lacks ownership verification, got %v", err)
+	}
+	// Token must remain active (fail closed).
+	if _, err := svc.ValidateAPIToken(ctx, tokA.RawToken); err != nil {
+		t.Fatalf("expected token A to remain valid after failed revocation, got %v", err)
+	}
+}
