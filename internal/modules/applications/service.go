@@ -1,0 +1,708 @@
+package applications
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
+)
+
+var (
+	slugRegexp    = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	envKeyRegexp  = regexp.MustCompile(`^[A-Z_][A-Z0-9_]{0,127}$`)
+	dbIdentRegexp = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`)
+	domainLabelRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+)
+
+// Dependencies wires all narrow consumer interfaces required by Service.
+type Dependencies struct {
+	Store      AppStore
+	Authorizer Authorizer
+	Quota      QuotaChecker
+	Nodes      NodeLookup
+	Runtimes   RuntimeCatalog
+	Cache      AppCache
+	TxRunner   TxRunner
+	Encryptor  *crypto.Encryptor
+}
+
+// Service implements scoped application lifecycle, encrypted secrets, managed DB attachments,
+// 10-step wizard preflight, and runtime reference counting.
+type Service struct {
+	store     AppStore
+	authz     Authorizer
+	quota     QuotaChecker
+	nodes     NodeLookup
+	runtimes  RuntimeCatalog
+	cache     AppCache
+	txRunner  TxRunner
+	encryptor *crypto.Encryptor
+}
+
+// NewService constructs an applications Service.
+func NewService(deps Dependencies) *Service {
+	txRunner := deps.TxRunner
+	if txRunner == nil {
+		txRunner = directTxRunner{evictor: deps.Cache}
+	}
+	return &Service{
+		store:     deps.Store,
+		authz:     deps.Authorizer,
+		quota:     deps.Quota,
+		nodes:     deps.Nodes,
+		runtimes:  deps.Runtimes,
+		cache:     deps.Cache,
+		txRunner:  txRunner,
+		encryptor: deps.Encryptor,
+	}
+}
+
+type directTxRunner struct {
+	evictor AppCache
+}
+
+func (d directTxRunner) RunInTx(ctx context.Context, fn func(ctx context.Context, tx TxContext) error) error {
+	tx := &memoryTxContext{}
+	if err := fn(ctx, tx); err != nil {
+		return err
+	}
+	if d.evictor != nil && (len(tx.keys) > 0 || len(tx.tags) > 0) {
+		return d.evictor.Evict(ctx, tx.keys, tx.tags)
+	}
+	return nil
+}
+
+func newID(prefix string) string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return prefix + "_" + hex.EncodeToString(b)
+}
+
+func validateDomain(raw string) (string, error) {
+	d := NormalizeDomain(raw)
+	if d == "" || len(d) > 253 {
+		return "", fmt.Errorf("%w: invalid domain %q", ErrInvalidInput, raw)
+	}
+	if strings.ContainsAny(raw, "\n\r;\x00 \t\"'`$\\/") || strings.Contains(raw, "..") {
+		return "", fmt.Errorf("%w: unsafe characters in domain %q", ErrInvalidInput, raw)
+	}
+	check := strings.TrimPrefix(d, "*.")
+	labels := strings.Split(check, ".")
+	if len(labels) < 2 {
+		return "", fmt.Errorf("%w: domain must contain at least two labels: %q", ErrInvalidInput, raw)
+	}
+	for _, lbl := range labels {
+		if !domainLabelRe.MatchString(lbl) {
+			return "", fmt.Errorf("%w: invalid domain label %q in %q", ErrInvalidInput, lbl, raw)
+		}
+	}
+	return d, nil
+}
+
+func validateMigrationPolicy(p MigrationPolicy) (MigrationPolicy, error) {
+	if p == "" {
+		return MigrationPolicyManualOnly, nil
+	}
+	switch p {
+	case MigrationPolicyManualOnly, MigrationPolicyAutoWithSnapshot, MigrationPolicyAuto:
+		return p, nil
+	default:
+		return "", fmt.Errorf("%w: unsupported migration policy %q", ErrInvalidInput, p)
+	}
+}
+
+func validatePort(port int) error {
+	if port == 0 {
+		return nil
+	}
+	if port < MinManagedPort || port > MaxManagedPort {
+		return fmt.Errorf("%w: port %d outside managed range %d-%d", ErrInvalidInput, port, MinManagedPort, MaxManagedPort)
+	}
+	return nil
+}
+
+func validateEnvKey(k string) error {
+	if strings.ContainsAny(k, "\n\r=;\x00 \t\"'`$") || !envKeyRegexp.MatchString(k) {
+		return fmt.Errorf("%w: invalid env key %q", ErrInvalidInput, k)
+	}
+	return nil
+}
+
+func validateDBEngineType(t DBEngineType) error {
+	switch t {
+	case DBEnginePostgres, DBEngineMySQL, DBEngineRedis, DBEngineValkey:
+		return nil
+	default:
+		return fmt.Errorf("%w: unsupported db engine type %q", ErrInvalidInput, t)
+	}
+}
+
+func (s *Service) requireAppScopeAndPerm(ctx context.Context, userID, perm string, app AppSpec) error {
+	if s.authz == nil {
+		return ErrForbidden
+	}
+	// Fail-closed IDOR check: out-of-scope callers MUST receive ErrNotFound (404), never leaking existence.
+	scope, err := s.authz.AllowedScope(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if !scope.Allows(app.ZoneID, app.SubzoneID) {
+		return ErrNotFound
+	}
+	ok, err := s.authz.CanAccess(ctx, userID, perm, app.ZoneID, app.SubzoneID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func (s *Service) loadSpecCached(ctx context.Context, appID string) (AppSpec, error) {
+	if s.cache != nil {
+		app, found, err := s.cache.GetOrLoadSpec(ctx, CacheKeySpec(appID), func(ctx context.Context) (AppSpec, bool, error) {
+			loaded, err := s.store.GetApp(ctx, appID)
+			if errors.Is(err, ErrNotFound) {
+				return AppSpec{}, false, nil
+			}
+			if err != nil {
+				return AppSpec{}, false, err
+			}
+			return loaded, true, nil
+		})
+		if err != nil {
+			return AppSpec{}, err
+		}
+		if !found {
+			return AppSpec{}, ErrNotFound
+		}
+		return app.Clone(), nil
+	}
+	return s.store.GetApp(ctx, appID)
+}
+
+// CreateApp validates inputs, checks authorization/domains/quotas, persists the AppSpec inside a tx,
+// and schedules post-commit cache invalidation for the spec and bound domains.
+func (s *Service) CreateApp(ctx context.Context, userID string, req CreateAppRequest) (AppSpec, error) {
+	if strings.TrimSpace(req.ZoneID) == "" || strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.ProviderID) == "" {
+		return AppSpec{}, fmt.Errorf("%w: zone_id, name, and provider_id are required", ErrInvalidInput)
+	}
+	if req.Slug == "" || !slugRegexp.MatchString(req.Slug) {
+		return AppSpec{}, fmt.Errorf("%w: invalid slug %q", ErrInvalidInput, req.Slug)
+	}
+	if err := validatePort(req.Port); err != nil {
+		return AppSpec{}, err
+	}
+	policy, err := validateMigrationPolicy(req.MigrationPolicy)
+	if err != nil {
+		return AppSpec{}, err
+	}
+
+	if s.authz == nil {
+		return AppSpec{}, ErrForbidden
+	}
+	var subzoneID *string
+	if req.SubzoneID != nil && strings.TrimSpace(*req.SubzoneID) != "" {
+		s := strings.TrimSpace(*req.SubzoneID)
+		subzoneID = &s
+	}
+	allowed, err := s.authz.CanAccess(ctx, userID, PermAppsWrite, req.ZoneID, subzoneID)
+	if err != nil {
+		return AppSpec{}, err
+	}
+	if !allowed {
+		return AppSpec{}, ErrForbidden
+	}
+
+	var primaryDomain string
+	if req.PrimaryDomain != "" {
+		primaryDomain, err = validateDomain(req.PrimaryDomain)
+		if err != nil {
+			return AppSpec{}, err
+		}
+	}
+	domains := make([]string, 0, len(req.Domains))
+	for _, raw := range req.Domains {
+		d, derr := validateDomain(raw)
+		if derr != nil {
+			return AppSpec{}, derr
+		}
+		domains = append(domains, d)
+	}
+
+	now := time.Now().UTC()
+	buildNode := req.BuildNodeID
+	if buildNode == "" {
+		buildNode = req.TargetNodeID
+	}
+	app := AppSpec{
+		ID:              newID("app"),
+		Name:            strings.TrimSpace(req.Name),
+		Slug:            req.Slug,
+		ZoneID:          req.ZoneID,
+		SubzoneID:       subzoneID,
+		BuildNodeID:     buildNode,
+		TargetNodeID:    req.TargetNodeID,
+		ProviderID:      strings.TrimSpace(req.ProviderID),
+		RuntimeVersion:  strings.TrimSpace(req.RuntimeVersion),
+		MigrationPolicy: policy,
+		Status:          AppStatusActive,
+		Port:            req.Port,
+		PrimaryDomain:   primaryDomain,
+		Domains:         domains,
+		Resources:       req.Resources,
+		StagingOfAppID:  req.StagingOfAppID,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}.Clone()
+
+	if s.quota != nil {
+		for _, d := range app.AllDomains() {
+			if err := s.quota.VerifyDomainAllowed(ctx, app.ZoneID, app.SubzoneID, d); err != nil {
+				return AppSpec{}, fmt.Errorf("%w: %v", ErrForbidden, err)
+			}
+		}
+		qReq := QuotaRequest{
+			Apps:          1,
+			CPUMillicores: app.Resources.CPUMillicores,
+			MemoryMB:      app.Resources.MemoryMB,
+			DiskGB:        app.Resources.DiskGB,
+		}
+		if err := s.quota.CheckQuotaHeadroom(ctx, app.ZoneID, app.SubzoneID, qReq); err != nil {
+			return AppSpec{}, fmt.Errorf("%w: %v", ErrQuotaExceeded, err)
+		}
+	}
+
+	err = s.txRunner.RunInTx(ctx, func(ctx context.Context, tx TxContext) error {
+		if err := s.store.CreateApp(ctx, app); err != nil {
+			return err
+		}
+		evictKeys := []string{CacheKeySpec(app.ID)}
+		for _, d := range app.AllDomains() {
+			evictKeys = append(evictKeys, CacheKeyDomain(d))
+		}
+		tx.DeferEvict(evictKeys, []string{CacheTagApp(app.ID)})
+		return nil
+	})
+	if err != nil {
+		return AppSpec{}, err
+	}
+	return app.Clone(), nil
+}
+
+// GetApp returns an application spec using two-tier caching while enforcing fail-closed 404 IDOR checks.
+func (s *Service) GetApp(ctx context.Context, userID, appID string) (AppSpec, error) {
+	app, err := s.loadSpecCached(ctx, appID)
+	if err != nil {
+		return AppSpec{}, err
+	}
+	if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsRead, app); err != nil {
+		return AppSpec{}, err
+	}
+	return app.Clone(), nil
+}
+
+// ListApps returns all applications strictly within the caller's authorized (zone_id, subzone_id) scope.
+func (s *Service) ListApps(ctx context.Context, userID string) ([]AppSpec, error) {
+	if s.authz == nil {
+		return nil, ErrForbidden
+	}
+	scope, err := s.authz.AllowedScope(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.store.ListAppsByScope(ctx, scope)
+}
+
+// UpdateApp applies partial mutations transactionally and evicts affected spec + domain keys post-commit.
+func (s *Service) UpdateApp(ctx context.Context, userID, appID string, req UpdateAppRequest) (AppSpec, error) {
+	existing, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return AppSpec{}, err
+	}
+	if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsWrite, existing); err != nil {
+		return AppSpec{}, err
+	}
+
+	updated := existing.Clone()
+	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" {
+			return AppSpec{}, fmt.Errorf("%w: name cannot be empty", ErrInvalidInput)
+		}
+		updated.Name = name
+	}
+	if req.BuildNodeID != nil {
+		updated.BuildNodeID = strings.TrimSpace(*req.BuildNodeID)
+	}
+	if req.TargetNodeID != nil {
+		updated.TargetNodeID = strings.TrimSpace(*req.TargetNodeID)
+	}
+	if req.RuntimeVersion != nil {
+		updated.RuntimeVersion = strings.TrimSpace(*req.RuntimeVersion)
+	}
+	if req.MigrationPolicy != nil {
+		p, perr := validateMigrationPolicy(*req.MigrationPolicy)
+		if perr != nil {
+			return AppSpec{}, perr
+		}
+		updated.MigrationPolicy = p
+	}
+	if req.Status != nil {
+		updated.Status = *req.Status
+	}
+	if req.Port != nil {
+		if err := validatePort(*req.Port); err != nil {
+			return AppSpec{}, err
+		}
+		updated.Port = *req.Port
+	}
+	if req.PrimaryDomain != nil {
+		if *req.PrimaryDomain == "" {
+			updated.PrimaryDomain = ""
+		} else {
+			d, derr := validateDomain(*req.PrimaryDomain)
+			if derr != nil {
+				return AppSpec{}, derr
+			}
+			updated.PrimaryDomain = d
+		}
+	}
+	if req.Domains != nil {
+		normalized := make([]string, 0, len(req.Domains))
+		for _, raw := range req.Domains {
+			d, derr := validateDomain(raw)
+			if derr != nil {
+				return AppSpec{}, derr
+			}
+			normalized = append(normalized, d)
+		}
+		updated.Domains = normalized
+	}
+	if req.Resources != nil {
+		updated.Resources = *req.Resources
+	}
+
+	if s.quota != nil && (req.PrimaryDomain != nil || req.Domains != nil) {
+		for _, d := range updated.AllDomains() {
+			if err := s.quota.VerifyDomainAllowed(ctx, updated.ZoneID, updated.SubzoneID, d); err != nil {
+				return AppSpec{}, fmt.Errorf("%w: %v", ErrForbidden, err)
+			}
+		}
+	}
+
+	updated.UpdatedAt = time.Now().UTC()
+
+	err = s.txRunner.RunInTx(ctx, func(ctx context.Context, tx TxContext) error {
+		if err := s.store.UpdateApp(ctx, updated); err != nil {
+			return err
+		}
+		evictKeys := []string{CacheKeySpec(updated.ID)}
+		seen := map[string]struct{}{}
+		for _, d := range append(existing.AllDomains(), updated.AllDomains()...) {
+			k := CacheKeyDomain(d)
+			if _, ok := seen[k]; !ok {
+				seen[k] = struct{}{}
+				evictKeys = append(evictKeys, k)
+			}
+		}
+		tx.DeferEvict(evictKeys, []string{CacheTagApp(updated.ID)})
+		return nil
+	})
+	if err != nil {
+		return AppSpec{}, err
+	}
+	return updated.Clone(), nil
+}
+
+// DeleteApp removes an app within caller's scope and evicts spec + domain cache keys post-commit.
+func (s *Service) DeleteApp(ctx context.Context, userID, appID string) error {
+	existing, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return err
+	}
+	if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsDelete, existing); err != nil {
+		return err
+	}
+	return s.txRunner.RunInTx(ctx, func(ctx context.Context, tx TxContext) error {
+		if err := s.store.DeleteApp(ctx, appID); err != nil {
+			return err
+		}
+		evictKeys := []string{CacheKeySpec(appID)}
+		for _, d := range existing.AllDomains() {
+			evictKeys = append(evictKeys, CacheKeyDomain(d))
+		}
+		tx.DeferEvict(evictKeys, []string{CacheTagApp(appID)})
+		return nil
+	})
+}
+
+// ResolveByDomain resolves an FQDN to its immutable DomainRouting record using apps:domain:v1:{fqdn}.
+func (s *Service) ResolveByDomain(ctx context.Context, fqdn string) (DomainRouting, error) {
+	norm := NormalizeDomain(fqdn)
+	if norm == "" {
+		return DomainRouting{}, ErrNotFound
+	}
+	if s.cache != nil {
+		route, found, err := s.cache.GetOrLoadDomain(ctx, CacheKeyDomain(norm), func(ctx context.Context) (DomainRouting, bool, error) {
+			loaded, err := s.store.ResolveDomain(ctx, norm)
+			if errors.Is(err, ErrNotFound) {
+				return DomainRouting{}, false, nil
+			}
+			if err != nil {
+				return DomainRouting{}, false, err
+			}
+			return loaded, true, nil
+		})
+		if err != nil {
+			return DomainRouting{}, err
+		}
+		if !found {
+			return DomainRouting{}, ErrNotFound
+		}
+		return route.Clone(), nil
+	}
+	return s.store.ResolveDomain(ctx, norm)
+}
+
+// SetSecrets encrypts env values with AES-256-GCM and persists only ciphertext at rest.
+func (s *Service) SetSecrets(ctx context.Context, userID, appID string, kv map[string]string) error {
+	if s.encryptor == nil {
+		return errors.New("applications: encryptor not configured")
+	}
+	app, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return err
+	}
+	if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsSecretsWrite, app); err != nil {
+		return err
+	}
+	now := time.Now().UTC()
+	records := make([]SecretRecord, 0, len(kv))
+	for k, v := range kv {
+		if err := validateEnvKey(k); err != nil {
+			return err
+		}
+		ct, err := s.encryptor.Encrypt([]byte(v))
+		if err != nil {
+			return fmt.Errorf("applications: encrypt secret %s: %w", k, err)
+		}
+		records = append(records, SecretRecord{
+			AppID:      appID,
+			Key:        k,
+			Ciphertext: ct,
+			UpdatedAt:  now,
+		})
+	}
+	return s.txRunner.RunInTx(ctx, func(ctx context.Context, tx TxContext) error {
+		if err := s.store.UpsertSecrets(ctx, appID, records); err != nil {
+			return err
+		}
+		tx.DeferEvict([]string{CacheKeySpec(appID)}, []string{CacheTagApp(appID)})
+		return nil
+	})
+}
+
+// ListSecretsMasked returns secret key metadata with masked values ("********") and never decrypts.
+func (s *Service) ListSecretsMasked(ctx context.Context, userID, appID string) ([]SecretMetadata, error) {
+	app, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsRead, app); err != nil {
+		return nil, err
+	}
+	records, err := s.store.ListSecretRecords(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SecretMetadata, 0, len(records))
+	for _, rec := range records {
+		out = append(out, SecretMetadata{
+			Key:         rec.Key,
+			MaskedValue: MaskedSecretValue,
+			UpdatedAt:   rec.UpdatedAt,
+		})
+	}
+	return out, nil
+}
+
+// GetDecryptedSecrets decrypts secret values directly from the store without ever touching L1/L2 cache.
+func (s *Service) GetDecryptedSecrets(ctx context.Context, userID, appID string) (map[string]string, error) {
+	if s.encryptor == nil {
+		return nil, errors.New("applications: encryptor not configured")
+	}
+	// Bypass cache completely on the secret decryption path.
+	app, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsSecretsRead, app); err != nil {
+		return nil, err
+	}
+	records, err := s.store.ListSecretRecords(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	plain := make(map[string]string, len(records))
+	for _, rec := range records {
+		pt, err := s.encryptor.Decrypt(rec.Ciphertext)
+		if err != nil {
+			return nil, fmt.Errorf("applications: decrypt secret %s: %w", rec.Key, err)
+		}
+		plain[rec.Key] = string(pt)
+	}
+	return plain, nil
+}
+
+// RegisterDBEngine registers a managed PostgreSQL/MySQL/Redis/Valkey engine (global_admin only)
+// with its admin DSN encrypted via AES-256-GCM.
+func (s *Service) RegisterDBEngine(ctx context.Context, userID string, req RegisterDBEngineRequest) (DBEngine, error) {
+	if s.authz == nil {
+		return DBEngine{}, ErrForbidden
+	}
+	scope, err := s.authz.AllowedScope(ctx, userID)
+	if err != nil {
+		return DBEngine{}, err
+	}
+	if !scope.All {
+		return DBEngine{}, ErrForbidden
+	}
+	ok, err := s.authz.CanAccess(ctx, userID, PermDBEngineManage, "", nil)
+	if err != nil {
+		return DBEngine{}, err
+	}
+	if !ok {
+		return DBEngine{}, ErrForbidden
+	}
+	if s.encryptor == nil {
+		return DBEngine{}, errors.New("applications: encryptor not configured")
+	}
+	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.AdminDSN) == "" {
+		return DBEngine{}, fmt.Errorf("%w: name and admin_dsn are required", ErrInvalidInput)
+	}
+	if err := validateDBEngineType(req.EngineType); err != nil {
+		return DBEngine{}, err
+	}
+
+	encDSN, err := s.encryptor.Encrypt([]byte(req.AdminDSN))
+	if err != nil {
+		return DBEngine{}, fmt.Errorf("applications: encrypt admin dsn: %w", err)
+	}
+	engine := DBEngine{
+		ID:             newID("dbe"),
+		Name:           strings.TrimSpace(req.Name),
+		EngineType:     req.EngineType,
+		Host:           strings.TrimSpace(req.Host),
+		MaskedAdminDSN: MaskedSecretValue,
+		CreatedBy:      userID,
+		CreatedAt:      time.Now().UTC(),
+	}
+	err = s.txRunner.RunInTx(ctx, func(ctx context.Context, _ TxContext) error {
+		return s.store.CreateDBEngine(ctx, DBEngineRecord{
+			Engine:            engine,
+			EncryptedAdminDSN: encDSN,
+		})
+	})
+	if err != nil {
+		return DBEngine{}, err
+	}
+	return engine, nil
+}
+
+// ListDBEngines lists registered managed DB/cache engines (credentials always masked).
+func (s *Service) ListDBEngines(ctx context.Context, userID string) ([]DBEngine, error) {
+	if s.authz == nil {
+		return nil, ErrForbidden
+	}
+	if _, err := s.authz.AllowedScope(ctx, userID); err != nil {
+		return nil, err
+	}
+	return s.store.ListDBEngines(ctx)
+}
+
+// AttachDB attaches a logical database/user profile to an application or staging app.
+func (s *Service) AttachDB(ctx context.Context, userID, appID string, req AttachDBRequest) (DBAttachment, error) {
+	if s.encryptor == nil {
+		return DBAttachment{}, errors.New("applications: encryptor not configured")
+	}
+	app, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return DBAttachment{}, err
+	}
+	if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsWrite, app); err != nil {
+		return DBAttachment{}, err
+	}
+	engineRec, err := s.store.GetDBEngine(ctx, req.EngineID)
+	if err != nil {
+		return DBAttachment{}, err
+	}
+	if !dbIdentRegexp.MatchString(req.LogicalDBName) || !dbIdentRegexp.MatchString(req.DBUser) {
+		return DBAttachment{}, fmt.Errorf("%w: invalid logical_db_name or db_user", ErrInvalidInput)
+	}
+	envPrefix := strings.TrimSpace(req.EnvPrefix)
+	if envPrefix == "" {
+		envPrefix = "DATABASE"
+	}
+	if err := validateEnvKey(envPrefix); err != nil {
+		return DBAttachment{}, err
+	}
+	if strings.TrimSpace(req.ConnectionDSN) == "" {
+		return DBAttachment{}, fmt.Errorf("%w: connection_dsn is required", ErrInvalidInput)
+	}
+	encDSN, err := s.encryptor.Encrypt([]byte(req.ConnectionDSN))
+	if err != nil {
+		return DBAttachment{}, fmt.Errorf("applications: encrypt connection dsn: %w", err)
+	}
+
+	att := DBAttachment{
+		ID:            newID("dba"),
+		AppID:         appID,
+		EngineID:      engineRec.Engine.ID,
+		EngineType:    engineRec.Engine.EngineType,
+		LogicalDBName: req.LogicalDBName,
+		DBUser:        req.DBUser,
+		EnvPrefix:     envPrefix,
+		MaskedDSN:     MaskedSecretValue,
+		CreatedAt:     time.Now().UTC(),
+	}
+	err = s.txRunner.RunInTx(ctx, func(ctx context.Context, tx TxContext) error {
+		if err := s.store.CreateDBAttachment(ctx, DBAttachmentRecord{
+			Attachment:   att,
+			EncryptedDSN: encDSN,
+		}); err != nil {
+			return err
+		}
+		tx.DeferEvict([]string{CacheKeySpec(appID)}, []string{CacheTagApp(appID)})
+		return nil
+	})
+	if err != nil {
+		return DBAttachment{}, err
+	}
+	return att, nil
+}
+
+// ListDBAttachments returns masked DB/cache attachment metadata for an app within caller's scope.
+func (s *Service) ListDBAttachments(ctx context.Context, userID, appID string) ([]DBAttachment, error) {
+	app, err := s.store.GetApp(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsRead, app); err != nil {
+		return nil, err
+	}
+	return s.store.ListDBAttachments(ctx, appID)
+}
+
+// CountDependentApps returns sorted IDs of active or paused apps using (nodeID, providerID, version).
+// Consumed by runtimes.RuntimeUsageCounter to block unsafe runtime uninstalls.
+func (s *Service) CountDependentApps(ctx context.Context, nodeID, providerID, version string) ([]string, error) {
+	return s.store.ListDependentApps(ctx, nodeID, providerID, version)
+}
