@@ -12,23 +12,31 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
+	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
+	agentserver "github.com/hosting-panel/hosting-panel/internal/agent/server"
 	"github.com/hosting-panel/hosting-panel/internal/modules/applications"
 	"github.com/hosting-panel/hosting-panel/internal/modules/identity"
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
+	"github.com/hosting-panel/hosting-panel/internal/modules/observability"
 	"github.com/hosting-panel/hosting-panel/internal/modules/runtimes"
 	"github.com/hosting-panel/hosting-panel/internal/modules/tenancy"
 	"github.com/hosting-panel/hosting-panel/internal/modules/workflows"
 	"github.com/hosting-panel/hosting-panel/internal/platform/config"
 	"github.com/hosting-panel/hosting-panel/internal/platform/db"
+	"github.com/hosting-panel/hosting-panel/internal/platform/httpkit"
 	"github.com/hosting-panel/hosting-panel/internal/platform/queue"
+	"github.com/hosting-panel/hosting-panel/web"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
@@ -1142,5 +1150,938 @@ func TestMainRunStartupLogsAndGracefulShutdown(t *testing.T) {
 	}
 }
 
-	// Clean end of server_test.go (all 7 real runtime providers registered in wire.go).
+func assertProblemJSON(t *testing.T, resp *http.Response, body []byte, wantStatus int, label string) {
+	t.Helper()
+	if resp.StatusCode != wantStatus {
+		t.Fatalf("%s: status=%d want %d body=%s", label, resp.StatusCode, wantStatus, string(body))
+	}
+	ct := resp.Header.Get("Content-Type")
+	if !strings.HasPrefix(ct, "application/problem+json") {
+		t.Fatalf("%s: expected Content-Type application/problem+json, got %q (body=%s)", label, ct, string(body))
+	}
+	var prob httpkit.ProblemDetail
+	if err := json.Unmarshal(body, &prob); err != nil {
+		t.Fatalf("%s: decode problem JSON: %v body=%s", label, err, string(body))
+	}
+	if prob.Status != wantStatus {
+		t.Fatalf("%s: problem status=%d want %d", label, prob.Status, wantStatus)
+	}
+}
+
+func TestSPAHandler(t *testing.T) {
+	const (
+		indexContent = "<!doctype html><html><body><div id=\"root\">SPA</div></body></html>"
+		jsContent    = "console.log('panel-app');"
+	)
+
+	bundleFS := fstest.MapFS{
+		".gitkeep":        &fstest.MapFile{Data: nil},
+		"index.html":      &fstest.MapFile{Data: []byte(indexContent), ModTime: time.Unix(1700000000, 0)},
+		"assets/app.js":   &fstest.MapFile{Data: []byte(jsContent), ModTime: time.Unix(1700000000, 0)},
+		"assets/main.css": &fstest.MapFile{Data: []byte("body{margin:0}"), ModTime: time.Unix(1700000000, 0)},
+		"favicon.ico":     &fstest.MapFile{Data: []byte("ICO"), ModTime: time.Unix(1700000000, 0)},
+	}
+
+	h := NewSPAHandler(bundleFS)
+
+	t.Run("HashedAssetsImmutable", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/assets/app.js", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		resp := rec.Result()
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /assets/app.js: status=%d body=%s", resp.StatusCode, string(body))
+		}
+		if got := resp.Header.Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+			t.Fatalf("GET /assets/app.js Cache-Control=%q, want immutable", got)
+		}
+		if string(body) != jsContent {
+			t.Fatalf("GET /assets/app.js body=%q, want %q", string(body), jsContent)
+		}
+
+		// Missing asset must return 404 no-store, NEVER index.html.
+		reqMiss := httptest.NewRequest(http.MethodGet, "/assets/does-not-exist.js", nil)
+		recMiss := httptest.NewRecorder()
+		h.ServeHTTP(recMiss, reqMiss)
+		respMiss := recMiss.Result()
+		bodyMiss, _ := io.ReadAll(respMiss.Body)
+		_ = respMiss.Body.Close()
+		assertProblemJSON(t, respMiss, bodyMiss, http.StatusNotFound, "GET /assets/does-not-exist.js")
+		assertNoStoreHeaders(t, respMiss, "GET /assets/does-not-exist.js")
+	})
+
+	t.Run("ClientSideRoutesFallbackToIndexWithNoStore", func(t *testing.T) {
+		routes := []string{
+			"/",
+			"/index.html",
+			"/wizard",
+			"/apps/123",
+			"/observability",
+			"/runtimes",
+			"/nodes",
+			"/tenancy",
+			"/login",
+		}
+		for _, p := range routes {
+			req := httptest.NewRequest(http.MethodGet, p, nil)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			resp := rec.Result()
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("GET %s: status=%d body=%s", p, resp.StatusCode, string(body))
+			}
+			assertNoStoreHeaders(t, resp, "GET "+p)
+			if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+				t.Fatalf("GET %s: expected text/html Content-Type, got %q", p, ct)
+			}
+			if string(body) != indexContent {
+				t.Fatalf("GET %s: expected index.html body, got %q", p, string(body))
+			}
+		}
+	})
+
+	t.Run("UnknownAPIRoutesReturn404JSONNeverIndexHTML", func(t *testing.T) {
+		for _, p := range []string{"/api", "/api/unknown", "/api/v1/does-not-exist"} {
+			req := httptest.NewRequest(http.MethodGet, p, nil)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			resp := rec.Result()
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+
+			assertProblemJSON(t, resp, body, http.StatusNotFound, "GET "+p)
+			assertNoStoreHeaders(t, resp, "GET "+p)
+			if strings.Contains(string(body), "<html") {
+				t.Fatalf("GET %s must never return index.html, got %s", p, string(body))
+			}
+		}
+	})
+
+	t.Run("RejectsPathTraversalAndHiddenFiles", func(t *testing.T) {
+		badRequests := []struct {
+			name    string
+			path    string
+			rawPath string
+		}{
+			{name: "dotdot_in_assets", path: "/assets/../../etc/passwd"},
+			{name: "encoded_dotdot", path: "/assets/../etc/passwd", rawPath: "/assets/%2e%2e/etc/passwd"},
+			{name: "root_dotdot", path: "/.."},
+			{name: "nul_byte", path: "/assets/app.js\x00.png"},
+			{name: "encoded_nul", path: "/assets/app.js", rawPath: "/assets/app.js%00.png"},
+			{name: "backslash", path: "/assets\\..\\secret"},
+		}
+		for _, tc := range badRequests {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.URL.Path = tc.path
+			req.URL.RawPath = tc.rawPath
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			resp := rec.Result()
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+
+			assertProblemJSON(t, resp, body, http.StatusBadRequest, tc.name)
+			assertNoStoreHeaders(t, resp, tc.name)
+			if strings.Contains(string(body), "<html") {
+				t.Fatalf("%s must never serve index.html, got %s", tc.name, string(body))
+			}
+		}
+
+		// .gitkeep placeholder must never be served as a static asset.
+		reqKeep := httptest.NewRequest(http.MethodGet, "/.gitkeep", nil)
+		recKeep := httptest.NewRecorder()
+		h.ServeHTTP(recKeep, reqKeep)
+		respKeep := recKeep.Result()
+		bodyKeep, _ := io.ReadAll(respKeep.Body)
+		_ = respKeep.Body.Close()
+		assertProblemJSON(t, respKeep, bodyKeep, http.StatusNotFound, "GET /.gitkeep")
+		assertNoStoreHeaders(t, respKeep, "GET /.gitkeep")
+	})
+
+	t.Run("MissingBundleReturns503NoStoreWithoutCrashing", func(t *testing.T) {
+		for name, fsys := range map[string]fstest.MapFS{
+			"gitkeep_only": {".gitkeep": &fstest.MapFile{Data: nil}},
+			"empty_fs":     {},
+		} {
+			missingHandler := NewSPAHandler(fsys)
+			req := httptest.NewRequest(http.MethodGet, "/wizard", nil)
+			rec := httptest.NewRecorder()
+			missingHandler.ServeHTTP(rec, req)
+			resp := rec.Result()
+			body, _ := io.ReadAll(resp.Body)
+			_ = resp.Body.Close()
+
+			if resp.StatusCode != http.StatusServiceUnavailable {
+				t.Fatalf("%s GET /wizard: status=%d want 503 body=%s", name, resp.StatusCode, string(body))
+			}
+			assertNoStoreHeaders(t, resp, name+" GET /wizard")
+		}
+
+		// nil fs.FS must also fail gracefully with 503 no-store.
+		nilHandler := NewSPAHandler(nil)
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		rec := httptest.NewRecorder()
+		nilHandler.ServeHTTP(rec, req)
+		resp := rec.Result()
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusServiceUnavailable {
+			t.Fatalf("nil fs GET /: status=%d want 503", resp.StatusCode)
+		}
+		assertNoStoreHeaders(t, resp, "nil fs GET /")
+	})
+}
+
+// --- Real Unix-Socket Node-Agent Backend Stubs for Live gRPC Tests ---
+
+type liveTestAgentBackend struct {
+	mu                 sync.Mutex
+	manageCalls        atomic.Int64
+	metricsCalls       atomic.Int64
+	streamLogCalls     atomic.Int64
+	lastAction         agentv1.ProcessAction
+	lastManageUnitName string
+}
+
+func (b *liveTestAgentBackend) ApplyServiceUnit(_ context.Context, req *agentv1.ApplyServiceUnitRequest) (*agentv1.ApplyServiceUnitResponse, error) {
+	return &agentv1.ApplyServiceUnitResponse{UnitName: req.GetUnitName()}, nil
+}
+
+func (b *liveTestAgentBackend) ManageProcess(_ context.Context, req *agentv1.ManageProcessRequest) (*agentv1.ManageProcessResponse, error) {
+	b.manageCalls.Add(1)
+	b.mu.Lock()
+	b.lastAction = req.GetAction()
+	b.lastManageUnitName = req.GetUnitName()
+	b.mu.Unlock()
+	return &agentv1.ManageProcessResponse{
+		UnitName:      req.GetUnitName(),
+		Status:        agentv1.ProcessStatus_PROCESS_STATUS_ACTIVE,
+		ActiveState:   "active",
+		SubState:      "running",
+		MainPid:       4242,
+		RestartCount:  1,
+		UptimeSeconds: 180,
+	}, nil
+}
+
+func (b *liveTestAgentBackend) GetMetrics(_ context.Context, req *agentv1.GetMetricsRequest) (*agentv1.GetMetricsResponse, error) {
+	n := b.metricsCalls.Add(1)
+	return &agentv1.GetMetricsResponse{
+		CpuUsageUsec:       uint64(500_000 + n*1000),
+		CpuUserUsec:        300_000,
+		CpuSystemUsec:      200_000,
+		MemoryCurrentBytes: 128 * 1024 * 1024,
+		MemoryMaxBytes:     512 * 1024 * 1024,
+		OomKillCount:       0,
+		PidsCurrent:        12,
+		DiskUsageBytes:     64 * 1024 * 1024,
+		ActiveState:        "active",
+		SubState:           "running",
+		RestartCount:       1,
+		CollectedAtUnixMs:  time.Now().UTC().UnixMilli(),
+	}, nil
+}
+
+func (b *liveTestAgentBackend) StreamLogs(_ context.Context, req *agentv1.StreamLogsRequest, emit func(*agentv1.LogChunk) error) error {
+	b.streamLogCalls.Add(1)
+	chunks := []*agentv1.LogChunk{
+		{
+			TimestampUnixMs: 1700000000000,
+			Source:          req.GetSource(),
+			Stream:          "stdout",
+			Line:            "booted app on live unix-socket node-agent",
+			UnitName:        req.GetUnitName(),
+		},
+		{
+			TimestampUnixMs: 1700000001000,
+			Source:          req.GetSource(),
+			Stream:          "stderr",
+			Line:            "ready to serve requests",
+			UnitName:        req.GetUnitName(),
+		},
+	}
+	for _, ch := range chunks {
+		if err := emit(ch); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func startRealUnixSocketNodeAgent(t *testing.T) (string, *liveTestAgentBackend) {
+	t.Helper()
+	sockDir, err := os.MkdirTemp("/tmp", "hp-agent-*")
+	if err != nil {
+		t.Fatalf("create short temp dir for unix socket: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sockPath := filepath.Join(sockDir, "agent.sock")
+
+	backend := &liveTestAgentBackend{}
+	srv := agentserver.New(agentserver.Dependencies{
+		Systemd: backend,
+		Cgroup:  backend,
+		Logs:    backend,
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	readyCh := make(chan string, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- agentserver.ListenAndServe(ctx, agentserver.ServerConfig{
+			UnixSocketPath: sockPath,
+			OnReady: func(addrs agentserver.BoundAddresses) {
+				readyCh <- addrs.UnixSocketPath
+			},
+		}, srv)
+	}()
+
+	select {
+	case bound := <-readyCh:
+		t.Cleanup(func() {
+			cancel()
+			<-errCh
+		})
+		return "unix://" + bound, backend
+	case err := <-errCh:
+		cancel()
+		t.Fatalf("start real unix-socket node-agent failed: %v", err)
+	case <-time.After(5 * time.Second):
+		cancel()
+		t.Fatal("timed out waiting for unix-socket node-agent to bind")
+	}
+	return "", nil
+}
+
+func TestObservabilityAndSPAEndToEnd(t *testing.T) {
+	pgDSN, pgPool := startEphemeralPostgres(t)
+	cacheURL, cacheClient := startEphemeralValkey(t, queue.PolicyAllKeysLRU, false)
+	queueURL, _ := startEphemeralValkey(t, queue.PolicyNoEviction, true)
+	kek := testMasterKEK(t)
+	agentAddr, agentBackend := startRealUnixSocketNodeAgent(t)
+
+	const (
+		adminEmail    = "obs-admin@panel.test"
+		adminPassword = "ObsAdminPassword!2026"
+	)
+	t.Setenv("BOOTSTRAP_ADMIN_EMAIL", adminEmail)
+	t.Setenv("BOOTSTRAP_ADMIN_PASSWORD", adminPassword)
+
+	cfg := config.Config{
+		ListenAddr:          "127.0.0.1:0",
+		DatabaseURL:         pgDSN,
+		CacheRedisURL:       cacheURL,
+		QueueRedisURL:       queueURL,
+		MasterKEK:           kek,
+		SessionCookieSecure: false,
+	}
+
+	buildCtx, cancelBuild := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancelBuild()
+
+	replicaA, err := BuildApp(buildCtx, cfg)
+	if err != nil {
+		t.Fatalf("BuildApp(Replica A): %v", err)
+	}
+	t.Cleanup(func() { _ = replicaA.Close(context.Background()) })
+
+	replicaB, err := BuildApp(buildCtx, cfg)
+	if err != nil {
+		t.Fatalf("BuildApp(Replica B): %v", err)
+	}
+	t.Cleanup(func() { _ = replicaB.Close(context.Background()) })
+
+	srvA := httptest.NewServer(replicaA.Handler())
+	t.Cleanup(srvA.Close)
+	srvB := httptest.NewServer(replicaB.Handler())
+	t.Cleanup(srvB.Close)
+
+	ctx := context.Background()
+	adminSess := mustLogin(t, srvA.URL, adminEmail, adminPassword)
+
+	// Create Zone Z1 + Subzones S1 and S2 + enroll node bound to our real Unix-socket node-agent!
+	resp, body := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/zones", &adminSess, "", tenancy.CreateZoneRequest{
+		Slug:           "obs-zone",
+		Name:           "Observability Zone",
+		AllowedDomains: []string{"obs.example", "*.obs.example"},
+		Quota:          tenancy.Quota{MaxApps: 20, CPUMillicores: 8000, MemoryMB: 16384, DiskGB: 200},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /api/v1/zones: status=%d body=%s", resp.StatusCode, string(body))
+	}
+	var zone1 tenancy.Zone
+	if err := json.Unmarshal(body, &zone1); err != nil {
+		t.Fatalf("decode zone1: %v", err)
+	}
+
+	resp, body = doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/zones/"+zone1.ID+"/subzones", &adminSess, "", tenancy.CreateSubzoneRequest{
+		Slug:           "alpha",
+		Name:           "Alpha Subzone",
+		AllowedDomains: []string{"*.alpha.obs.example"},
+		Quota:          tenancy.Quota{MaxApps: 5, CPUMillicores: 2000, MemoryMB: 4096, DiskGB: 50},
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST subzone alpha: status=%d body=%s", resp.StatusCode, string(body))
+	}
+	var sub1 tenancy.Subzone
+	if err := json.Unmarshal(body, &sub1); err != nil {
+		t.Fatalf("decode sub1: %v", err)
+	}
+
+	resp, body = doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/nodes", &adminSess, "", nodes.EnrollNodeRequest{
+		Name:    "node-unix-live",
+		Address: agentAddr,
+		Role:    nodes.RoleBoth,
+	})
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /api/v1/nodes: status=%d body=%s", resp.StatusCode, string(body))
+	}
+	var bundle nodes.EnrollmentBundle
+	if err := json.Unmarshal(body, &bundle); err != nil {
+		t.Fatalf("decode node bundle: %v", err)
+	}
+	nodeID := bundle.Node.ID
+
+	resp, body = doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/nodes/"+nodeID+"/heartbeat", &adminSess, "", nodes.HeartbeatRequest{
+		Status: nodes.StatusOnline,
+		OSInfo: nodes.OSInfo{Hostname: "node-unix-live", OSID: "ubuntu", OSVersionID: "24.04", Arch: "amd64", CgroupVersion: 2},
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("heartbeat: status=%d body=%s", resp.StatusCode, string(body))
+	}
+
+	createApp := func(req applications.CreateAppRequest) applications.AppSpec {
+		r, b := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/apps", &adminSess, "", req)
+		if r.StatusCode != http.StatusCreated {
+			t.Fatalf("create app %s: status=%d body=%s", req.Slug, r.StatusCode, string(b))
+		}
+		var spec applications.AppSpec
+		if err := json.Unmarshal(b, &spec); err != nil {
+			t.Fatalf("decode app spec: %v", err)
+		}
+		return spec
+	}
+
+	appDirect := createApp(applications.CreateAppRequest{
+		Name:          "Direct Root App",
+		Slug:          "direct-root",
+		ZoneID:        zone1.ID,
+		TargetNodeID:  nodeID,
+		ProviderID:    "go",
+		Port:          12010,
+		PrimaryDomain: "root.obs.example",
+		Resources:     applications.ResourceLimits{CPUMillicores: 500, MemoryMB: 512, DiskGB: 5, TasksMax: 128},
+	})
+	appSub1 := createApp(applications.CreateAppRequest{
+		Name:          "Alpha Service",
+		Slug:          "alpha-svc",
+		ZoneID:        zone1.ID,
+		SubzoneID:     strPtr(sub1.ID),
+		TargetNodeID:  nodeID,
+		ProviderID:    "nodejs",
+		Port:          12020,
+		PrimaryDomain: "api.alpha.obs.example",
+		Resources:     applications.ResourceLimits{CPUMillicores: 500, MemoryMB: 512, DiskGB: 5, TasksMax: 128},
+	})
+
+	createScopedUser := func(email, password string, binding tenancy.CreateRoleBindingRequest) apiSession {
+		u, err := replicaA.Identity().CreateUser(ctx, identity.CreateUserInput{
+			Email:       email,
+			DisplayName: email,
+			Password:    password,
+		})
+		if err != nil {
+			t.Fatalf("CreateUser(%s): %v", email, err)
+		}
+		binding.UserID = u.ID
+		r, b := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/role-bindings", &adminSess, "", binding)
+		if r.StatusCode != http.StatusCreated {
+			t.Fatalf("grant binding for %s: status=%d body=%s", email, r.StatusCode, string(b))
+		}
+		return mustLogin(t, srvA.URL, email, password)
+	}
+
+	sessZoneOnly := createScopedUser("obs-zone-only@obs.example", "ObsZonePass!123", tenancy.CreateRoleBindingRequest{
+		ScopeType: tenancy.ScopeZoneOnly,
+		ZoneID:    strPtr(zone1.ID),
+		Role:      tenancy.RoleOperator,
+	})
+	sessSub1Only := createScopedUser("obs-sub1-only@obs.example", "ObsSub1Pass!123", tenancy.CreateRoleBindingRequest{
+		ScopeType: tenancy.ScopeSubzoneOnly,
+		ZoneID:    strPtr(zone1.ID),
+		SubzoneID: strPtr(sub1.ID),
+		Role:      tenancy.RoleOperator,
+	})
+	sessCascadeViewer := createScopedUser("obs-viewer@obs.example", "ObsViewerPass!123", tenancy.CreateRoleBindingRequest{
+		ScopeType: tenancy.ScopeZoneCascade,
+		ZoneID:    strPtr(zone1.ID),
+		Role:      tenancy.RoleViewer,
+	})
+
+	// 1. Live GET /api/v1/wizard/schemas: L1-only, 0 L2 Valkey keys, all 7 runtimes present!
+	t.Run("WizardSchemasL1OnlyAll7Runtimes", func(t *testing.T) {
+		unauthResp, _ := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/wizard/schemas", nil, "", nil)
+		if unauthResp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated GET /api/v1/wizard/schemas: status=%d want 401", unauthResp.StatusCode)
+		}
+
+		r, b := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/wizard/schemas", &sessSub1Only, "", nil)
+		if r.StatusCode != http.StatusOK {
+			t.Fatalf("GET /api/v1/wizard/schemas: status=%d body=%s", r.StatusCode, string(b))
+		}
+		var catalog struct {
+			Steps    []observability.WizardStepDefinition `json:"steps"`
+			Runtimes []observability.RuntimeWizardSchema  `json:"runtimes"`
+		}
+		if err := json.Unmarshal(b, &catalog); err != nil {
+			t.Fatalf("decode wizard schemas: %v body=%s", err, string(b))
+		}
+		if len(catalog.Steps) != 10 {
+			t.Fatalf("expected 10 wizard steps, got %d", len(catalog.Steps))
+		}
+		seen := make(map[string]bool, len(catalog.Runtimes))
+		for _, rt := range catalog.Runtimes {
+			seen[rt.ProviderID] = true
+		}
+		for _, want := range []string{"php", "nodejs", "python", "go", "dotnet", "static", "proxy"} {
+			if !seen[want] {
+				t.Fatalf("wizard schemas missing runtime %q (got=%v)", want, seen)
+			}
+		}
+
+		// Second call hits L1 cache; verify strictly 0 L2 Valkey entries for wizard schemas.
+		r2, _ := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/wizard/schemas", &sessSub1Only, "", nil)
+		if r2.StatusCode != http.StatusOK {
+			t.Fatalf("repeat GET /api/v1/wizard/schemas: status=%d", r2.StatusCode)
+		}
+		exists, err := cacheClient.Exists(ctx, observability.CacheKeyWizardSchemas).Result()
+		if err != nil {
+			t.Fatalf("check L2 wizard key: %v", err)
+		}
+		if exists != 0 {
+			t.Fatalf("expected 0 L2 Valkey keys for %s (strict L1-only), got %d", observability.CacheKeyWizardSchemas, exists)
+		}
+		wizardKeys, err := cacheClient.Keys(ctx, "*wizard*").Result()
+		if err != nil {
+			t.Fatalf("scan L2 wizard keys: %v", err)
+		}
+		if len(wizardKeys) != 0 {
+			t.Fatalf("expected 0 L2 Valkey keys matching *wizard*, got %v", wizardKeys)
+		}
+	})
+
+	// 2. GET /api/v1/apps/{id}/metrics/summary?window=15m: cached hit + separate analytics tag telemetry:analytics:app:{id}.
+	t.Run("MetricsSummaryTwoTierCachedAndSeparateAnalyticsTag", func(t *testing.T) {
+		status200 := 200
+		status502 := 502
+		now := time.Now().UTC()
+		for i, rec := range []observability.ProbeResultRecord{
+			{ID: "prb_1", AppID: appSub1.ID, NodeID: nodeID, ProbeType: observability.ProbeTypeReadiness, Healthy: true, StatusCode: &status200, LatencyMS: 20, CheckedAt: now.Add(-2 * time.Minute)},
+			{ID: "prb_2", AppID: appSub1.ID, NodeID: nodeID, ProbeType: observability.ProbeTypeReadiness, Healthy: true, StatusCode: &status200, LatencyMS: 40, CheckedAt: now.Add(-1 * time.Minute)},
+			{ID: "prb_3", AppID: appSub1.ID, NodeID: nodeID, ProbeType: observability.ProbeTypeLiveness, Healthy: false, StatusCode: &status502, LatencyMS: 120, CheckedAt: now.Add(-30 * time.Second)},
+		} {
+			if err := replicaA.Observability().RecordProbeResult(ctx, rec); err != nil {
+				t.Fatalf("seed probe result %d: %v", i, err)
+			}
+		}
+
+		// Cross-scope IDOR must fail closed with 404 before cache lookup.
+		r404, _ := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/metrics/summary?window=15m", &sessZoneOnly, "", nil)
+		if r404.StatusCode != http.StatusNotFound {
+			t.Fatalf("cross-scope metrics/summary expected 404, got %d", r404.StatusCode)
+		}
+
+		beforeAgentMetrics := agentBackend.metricsCalls.Load()
+		r1, b1 := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/metrics/summary?window=15m", &sessSub1Only, "", nil)
+		if r1.StatusCode != http.StatusOK {
+			t.Fatalf("GET metrics/summary (miss): status=%d body=%s", r1.StatusCode, string(b1))
+		}
+		var sum1 observability.MetricsSummary
+		if err := json.Unmarshal(b1, &sum1); err != nil {
+			t.Fatalf("decode summary: %v body=%s", err, string(b1))
+		}
+		if sum1.AppID != appSub1.ID || sum1.Window != observability.Window15m || sum1.TotalSamples != 3 || sum1.Status5xxCount != 1 {
+			t.Fatalf("unexpected metrics summary: %+v", sum1)
+		}
+		if sum1.MemoryCurrentBytes != 128*1024*1024 || sum1.DiskUsageBytes != 64*1024*1024 {
+			t.Fatalf("expected live cgroup enrichment on cache miss, got %+v", sum1)
+		}
+		afterMissCalls := agentBackend.metricsCalls.Load()
+		if afterMissCalls != beforeAgentMetrics+1 {
+			t.Fatalf("expected exactly 1 agent GetMetrics call on cache miss, delta=%d", afterMissCalls-beforeAgentMetrics)
+		}
+
+		// Verify L2 Valkey key & separate analytics tag set telemetry:analytics:app:{id}.
+		summaryKey := observability.CacheKeyMetricsSummary(appSub1.ID, observability.Window15m)
+		exists, err := cacheClient.Exists(ctx, summaryKey).Result()
+		if err != nil || exists != 1 {
+			t.Fatalf("expected L2 key %q to exist, exists=%d err=%v", summaryKey, exists, err)
+		}
+		analyticsTagKey := "panel:cache:tag:v1:" + observability.CacheTagAnalyticsApp(appSub1.ID)
+		isMember, err := cacheClient.SIsMember(ctx, analyticsTagKey, summaryKey).Result()
+		if err != nil || !isMember {
+			t.Fatalf("expected %q to be tracked under analytics tag %q, isMember=%v err=%v", summaryKey, analyticsTagKey, isMember, err)
+		}
+
+		// Steady-state hit on Replica A AND Replica B (via L2 Valkey) must make 0 additional agent GetMetrics calls!
+		r2, b2 := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/metrics/summary?window=15m", &sessSub1Only, "", nil)
+		if r2.StatusCode != http.StatusOK {
+			t.Fatalf("GET metrics/summary (L1 hit): status=%d body=%s", r2.StatusCode, string(b2))
+		}
+		r3, b3 := doJSONRequest(t, http.MethodGet, srvB.URL+"/api/v1/apps/"+appSub1.ID+"/metrics/summary?window=15m", &sessSub1Only, "", nil)
+		if r3.StatusCode != http.StatusOK {
+			t.Fatalf("GET metrics/summary (Replica B L2 hit): status=%d body=%s", r3.StatusCode, string(b3))
+		}
+		if agentBackend.metricsCalls.Load() != afterMissCalls {
+			t.Fatalf("expected 0 extra agent calls on L1/L2 cache hits, got %d vs %d", agentBackend.metricsCalls.Load(), afterMissCalls)
+		}
+
+		// Live metrics endpoint NEVER caches and emits strict no-store.
+		rLive, bLive := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/metrics/live", &sessSub1Only, "", nil)
+		if rLive.StatusCode != http.StatusOK {
+			t.Fatalf("GET metrics/live: status=%d body=%s", rLive.StatusCode, string(bLive))
+		}
+		assertNoStoreHeaders(t, rLive, "GET /api/v1/apps/{id}/metrics/live")
+		if agentBackend.metricsCalls.Load() != afterMissCalls+1 {
+			t.Fatalf("expected metrics/live to invoke node-agent directly without cache")
+		}
+
+		// Verify post-commit analytics tag eviction + cross-replica L1 invalidation on RecordProbeResult.
+		beforeRemoteInv := replicaB.invalidator.RemoteInvalidationsCount()
+		if err := replicaA.Observability().RecordProbeResult(ctx, observability.ProbeResultRecord{
+			ID:         "prb_4",
+			AppID:      appSub1.ID,
+			NodeID:     nodeID,
+			ProbeType:  observability.ProbeTypeReadiness,
+			Healthy:    true,
+			StatusCode: &status200,
+			LatencyMS:  15,
+			CheckedAt:  time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("record probe result 4: %v", err)
+		}
+		existsAfterEvict, err := cacheClient.Exists(ctx, summaryKey).Result()
+		if err != nil || existsAfterEvict != 0 {
+			t.Fatalf("expected L2 key %q evicted post-commit on RecordProbeResult, exists=%d err=%v", summaryKey, existsAfterEvict, err)
+		}
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			if replicaB.invalidator.RemoteInvalidationsCount() > beforeRemoteInv {
+				break
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+		if replicaB.invalidator.RemoteInvalidationsCount() <= beforeRemoteInv {
+			t.Fatalf("Replica B did not receive cross-replica L1 invalidation for analytics tag")
+		}
+		r4, b4 := doJSONRequest(t, http.MethodGet, srvB.URL+"/api/v1/apps/"+appSub1.ID+"/metrics/summary?window=15m", &sessSub1Only, "", nil)
+		if r4.StatusCode != http.StatusOK {
+			t.Fatalf("GET metrics/summary after eviction on Replica B: status=%d body=%s", r4.StatusCode, string(b4))
+		}
+		var sum4 observability.MetricsSummary
+		if err := json.Unmarshal(b4, &sum4); err != nil {
+			t.Fatalf("decode summary after eviction: %v", err)
+		}
+		if sum4.TotalSamples != 4 {
+			t.Fatalf("expected refreshed TotalSamples=4 on Replica B after analytics tag eviction, got %d", sum4.TotalSamples)
+		}
+	})
+
+	// 3. GET /api/v1/alerts/active & GET/POST/DELETE /api/v1/alert-rules (no-store, encrypted config, fail-closed 404 cross-scope).
+	t.Run("AlertsAndAlertRulesNoStoreAndCrossScope404", func(t *testing.T) {
+		summaryKey := observability.CacheKeyMetricsSummary(appSub1.ID, observability.Window15m)
+		const secretWebhook = "https://hooks.slack.test/services/T000/B000/VERY_SECRET_TOKEN"
+
+		// Cross-scope create MUST return 404 fail-closed with no-store.
+		r404, _ := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/alert-rules", &sessZoneOnly, "", observability.CreateAlertRuleRequest{
+			AppID:       strPtr(appSub1.ID),
+			Name:        "Cross Scope Attempt",
+			RuleType:    observability.RuleTypeCrashLoop,
+			ChannelType: observability.ChannelWebhook,
+		})
+		if r404.StatusCode != http.StatusNotFound {
+			t.Fatalf("cross-scope POST /api/v1/alert-rules expected 404, got %d", r404.StatusCode)
+		}
+		assertNoStoreHeaders(t, r404, "POST /api/v1/alert-rules (404)")
+
+		// Viewer create MUST return 403 Forbidden with no-store.
+		r403, _ := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/alert-rules", &sessCascadeViewer, "", observability.CreateAlertRuleRequest{
+			AppID:       strPtr(appSub1.ID),
+			Name:        "Viewer Attempt",
+			RuleType:    observability.RuleTypeCrashLoop,
+			ChannelType: observability.ChannelWebhook,
+		})
+		if r403.StatusCode != http.StatusForbidden {
+			t.Fatalf("viewer POST /api/v1/alert-rules expected 403, got %d", r403.StatusCode)
+		}
+		assertNoStoreHeaders(t, r403, "POST /api/v1/alert-rules (403)")
+
+		// Authorized create encrypts channel_config at rest and never returns plaintext secret.
+		rCreate, bCreate := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/alert-rules", &sessSub1Only, "", observability.CreateAlertRuleRequest{
+			AppID:         strPtr(appSub1.ID),
+			Name:          "Alpha OOM Watch",
+			RuleType:      observability.RuleTypeOOMKill,
+			Threshold:     json.RawMessage(`{"max_ooms":1}`),
+			ChannelType:   observability.ChannelSlack,
+			ChannelConfig: json.RawMessage(`{"webhook_url":"` + secretWebhook + `"}`),
+		})
+		if rCreate.StatusCode != http.StatusCreated {
+			t.Fatalf("POST /api/v1/alert-rules: status=%d body=%s", rCreate.StatusCode, string(bCreate))
+		}
+		assertNoStoreHeaders(t, rCreate, "POST /api/v1/alert-rules")
+		if strings.Contains(string(bCreate), secretWebhook) {
+			t.Fatalf("POST /api/v1/alert-rules leaked secret channel_config: %s", string(bCreate))
+		}
+		var createdRule observability.AlertRule
+		if err := json.Unmarshal(bCreate, &createdRule); err != nil || createdRule.ID == "" || !createdRule.HasChannelConfig {
+			t.Fatalf("unexpected created alert rule: err=%v rule=%+v", err, createdRule)
+		}
+
+		// Verify AES-256-GCM ciphertext stored in telemetry_alert_rules.
+		var rawCT []byte
+		if err := pgPool.QueryRow(ctx, `SELECT channel_config_ciphertext FROM telemetry_alert_rules WHERE id = $1`, createdRule.ID).Scan(&rawCT); err != nil {
+			t.Fatalf("query channel_config_ciphertext: %v", err)
+		}
+		if len(rawCT) == 0 || bytes.Contains(rawCT, []byte(secretWebhook)) {
+			t.Fatalf("expected encrypted channel_config_ciphertext in PostgreSQL")
+		}
+
+		// Verify separate analytics tag: creating alert rule MUST NOT evict metrics summary cache!
+		exists, err := cacheClient.Exists(ctx, summaryKey).Result()
+		if err != nil || exists != 1 {
+			t.Fatalf("creating alert rule must NOT flush analytics summary key %q (exists=%d err=%v)", summaryKey, exists, err)
+		}
+
+		// GET /api/v1/alert-rules scoped cleanly.
+		rListSub1, bListSub1 := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/alert-rules", &sessSub1Only, "", nil)
+		if rListSub1.StatusCode != http.StatusOK {
+			t.Fatalf("GET /api/v1/alert-rules (sub1): status=%d body=%s", rListSub1.StatusCode, string(bListSub1))
+		}
+		assertNoStoreHeaders(t, rListSub1, "GET /api/v1/alert-rules (sub1)")
+		var sub1Rules []observability.AlertRule
+		if err := json.Unmarshal(bListSub1, &sub1Rules); err != nil || len(sub1Rules) != 1 || sub1Rules[0].ID != createdRule.ID {
+			t.Fatalf("expected 1 rule for sub1, got err=%v rules=%+v", err, sub1Rules)
+		}
+
+		rListZone, bListZone := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/alert-rules", &sessZoneOnly, "", nil)
+		if rListZone.StatusCode != http.StatusOK {
+			t.Fatalf("GET /api/v1/alert-rules (zone_only): status=%d body=%s", rListZone.StatusCode, string(bListZone))
+		}
+		assertNoStoreHeaders(t, rListZone, "GET /api/v1/alert-rules (zone_only)")
+		var zoneRules []observability.AlertRule
+		if err := json.Unmarshal(bListZone, &zoneRules); err != nil || len(zoneRules) != 0 {
+			t.Fatalf("zone_only must NOT see subzone alert rules, got err=%v rules=%+v", err, zoneRules)
+		}
+
+		// Seed active alerts for appSub1 and appDirect in telemetry_alerts.
+		if _, err := pgPool.Exec(ctx, `
+			INSERT INTO telemetry_alerts (id, rule_id, app_id, node_id, severity, status, summary, details_json, fired_at)
+			VALUES
+				('alt_sub1_1', $1, $2, $3, 'critical', 'active', 'Alpha OOM detected', '{}', NOW()),
+				('alt_direct_1', NULL, $4, $3, 'warning', 'active', 'Direct high latency', '{}', NOW())
+		`, createdRule.ID, appSub1.ID, nodeID, appDirect.ID); err != nil {
+			t.Fatalf("seed telemetry_alerts: %v", err)
+		}
+
+		rAlertsSub1, bAlertsSub1 := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/alerts/active", &sessSub1Only, "", nil)
+		if rAlertsSub1.StatusCode != http.StatusOK {
+			t.Fatalf("GET /api/v1/alerts/active (sub1): status=%d body=%s", rAlertsSub1.StatusCode, string(bAlertsSub1))
+		}
+		assertNoStoreHeaders(t, rAlertsSub1, "GET /api/v1/alerts/active (sub1)")
+		var sub1Alerts []observability.Alert
+		if err := json.Unmarshal(bAlertsSub1, &sub1Alerts); err != nil || len(sub1Alerts) != 1 || sub1Alerts[0].ID != "alt_sub1_1" {
+			t.Fatalf("sub1 expected only alt_sub1_1, got err=%v alerts=%+v", err, sub1Alerts)
+		}
+
+		// Cross-scope app_id filter on /alerts/active fails closed with 404.
+		rAlertsIDOR, _ := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/alerts/active?app_id="+appDirect.ID, &sessSub1Only, "", nil)
+		if rAlertsIDOR.StatusCode != http.StatusNotFound {
+			t.Fatalf("cross-scope GET /api/v1/alerts/active?app_id=... expected 404, got %d", rAlertsIDOR.StatusCode)
+		}
+		assertNoStoreHeaders(t, rAlertsIDOR, "GET /api/v1/alerts/active (404 IDOR)")
+
+		// DELETE /api/v1/alert-rules/{id}: cross-scope 404, viewer 403, authorized 204.
+		rDelIDOR, _ := doJSONRequest(t, http.MethodDelete, srvA.URL+"/api/v1/alert-rules/"+createdRule.ID, &sessZoneOnly, "", nil)
+		if rDelIDOR.StatusCode != http.StatusNotFound {
+			t.Fatalf("cross-scope DELETE alert-rule expected 404, got %d", rDelIDOR.StatusCode)
+		}
+		assertNoStoreHeaders(t, rDelIDOR, "DELETE /api/v1/alert-rules/{id} (404)")
+
+		rDelViewer, _ := doJSONRequest(t, http.MethodDelete, srvA.URL+"/api/v1/alert-rules/"+createdRule.ID, &sessCascadeViewer, "", nil)
+		if rDelViewer.StatusCode != http.StatusForbidden {
+			t.Fatalf("viewer DELETE alert-rule expected 403, got %d", rDelViewer.StatusCode)
+		}
+		assertNoStoreHeaders(t, rDelViewer, "DELETE /api/v1/alert-rules/{id} (403)")
+
+		rDelOK, bDelOK := doJSONRequest(t, http.MethodDelete, srvA.URL+"/api/v1/alert-rules/"+createdRule.ID, &sessSub1Only, "", nil)
+		if rDelOK.StatusCode != http.StatusNoContent {
+			t.Fatalf("DELETE /api/v1/alert-rules/%s: status=%d body=%s", createdRule.ID, rDelOK.StatusCode, string(bDelOK))
+		}
+		assertNoStoreHeaders(t, rDelOK, "DELETE /api/v1/alert-rules/{id}")
+	})
+
+	// 4. Real Unix-socket node-agent live process status/controls, SSE logs stream, and deployment progress SSE stream.
+	t.Run("ProcessStatusLogsAndDeploymentStreamsOverLiveUnixSocketAgent", func(t *testing.T) {
+		// Cross-scope process status fails closed with 404 + no-store and 0 agent calls.
+		beforeManage := agentBackend.manageCalls.Load()
+		r404, _ := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/process/status", &sessZoneOnly, "", nil)
+		if r404.StatusCode != http.StatusNotFound {
+			t.Fatalf("cross-scope process/status expected 404, got %d", r404.StatusCode)
+		}
+		assertNoStoreHeaders(t, r404, "GET process/status (404)")
+		if agentBackend.manageCalls.Load() != beforeManage {
+			t.Fatalf("cross-scope process/status must NOT call node-agent")
+		}
+
+		// Authorized live GET /api/v1/apps/{id}/process/status over real Unix socket!
+		rStat, bStat := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/process/status", &sessSub1Only, "", nil)
+		if rStat.StatusCode != http.StatusOK {
+			t.Fatalf("GET process/status: status=%d body=%s", rStat.StatusCode, string(bStat))
+		}
+		assertNoStoreHeaders(t, rStat, "GET /api/v1/apps/{id}/process/status")
+		var procStatus observability.ProcessStatus
+		if err := json.Unmarshal(bStat, &procStatus); err != nil {
+			t.Fatalf("decode process status: %v body=%s", err, string(bStat))
+		}
+		if procStatus.Status != "ACTIVE" || procStatus.MainPID != 4242 || procStatus.AppID != appSub1.ID {
+			t.Fatalf("unexpected live process status: %+v", procStatus)
+		}
+
+		// POST /api/v1/apps/{id}/process/restart (viewer 403, operator 200 over real Unix socket).
+		rViewerRestart, _ := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/process/restart", &sessCascadeViewer, "", nil)
+		if rViewerRestart.StatusCode != http.StatusForbidden {
+			t.Fatalf("viewer POST process/restart expected 403, got %d", rViewerRestart.StatusCode)
+		}
+		assertNoStoreHeaders(t, rViewerRestart, "POST process/restart (403)")
+
+		rRestart, bRestart := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/process/restart", &sessSub1Only, "", nil)
+		if rRestart.StatusCode != http.StatusOK {
+			t.Fatalf("POST process/restart: status=%d body=%s", rRestart.StatusCode, string(bRestart))
+		}
+		assertNoStoreHeaders(t, rRestart, "POST process/restart")
+
+		// Cross-scope SSE logs stream fails closed with 404 + no-store before SSE headers.
+		rLog404, _ := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/logs/stream?source=journald&follow=false", &sessZoneOnly, "", nil)
+		if rLog404.StatusCode != http.StatusNotFound {
+			t.Fatalf("cross-scope logs/stream expected 404, got %d", rLog404.StatusCode)
+		}
+		assertNoStoreHeaders(t, rLog404, "GET logs/stream (404)")
+
+		// Authorized SSE GET /api/v1/apps/{id}/logs/stream over real Unix socket!
+		rLog, bLog := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/logs/stream?source=journald&tail=20&follow=false", &sessSub1Only, "", nil)
+		if rLog.StatusCode != http.StatusOK {
+			t.Fatalf("GET logs/stream: status=%d body=%s", rLog.StatusCode, string(bLog))
+		}
+		assertNoStoreHeaders(t, rLog, "GET /api/v1/apps/{id}/logs/stream")
+		if ct := rLog.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+			t.Fatalf("expected text/event-stream Content-Type, got %q", ct)
+		}
+		if buf := rLog.Header.Get("X-Accel-Buffering"); buf != "no" {
+			t.Fatalf("expected X-Accel-Buffering: no, got %q", buf)
+		}
+		if !strings.Contains(string(bLog), "event: log") || !strings.Contains(string(bLog), "booted app on live unix-socket node-agent") {
+			t.Fatalf("unexpected SSE log stream payload: %s", string(bLog))
+		}
+
+		// Live GET /api/v1/deployments/{id}/stream wired via obsWorkflowReaderAdapter!
+		rDep, bDep := doJSONRequest(t, http.MethodPost, srvA.URL+"/api/v1/apps/"+appSub1.ID+"/deploy", &sessSub1Only, "", workflows.DeployRequest{
+			IdempotencyKey: "obs-stream-deploy-001",
+			GitRef:         "main",
+		})
+		if rDep.StatusCode != http.StatusAccepted {
+			t.Fatalf("POST deploy: status=%d body=%s", rDep.StatusCode, string(bDep))
+		}
+		var wf workflows.Workflow
+		if err := json.Unmarshal(bDep, &wf); err != nil {
+			t.Fatalf("decode workflow: %v", err)
+		}
+		// Mark workflow terminal with a checkpointed step so SSE emits progress and closes cleanly.
+		if _, err := pgPool.Exec(ctx, `UPDATE orchestrator_workflows SET status = 'succeeded', current_stage = 'POST_DEPLOY_PRUNE' WHERE id = $1`, wf.ID); err != nil {
+			t.Fatalf("update workflow terminal status: %v", err)
+		}
+		if _, err := pgPool.Exec(ctx, `
+			INSERT INTO orchestrator_workflow_steps (id, workflow_id, stage_name, status, attempt, output_json, started_at, finished_at)
+			VALUES ($1, $2, 'ATOMIC_CUTOVER', 'succeeded', 1, '{"ok":true}', NOW(), NOW())
+		`, wf.ID+":ATOMIC_CUTOVER:1", wf.ID); err != nil {
+			t.Fatalf("seed workflow step: %v", err)
+		}
+
+		rDep404, _ := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/deployments/"+wf.ID+"/stream", &sessZoneOnly, "", nil)
+		if rDep404.StatusCode != http.StatusNotFound {
+			t.Fatalf("cross-scope deployments/{id}/stream expected 404, got %d", rDep404.StatusCode)
+		}
+		assertNoStoreHeaders(t, rDep404, "GET deployments/{id}/stream (404)")
+
+		rDepStream, bDepStream := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/deployments/"+wf.ID+"/stream", &sessSub1Only, "", nil)
+		if rDepStream.StatusCode != http.StatusOK {
+			t.Fatalf("GET deployments/{id}/stream: status=%d body=%s", rDepStream.StatusCode, string(bDepStream))
+		}
+		assertNoStoreHeaders(t, rDepStream, "GET deployments/{id}/stream")
+		if ct := rDepStream.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
+			t.Fatalf("expected text/event-stream, got %q", ct)
+		}
+		if !strings.Contains(string(bDepStream), "event: progress") || !strings.Contains(string(bDepStream), "ATOMIC_CUTOVER") {
+			t.Fatalf("unexpected deployment stream payload: %s", string(bDepStream))
+		}
+	})
+
+	// 5. Verify live server mounted SPA & /api/... 404 JSON (never shadowed by index.html!).
+	t.Run("MountedSPAAndUnknownAPI404JSON", func(t *testing.T) {
+		// Unauthenticated AND authenticated unknown /api/v1/* and /api/* MUST return 404 RFC 9457 JSON with no-store.
+		for _, tc := range []struct {
+			label string
+			url   string
+			sess  *apiSession
+		}{
+			{label: "unauth /api/v1/does-not-exist", url: srvA.URL + "/api/v1/does-not-exist", sess: nil},
+			{label: "auth /api/v1/does-not-exist", url: srvA.URL + "/api/v1/does-not-exist", sess: &sessSub1Only},
+			{label: "unauth /api/does-not-exist", url: srvA.URL + "/api/does-not-exist", sess: nil},
+		} {
+			r, b := doJSONRequest(t, http.MethodGet, tc.url, tc.sess, "", nil)
+			assertProblemJSON(t, r, b, http.StatusNotFound, tc.label)
+			assertNoStoreHeaders(t, r, tc.label)
+			if strings.Contains(string(b), "<html") {
+				t.Fatalf("%s must never return index.html, got %s", tc.label, string(b))
+			}
+		}
+
+		// Real protected API route without auth MUST still return 401 Unauthorized.
+		r401, _ := doJSONRequest(t, http.MethodGet, srvA.URL+"/api/v1/apps", nil, "", nil)
+		if r401.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated GET /api/v1/apps expected 401, got %d", r401.StatusCode)
+		}
+
+		// SPA route on live server returns 200 (when bundle built) or 503 (Go-only build), ALWAYS with no-store.
+		rWizard, _ := doJSONRequest(t, http.MethodGet, srvA.URL+"/wizard", nil, "", nil)
+		wantStatus := http.StatusServiceUnavailable
+		if web.HasBundle() {
+			wantStatus = http.StatusOK
+		}
+		if rWizard.StatusCode != wantStatus {
+			t.Fatalf("GET /wizard on live server: status=%d want %d (HasBundle=%v)", rWizard.StatusCode, wantStatus, web.HasBundle())
+		}
+		assertNoStoreHeaders(t, rWizard, "GET /wizard")
+
+		// Encoded path traversal on live server MUST return 400 JSON with no-store (never 301 -> index.html).
+		clientNoRedirect := &http.Client{
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+		rTrav, err := clientNoRedirect.Get(srvA.URL + "/assets/%2e%2e/etc/passwd")
+		if err != nil {
+			t.Fatalf("GET traversal: %v", err)
+		}
+		bTrav, _ := io.ReadAll(rTrav.Body)
+		_ = rTrav.Body.Close()
+		assertProblemJSON(t, rTrav, bTrav, http.StatusBadRequest, "GET /assets/%2e%2e/etc/passwd")
+		assertNoStoreHeaders(t, rTrav, "GET /assets/%2e%2e/etc/passwd")
+	})
+}
+
 

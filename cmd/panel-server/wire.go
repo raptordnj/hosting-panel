@@ -25,6 +25,9 @@ import (
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
 	nodeshttp "github.com/hosting-panel/hosting-panel/internal/modules/nodes/http"
 	nodesrepo "github.com/hosting-panel/hosting-panel/internal/modules/nodes/repo"
+	"github.com/hosting-panel/hosting-panel/internal/modules/observability"
+	observabilityhttp "github.com/hosting-panel/hosting-panel/internal/modules/observability/http"
+	observabilityrepo "github.com/hosting-panel/hosting-panel/internal/modules/observability/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/runtimes"
 	runtimeshttp "github.com/hosting-panel/hosting-panel/internal/modules/runtimes/http"
 	runtimeproviders "github.com/hosting-panel/hosting-panel/internal/modules/runtimes/providers"
@@ -43,6 +46,7 @@ import (
 	"github.com/hosting-panel/hosting-panel/internal/platform/httpkit"
 	"github.com/hosting-panel/hosting-panel/internal/platform/queue"
 	orchrepo "github.com/hosting-panel/hosting-panel/internal/services/orchestrator/repo"
+	"github.com/hosting-panel/hosting-panel/web"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
@@ -65,6 +69,7 @@ type App struct {
 	runtimesSvc     *runtimes.Service
 	appsSvc         *applications.Service
 	workflowsSvc    *workflows.Service
+	obsSvc          *observability.Service
 
 	handler   http.Handler
 	closed    atomic.Bool
@@ -73,9 +78,9 @@ type App struct {
 }
 
 // BuildApp validates configuration, verifies Dual Valkey isolation policies, runs idempotent
-// PostgreSQL migrations, starts cross-replica L1 cache Pub/Sub invalidation, wires all 6
+// PostgreSQL migrations, starts cross-replica L1 cache Pub/Sub invalidation, wires all 7
 // Modular Monolith modules via explicit constructor DI, optionally seeds the bootstrap admin,
-// and mounts the unified HTTP handler.
+// and mounts the unified HTTP API + embedded SPA handler.
 func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 	if err := validateBuildConfig(cfg); err != nil {
 		return nil, err
@@ -248,6 +253,23 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		ReleaseLookup: newWorkflowReleaseLookupAdapter(orchStore),
 	})
 
+	// 7. Observability module (PostgreSQL telemetry store + two-tier metrics cache + L1-only wizard schemas + live agent & workflow streams + AES-256-GCM alert configs).
+	obsStore := observabilityrepo.NewPostgresStore(pool)
+	obsTxRunner := observabilityrepo.NewTxRunner(txMgr)
+	obsMetricsCache := observabilityrepo.NewMetricsCacheAdapter(twoTierCache, invalidator, observabilityrepo.MetricsCacheOptions{})
+	obsWizardCache := observabilityrepo.NewWizardCacheAdapter(twoTierCache, observabilityrepo.WizardCacheOptions{})
+	obsSvc := observability.NewService(observability.Dependencies{
+		Store:        obsStore,
+		Authorizer:   newObsAuthorizerAdapter(tenancyAuthz),
+		AppLookup:    newObsAppScopeLookupAdapter(appsSvc, appsStore, appsCache),
+		Agent:        newObsNodeAgentAdapter(nodesSvc, agentDialer),
+		Workflows:    newObsWorkflowReaderAdapter(orchStore, workflowsStore),
+		MetricsCache: obsMetricsCache,
+		WizardCache:  obsWizardCache,
+		TxRunner:     obsTxRunner,
+		Encryptor:    encryptor,
+	})
+
 	// Optional idempotent bootstrap admin seeding.
 	if err := seedBootstrapAdminIfConfigured(ctx, identityRepo, identitySvc, tenancyRepo, tenancyTxRunner); err != nil {
 		cleanupOnErr()
@@ -268,6 +290,7 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		runtimesSvc:     runtimesSvc,
 		appsSvc:         appsSvc,
 		workflowsSvc:    workflowsSvc,
+		obsSvc:          obsSvc,
 	}
 	app.handler = app.buildHTTPHandler(cfg, tenancyAuthz)
 	return app, nil
@@ -313,6 +336,9 @@ func (a *App) Applications() *applications.Service { return a.appsSvc }
 
 // Workflows returns the wired workflows module Service.
 func (a *App) Workflows() *workflows.Service { return a.workflowsSvc }
+
+// Observability returns the wired observability module Service.
+func (a *App) Observability() *observability.Service { return a.obsSvc }
 
 // Close gracefully terminates the L1 Pub/Sub subscriber and closes Valkey and PostgreSQL pools.
 func (a *App) Close(_ context.Context) error {
@@ -367,13 +393,63 @@ func (a *App) buildHTTPHandler(cfg config.Config, tenancyAuthz tenancy.Authorize
 	runtimeshttp.RegisterRoutes(authedMux, a.runtimesSvc)
 	appshttp.RegisterRoutes(authedMux, a.appsSvc)
 	workflowshttp.RegisterRoutes(authedMux, a.workflowsSvc)
+	observabilityhttp.RegisterRoutes(authedMux, a.obsSvc)
 
 	authMiddleware := identityhttp.AuthMiddleware(a.identitySvc)
 	protectedAPI := authOrNodeMTLSMiddleware(authMiddleware, authedMux)
-	rootMux.Handle("/api/v1/", protectedAPI)
+	protectedMethodNotAllowed := authOrNodeMTLSMiddleware(authMiddleware, httpkit.NoStoreMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h, _ := authedMux.Handler(r)
+		probe := newStatusProbeWriter()
+		h.ServeHTTP(probe, r)
+		if allow := probe.Header().Get("Allow"); allow != "" {
+			w.Header().Set("Allow", allow)
+		}
+		httpkit.WriteProblem(w, http.StatusMethodNotAllowed, "Method Not Allowed", "method not allowed")
+	})))
 
-	return sensitiveNoStoreMiddleware(rootMux)
+	rootMux.Handle("/api/v1/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h, pattern := authedMux.Handler(r)
+		if pattern == "" {
+			probe := newStatusProbeWriter()
+			h.ServeHTTP(probe, r)
+			if probe.status == http.StatusMethodNotAllowed {
+				protectedMethodNotAllowed.ServeHTTP(w, r)
+				return
+			}
+			setNoStoreHeaders(w)
+			httpkit.WriteProblem(w, http.StatusNotFound, "Not Found", "unknown API endpoint")
+			return
+		}
+		protectedAPI.ServeHTTP(w, r)
+	}))
+
+	apiNotFound := httpkit.NoStoreMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpkit.WriteProblem(w, http.StatusNotFound, "Not Found", "unknown API endpoint")
+	}))
+	rootMux.Handle("/api", apiNotFound)
+	rootMux.Handle("/api/", apiNotFound)
+
+	distFS, distErr := web.DistFS()
+	if distErr != nil {
+		distFS = nil
+	}
+	rootMux.Handle("/", NewSPAHandler(distFS))
+
+	return rejectPathTraversalMiddleware(sensitiveNoStoreMiddleware(rootMux))
 }
+
+type statusProbeWriter struct {
+	header http.Header
+	status int
+}
+
+func newStatusProbeWriter() *statusProbeWriter {
+	return &statusProbeWriter{header: make(http.Header)}
+}
+
+func (p *statusProbeWriter) Header() http.Header         { return p.header }
+func (p *statusProbeWriter) WriteHeader(code int)        { p.status = code }
+func (p *statusProbeWriter) Write(b []byte) (int, error) { return len(b), nil }
 
 // authOrNodeMTLSMiddleware wraps authenticated module routes with identityhttp.AuthMiddleware,
 // while still allowing verified mTLS peer callbacks on node heartbeat/drift endpoints when no
@@ -430,10 +506,19 @@ func isSensitiveNoStorePath(p string) bool {
 	if p == "/api/v1/auth" || strings.HasPrefix(p, "/api/v1/auth/") {
 		return true
 	}
+	if p == "/api/v1/alerts/active" || p == "/api/v1/alert-rules" || strings.HasPrefix(p, "/api/v1/alert-rules/") {
+		return true
+	}
+	if strings.HasPrefix(p, "/api/v1/deployments/") && strings.HasSuffix(p, "/stream") {
+		return true
+	}
 	if rest, ok := strings.CutPrefix(p, "/api/v1/apps/"); ok {
 		if _, suffix, hasSlash := strings.Cut(rest, "/"); hasSlash {
 			if suffix == "secrets" || strings.HasPrefix(suffix, "secrets/") ||
-				suffix == "staging/clone" || suffix == "staging/promote" {
+				suffix == "staging/clone" || suffix == "staging/promote" ||
+				strings.HasPrefix(suffix, "process/") ||
+				suffix == "logs/stream" ||
+				suffix == "metrics/live" {
 				return true
 			}
 		}
