@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, History, Rocket, RotateCcw } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -73,6 +73,12 @@ export function DeploymentsPanel({ app }: DeploymentsPanelProps) {
   const [gitRef, setGitRef] = useState('main');
   const [commitSha, setCommitSha] = useState('');
   const [activeMigrationWarning, setActiveMigrationWarning] = useState<string | null>(null);
+
+  useEffect(() => {
+    setGitRef('main');
+    setCommitSha('');
+    setActiveMigrationWarning(null);
+  }, [app.id]);
 
   const workflows = useMemo(() => {
     const list = workflowsQuery.data ?? [];

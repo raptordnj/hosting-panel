@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Activity, ArrowLeft, Box, Globe, Server, ShieldCheck, Terminal } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -22,6 +22,10 @@ type TelemetryTab = 'none' | 'logs' | 'metrics';
 
 export function AppDetailPage({ appId, onBack, onSelectApp }: AppDetailPageProps) {
   const [telemetryTab, setTelemetryTab] = useState<TelemetryTab>('none');
+
+  useEffect(() => {
+    setTelemetryTab('none');
+  }, [appId]);
 
   const appQuery = useQuery({
     queryKey: queryKeys.apps.detail(appId),
@@ -132,8 +136,9 @@ export function AppDetailPage({ appId, onBack, onSelectApp }: AppDetailPageProps
       {/* Primary Operational Grid */}
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-6">
-          <ProcessControlCard appId={app.id} />
+          <ProcessControlCard key={`proc-${app.id}`} appId={app.id} />
           <StagingPanel
+            key={`staging-${app.id}`}
             app={app}
             stagingClones={stagingClones}
             onStagingCreated={(created) => onSelectApp?.(created.id)}
@@ -141,8 +146,8 @@ export function AppDetailPage({ appId, onBack, onSelectApp }: AppDetailPageProps
         </div>
 
         <div className="space-y-6 lg:col-span-6">
-          <SecretsEditorCard appId={app.id} />
-          <DeploymentsPanel app={app} />
+          <SecretsEditorCard key={`secrets-${app.id}`} appId={app.id} />
+          <DeploymentsPanel key={`deploys-${app.id}`} app={app} />
         </div>
       </div>
 
@@ -182,13 +187,13 @@ export function AppDetailPage({ appId, onBack, onSelectApp }: AppDetailPageProps
 
         {telemetryTab === 'logs' && (
           <div className="mt-4">
-            <LiveLogViewer appId={app.id} />
+            <LiveLogViewer key={`logs-${app.id}`} appId={app.id} />
           </div>
         )}
 
         {telemetryTab === 'metrics' && (
           <div className="mt-4">
-            <MetricsChartsCard appId={app.id} />
+            <MetricsChartsCard key={`metrics-${app.id}`} appId={app.id} />
           </div>
         )}
       </div>

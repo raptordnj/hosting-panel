@@ -37,6 +37,8 @@ export function SecretsEditorCard({ appId }: SecretsEditorCardProps) {
     setRevealedSecrets(null);
     setRevealError(null);
     setSaveNotice(null);
+    setDraftRows([{ id: 1, key: '', value: '' }]);
+    setNextRowId(2);
   }, [appId]);
 
   const saveMutation = useApiMutation({
@@ -56,6 +58,8 @@ export function SecretsEditorCard({ appId }: SecretsEditorCardProps) {
     if (revealedSecrets !== null) {
       setRevealedSecrets(null);
       setRevealError(null);
+      setDraftRows([{ id: 1, key: '', value: '' }]);
+      setNextRowId(2);
       return;
     }
 

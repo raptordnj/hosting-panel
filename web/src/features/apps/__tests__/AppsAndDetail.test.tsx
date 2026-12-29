@@ -221,6 +221,65 @@ describe('AppsPage & AppDetailPage', () => {
     expect(await screen.findByText('STRIPE_KEY')).toBeInTheDocument();
   });
 
+  it('clears decrypted secret plaintext from DOM inputs on Hide Secrets and when switching appId', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+
+      if (url === '/api/v1/apps/app-direct/secrets/masked' && method === 'GET') {
+        return jsonResponse({
+          items: [{ key: 'APP_KEY', masked_value: '********', updated_at: '2026-12-29T01:00:00Z' }],
+        });
+      }
+      if (url === '/api/v1/apps/app-direct/secrets' && method === 'GET') {
+        return jsonResponse({ APP_KEY: 'plaintext-secret-alpha' });
+      }
+      if (url === '/api/v1/apps/app-pay/secrets/masked' && method === 'GET') {
+        return jsonResponse({
+          items: [{ key: 'PAY_TOKEN', masked_value: '********', updated_at: '2026-12-29T01:00:00Z' }],
+        });
+      }
+      return jsonResponse({ type: 'about:blank', title: 'Not Found', status: 404 }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const queryClient = createQueryClient();
+    const user = userEvent.setup();
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <SecretsEditorCard appId="app-direct" />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('APP_KEY')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /reveal secrets/i }));
+    expect(await screen.findByText('plaintext-secret-alpha')).toBeInTheDocument();
+    expect(screen.getByLabelText('Secret value 1')).toHaveValue('plaintext-secret-alpha');
+
+    // Clicking Hide Secrets MUST remove plaintext from table AND form inputs
+    await user.click(screen.getByRole('button', { name: /hide secrets/i }));
+    expect(screen.queryByText('plaintext-secret-alpha')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Secret key 1')).toHaveValue('');
+    expect(screen.getByLabelText('Secret value 1')).toHaveValue('');
+
+    // Reveal again, then switch appId directly -> MUST NOT leak App A plaintext into App B inputs
+    await user.click(screen.getByRole('button', { name: /reveal secrets/i }));
+    expect(await screen.findByText('plaintext-secret-alpha')).toBeInTheDocument();
+    expect(screen.getByLabelText('Secret value 1')).toHaveValue('plaintext-secret-alpha');
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <SecretsEditorCard appId="app-pay" />
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('PAY_TOKEN')).toBeInTheDocument();
+    expect(screen.queryByText('plaintext-secret-alpha')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Secret key 1')).toHaveValue('');
+    expect(screen.getByLabelText('Secret value 1')).toHaveValue('');
+  });
+
   it('displays CRASH_LOOP_BACKOFF alert badge, PID, uptime, exit code, and invokes process lifecycle controls', async () => {
     let statusPayload: ProcessStatusResponse = {
       app_id: 'app-direct',

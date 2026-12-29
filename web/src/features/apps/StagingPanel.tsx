@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowUpRight, Copy, GitBranch } from 'lucide-react';
 import { api } from '../../lib/api';
 import { queryKeys, useApiMutation } from '../../lib/queryClient';
@@ -29,6 +29,16 @@ export function StagingPanel({ app, stagingClones = [], onStagingCreated }: Stag
   const [createdStaging, setCreatedStaging] = useState<AppSpec | null>(null);
   const [promoteReleaseId, setPromoteReleaseId] = useState(app.active_release_id ?? '');
   const [promotedWorkflow, setPromotedWorkflow] = useState<Workflow | null>(null);
+
+  useEffect(() => {
+    setStagingDomain(app.primary_domain ? `staging.${app.primary_domain}` : '');
+    setStagingName(`${app.name} Staging`);
+    setStagingSlug(`${app.slug}-staging`);
+    setCloneSecrets(true);
+    setCreatedStaging(null);
+    setPromoteReleaseId(app.active_release_id ?? '');
+    setPromotedWorkflow(null);
+  }, [app.id, app.name, app.slug, app.primary_domain, app.active_release_id]);
 
   const cloneMutation = useApiMutation({
     mutationFn: () =>
