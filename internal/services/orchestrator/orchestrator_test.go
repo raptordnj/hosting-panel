@@ -1662,13 +1662,39 @@ func TestMigrationPolicyManualOnlySkipsAndAudits(t *testing.T) {
 		t.Fatal("expected IrreversibleMigrationRan=false when migrations were skipped")
 	}
 
-	// Verify shell invocation in MigrationCommand (`sh -c`, `/usr/bin/env sh -c`) is rejected fail-closed.
-	for _, badCmd := range [][]string{
+	// Verify shell invocations, env wrapper bypasses, control chars, and whitespace binaries are rejected fail-closed.
+	bypassCmds := [][]string{
 		{"sh", "-c", "php artisan migrate --force"},
+		{"sh", "-ceu", "id"},
+		{"bash", "-xc", "id"},
+		{"/bin/ksh", "-c", "id"},
+		{"busybox", "sh", "-c", "id"},
+		{"sh", "/tmp/x.sh"},
+		{"/bin/ASH", "/tmp/x.sh"},
 		{"/usr/bin/env", "bash", "-c", "python manage.py migrate"},
-	} {
+		{"env", "-S", "sh -c id"},
+		{"env", "-u", "FOO", "sh", "-c", "id"},
+		{"env", "env", "sh", "-c", "id"},
+		{"env", "--", "FOO=bar", "dash", "-c", "id"},
+		{"env", "-u"},
+		{"env", "--unknown-flag", "/usr/bin/php"},
+		{"/usr/bin/php", "artisan\x07migrate"},
+		{"/usr/bin/php", "artisan\x7f"},
+		{" /usr/bin/php", "artisan"},
+	}
+	for _, badCmd := range bypassCmds {
 		if err := orchestrator.ValidateMigrationCommand(badCmd); !errors.Is(err, orchestrator.ErrValidation) {
-			t.Fatalf("ValidateMigrationCommand(%v) expected ErrValidation, got %v", badCmd, err)
+			t.Fatalf("ValidateMigrationCommand(%q) expected ErrValidation, got %v", badCmd, err)
+		}
+		badBuild := baseDeployPayload("app-val-cmd", "rel-bad-1", "node-1")
+		badBuild.BuildCommand = badCmd
+		if err := badBuild.Validate(); !errors.Is(err, orchestrator.ErrValidation) {
+			t.Fatalf("DeployPayload.Validate(BuildCommand=%q) expected ErrValidation, got %v", badCmd, err)
+		}
+		badExec := baseDeployPayload("app-val-cmd", "rel-bad-2", "node-1")
+		badExec.ExecStart = badCmd
+		if err := badExec.Validate(); !errors.Is(err, orchestrator.ErrValidation) {
+			t.Fatalf("DeployPayload.Validate(ExecStart=%q) expected ErrValidation, got %v", badCmd, err)
 		}
 	}
 }

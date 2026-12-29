@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -211,40 +212,99 @@ func migrationPolicyStrictness(policy string) int {
 	}
 }
 
+var forbiddenShellBinaries = map[string]struct{}{
+	"sh":      {},
+	"bash":    {},
+	"zsh":     {},
+	"dash":    {},
+	"ash":     {},
+	"ksh":     {},
+	"mksh":    {},
+	"pdksh":   {},
+	"csh":     {},
+	"tcsh":    {},
+	"fish":    {},
+	"rbash":   {},
+	"busybox": {},
+}
+
+func isForbiddenShellBinary(bin string) bool {
+	base := strings.ToLower(filepath.Base(bin))
+	_, forbidden := forbiddenShellBinaries[base]
+	return forbidden
+}
+
+func validateEnvWrapperTarget(field string, args []string) error {
+	skipNext := false
+	seenDoubleDash := false
+	for i, arg := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if !seenDoubleDash {
+			if arg == "--" {
+				seenDoubleDash = true
+				continue
+			}
+			// Allowlist only explicitly handled safe env options; fail closed on -S and unknown flags.
+			switch {
+			case arg == "-", arg == "-i", arg == "--ignore-environment":
+				continue
+			case arg == "-u", arg == "--unset", arg == "-C", arg == "--chdir":
+				if i+1 >= len(args) {
+					return fmt.Errorf("%w: %s env option %q missing required argument", ErrInvalidInput, field, arg)
+				}
+				skipNext = true
+				continue
+			case strings.HasPrefix(arg, "--unset="), strings.HasPrefix(arg, "--chdir="):
+				continue
+			case strings.HasPrefix(arg, "-"):
+				return fmt.Errorf("%w: %s uses unsupported env flag %q", ErrInvalidInput, field, arg)
+			}
+		}
+
+		// GNU/POSIX env still parses NAME=VALUE assignments even after "--".
+		if strings.Contains(arg, "=") {
+			continue
+		}
+
+		// First non-option, non-assignment argument is the wrapped command binary.
+		if arg == "" || strings.TrimSpace(arg) != arg {
+			return fmt.Errorf("%w: %s env target binary must be non-empty without surrounding whitespace", ErrInvalidInput, field)
+		}
+		if isForbiddenShellBinary(arg) {
+			return fmt.Errorf("%w: %s must not wrap shell binary %q via env", ErrInvalidInput, field, filepath.Base(arg))
+		}
+		if strings.EqualFold(filepath.Base(arg), "env") {
+			return validateEnvWrapperTarget(field, args[i+1:])
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: %s env invocation missing target command", ErrInvalidInput, field)
+}
+
 func validateArgvCommand(field string, argv []string) error {
 	if len(argv) == 0 {
 		return nil
 	}
 	for i, arg := range argv {
-		if arg == "" {
-			return fmt.Errorf("%w: %s[%d] must not be empty", ErrInvalidInput, field, i)
-		}
-		if strings.ContainsAny(arg, "\x00\n\r") {
-			return fmt.Errorf("%w: %s[%d] contains forbidden control characters", ErrInvalidInput, field, i)
-		}
-	}
-	cmdIdx := 0
-	firstBase := argv[0]
-	if idx := strings.LastIndex(firstBase, "/"); idx >= 0 {
-		firstBase = firstBase[idx+1:]
-	}
-	if firstBase == "env" {
-		cmdIdx = 1
-		for cmdIdx < len(argv) && (strings.HasPrefix(argv[cmdIdx], "-") || strings.Contains(argv[cmdIdx], "=")) {
-			cmdIdx++
-		}
-	}
-	if cmdIdx < len(argv) {
-		base := argv[cmdIdx]
-		if idx := strings.LastIndex(base, "/"); idx >= 0 {
-			base = base[idx+1:]
-		}
-		if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") && cmdIdx+1 < len(argv) {
-			for _, flag := range argv[cmdIdx+1:] {
-				if flag == "-c" || flag == "-lc" || flag == "-ec" {
-					return fmt.Errorf("%w: %s must be argv-only without shell invocation (%s %s)", ErrInvalidInput, field, base, flag)
-				}
+		for _, r := range arg {
+			if r < 0x20 || r == 0x7f {
+				return fmt.Errorf("%w: %s[%d] contains forbidden control character", ErrInvalidInput, field, i)
 			}
+		}
+	}
+	bin := argv[0]
+	if bin == "" || strings.TrimSpace(bin) != bin {
+		return fmt.Errorf("%w: %s binary must be non-empty without surrounding whitespace", ErrInvalidInput, field)
+	}
+	if isForbiddenShellBinary(bin) {
+		return fmt.Errorf("%w: %s must use direct argv commands, not shell binary %q", ErrInvalidInput, field, filepath.Base(bin))
+	}
+	if strings.EqualFold(filepath.Base(bin), "env") {
+		if err := validateEnvWrapperTarget(field, argv[1:]); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -268,14 +328,22 @@ func (s *Service) SubmitDeploy(ctx context.Context, userID, appID string, req De
 	if err := validateArgvCommand("migration_command", req.MigrationCommand); err != nil {
 		return Workflow{}, err
 	}
+	if err := validateArgvCommand("build_command", req.BuildCommand); err != nil {
+		return Workflow{}, err
+	}
+	if err := validateArgvCommand("exec_start", req.ExecStart); err != nil {
+		return Workflow{}, err
+	}
 	appScope, err := s.resolveAuthorizedApp(ctx, userID, appID, PermWorkflowsWrite)
 	if err != nil {
 		return Workflow{}, err
 	}
-	if appPolicy, pErr := normalizeMigrationPolicyValue(appScope.MigrationPolicy); pErr == nil && appPolicy != "" {
-		if reqPolicy == "" || migrationPolicyStrictness(reqPolicy) < migrationPolicyStrictness(appPolicy) {
-			reqPolicy = appPolicy
-		}
+	appPolicy, pErr := normalizeMigrationPolicyValue(appScope.MigrationPolicy)
+	if pErr != nil || appPolicy == "" {
+		appPolicy = "MANUAL_ONLY"
+	}
+	if reqPolicy == "" || migrationPolicyStrictness(reqPolicy) < migrationPolicyStrictness(appPolicy) {
+		reqPolicy = appPolicy
 	}
 	req.MigrationPolicy = reqPolicy
 
@@ -313,6 +381,9 @@ func (s *Service) SubmitStagingPromote(ctx context.Context, userID, stagingAppID
 	if err := validateArgvCommand("migration_command", req.MigrationCommand); err != nil {
 		return Workflow{}, err
 	}
+	if err := validateArgvCommand("exec_start", req.ExecStart); err != nil {
+		return Workflow{}, err
+	}
 
 	// 1. Validate caller has deploy access to the staging app (fail-closed 404 if out-of-scope).
 	stagingScope, err := s.resolveAuthorizedApp(ctx, userID, stagingAppID, PermWorkflowsWrite)
@@ -338,31 +409,34 @@ func (s *Service) SubmitStagingPromote(ctx context.Context, userID, stagingAppID
 	artifactSHA256 := strings.TrimSpace(req.ArtifactSHA256)
 	promotedFromReleaseID := strings.TrimSpace(stagingScope.ActiveReleaseID)
 
-	// 3. Resolve and verify the active staging release artifact / commit SHA when ReleaseLookup is wired.
+	// 3. Resolve and strictly verify the active staging release artifact / commit SHA when ReleaseLookup is wired.
 	if s.releaseLookup != nil {
 		rel, ok, err := s.releaseLookup.GetActiveRelease(ctx, stagingScope.AppID)
 		if err != nil {
 			return Workflow{}, err
 		}
-		if ok {
-			if rel.ReleaseID != "" {
-				promotedFromReleaseID = rel.ReleaseID
-			}
-			if commitSHA != "" && rel.CommitSHA != "" && commitSHA != rel.CommitSHA {
-				return Workflow{}, fmt.Errorf("%w: commit_sha does not match verified active staging release", ErrInvalidInput)
-			}
-			if commitSHA == "" {
-				commitSHA = rel.CommitSHA
-			}
-			if artifactBlobID != "" && rel.ArtifactBlobID != "" && artifactBlobID != rel.ArtifactBlobID {
-				return Workflow{}, fmt.Errorf("%w: artifact_blob_id does not match verified active staging release", ErrInvalidInput)
-			}
-			if artifactBlobID == "" {
-				artifactBlobID = rel.ArtifactBlobID
-			}
-			if artifactSHA256 == "" {
-				artifactSHA256 = rel.ArtifactSHA256
-			}
+		if !ok {
+			return Workflow{}, fmt.Errorf("%w: staging app %q has no active verified release to promote", ErrInvalidInput, stagingScope.AppID)
+		}
+		relCommit := strings.TrimSpace(rel.CommitSHA)
+		relBlob := strings.TrimSpace(rel.ArtifactBlobID)
+		relSHA256 := strings.TrimSpace(rel.ArtifactSHA256)
+
+		if commitSHA != "" && commitSHA != relCommit {
+			return Workflow{}, fmt.Errorf("%w: commit_sha does not match verified active staging release", ErrInvalidInput)
+		}
+		if artifactBlobID != "" && artifactBlobID != relBlob {
+			return Workflow{}, fmt.Errorf("%w: artifact_blob_id does not match verified active staging release", ErrInvalidInput)
+		}
+		if artifactSHA256 != "" && artifactSHA256 != relSHA256 {
+			return Workflow{}, fmt.Errorf("%w: artifact_sha256 does not match verified active staging release", ErrInvalidInput)
+		}
+
+		commitSHA = relCommit
+		artifactBlobID = relBlob
+		artifactSHA256 = relSHA256
+		if rel.ReleaseID != "" {
+			promotedFromReleaseID = rel.ReleaseID
 		}
 	}
 
@@ -378,6 +452,9 @@ func (s *Service) SubmitStagingPromote(ctx context.Context, userID, stagingAppID
 	prodPolicy, err := normalizeMigrationPolicyValue(prodScope.MigrationPolicy)
 	if err != nil {
 		return Workflow{}, err
+	}
+	if prodPolicy == "" {
+		prodPolicy = "MANUAL_ONLY"
 	}
 
 	deployReq := DeployRequest{
@@ -426,6 +503,9 @@ func (s *Service) SubmitRollback(ctx context.Context, userID, appID string, req 
 	idemKey := strings.TrimSpace(req.IdempotencyKey)
 	if idemKey == "" || strings.TrimSpace(req.TargetReleaseID) == "" {
 		return Workflow{}, fmt.Errorf("%w: idempotency_key and target_release_id are required", ErrInvalidInput)
+	}
+	if err := validateArgvCommand("exec_start", req.ExecStart); err != nil {
+		return Workflow{}, err
 	}
 	appScope, err := s.resolveAuthorizedApp(ctx, userID, appID, PermWorkflowsWrite)
 	if err != nil {

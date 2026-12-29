@@ -1012,10 +1012,19 @@ func TestCloneToStagingEnforcesScopeIsolationQuotaAndPostCommitEviction(t *testi
 		},
 	}
 
+	nodes := &stubNodeLookup{nodes: map[string]applications.NodeInfo{
+		"node-1":       {ID: "node-1", Role: "both", Status: "online", AllowedZoneIDs: []string{"zone-1"}},
+		"node-build":   {ID: "node-build", Role: "build", Status: "online", AllowedZoneIDs: []string{"zone-1"}},
+		"node-rt-z1":   {ID: "node-rt-z1", Role: "runtime", Status: "online", AllowedZoneIDs: []string{"zone-1"}},
+		"node-zone2":   {ID: "node-zone2", Role: "both", Status: "online", AllowedZoneIDs: []string{"zone-2"}},
+		"node-offline": {ID: "node-offline", Role: "both", Status: "offline", AllowedZoneIDs: []string{"zone-1"}},
+	}}
+
 	svc := applications.NewService(applications.Dependencies{
 		Store:      store,
 		Authorizer: authz,
 		Quota:      quota,
+		Nodes:      nodes,
 		Cache:      cache,
 		TxRunner:   wrappedTx,
 		Encryptor:  enc,
@@ -1123,6 +1132,45 @@ func TestCloneToStagingEnforcesScopeIsolationQuotaAndPostCommitEviction(t *testi
 		},
 	}); !errors.Is(err, applications.ErrInvalidInput) {
 		t.Fatalf("reusing prod logical DB in staging expected ErrInvalidInput, got %v", err)
+	}
+
+	// 6b. Node override validation: reject cross-zone nodes (ErrForbidden), missing nodes (ErrNotFound),
+	// offline or role-mismatched nodes (ErrInvalidInput).
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "cross-node-stg.s1.acme.com",
+		TargetNodeID:  "node-zone2",
+	}); !errors.Is(err, applications.ErrForbidden) {
+		t.Fatalf("cross-zone TargetNodeID override expected ErrForbidden, got %v", err)
+	}
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "cross-bnode-stg.s1.acme.com",
+		BuildNodeID:   "node-zone2",
+	}); !errors.Is(err, applications.ErrForbidden) {
+		t.Fatalf("cross-zone BuildNodeID override expected ErrForbidden, got %v", err)
+	}
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "missing-node-stg.s1.acme.com",
+		TargetNodeID:  "node-does-not-exist",
+	}); !errors.Is(err, applications.ErrNotFound) {
+		t.Fatalf("nonexistent TargetNodeID override expected ErrNotFound, got %v", err)
+	}
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "offline-node-stg.s1.acme.com",
+		TargetNodeID:  "node-offline",
+	}); !errors.Is(err, applications.ErrInvalidInput) {
+		t.Fatalf("offline TargetNodeID override expected ErrInvalidInput, got %v", err)
+	}
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "role-bad-target-stg.s1.acme.com",
+		TargetNodeID:  "node-build",
+	}); !errors.Is(err, applications.ErrInvalidInput) {
+		t.Fatalf("build-only TargetNodeID override expected ErrInvalidInput, got %v", err)
+	}
+	if _, err := svc.CloneToStaging(ctx, "sub1-owner", prodApp.ID, applications.CloneToStagingRequest{
+		PrimaryDomain: "role-bad-build-stg.s1.acme.com",
+		BuildNodeID:   "node-rt-z1",
+	}); !errors.Is(err, applications.ErrInvalidInput) {
+		t.Fatalf("runtime-only BuildNodeID override expected ErrInvalidInput, got %v", err)
 	}
 
 	// Prime negative domain cache for staging domain to verify post-commit eviction clears it!

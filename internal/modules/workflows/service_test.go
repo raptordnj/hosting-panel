@@ -667,4 +667,154 @@ func TestSubmitStagingPromoteEnforcesDualScopeAuthAndEnqueuesProductionDeploy(t 
 	if storedDeployReq.MigrationPolicy != "MANUAL_ONLY" {
 		t.Fatalf("expected MANUAL_ONLY preserved (never weakened to AUTO), got %q", storedDeployReq.MigrationPolicy)
 	}
+
+	// 8. Unset AppScope.MigrationPolicy MUST default to MANUAL_ONLY (never allowing AUTO through SubmitDeploy or empty in SubmitStagingPromote).
+	apps.apps["app-prod-unset"] = workflows.AppScope{
+		AppID:        "app-prod-unset",
+		ZoneID:       "zone-1",
+		SubzoneID:    strPtr("sub-1"),
+		TargetNodeID: "node-prod-1",
+		// MigrationPolicy intentionally empty!
+	}
+	apps.apps["app-stg-unset"] = workflows.AppScope{
+		AppID:          "app-stg-unset",
+		ZoneID:         "zone-1",
+		SubzoneID:      strPtr("sub-1"),
+		TargetNodeID:   "node-stg-1",
+		StagingOfAppID: strPtr("app-prod-unset"),
+	}
+	releases.releases["app-stg-unset"] = workflows.ReleaseInfo{
+		ReleaseID: "rel-stg-unset-1",
+		CommitSHA: "abcdef1234567890",
+	}
+
+	wfUnsetDeploy, err := svc.SubmitDeploy(ctx, "sub1-operator", "app-prod-unset", workflows.DeployRequest{
+		IdempotencyKey:  "deploy-unset-policy-1",
+		MigrationPolicy: "AUTO",
+	})
+	if err != nil {
+		t.Fatalf("SubmitDeploy unset policy: %v", err)
+	}
+	var unsetDeployReq workflows.DeployRequest
+	if err := json.Unmarshal(wfUnsetDeploy.Payload, &unsetDeployReq); err != nil {
+		t.Fatalf("unmarshal unset deploy req: %v", err)
+	}
+	if unsetDeployReq.MigrationPolicy != "MANUAL_ONLY" {
+		t.Fatalf("unset AppScope.MigrationPolicy must clamp AUTO -> MANUAL_ONLY, got %q", unsetDeployReq.MigrationPolicy)
+	}
+
+	wfUnsetPromote, err := svc.SubmitStagingPromote(ctx, "sub1-operator", "app-stg-unset", workflows.StagingPromoteRequest{
+		IdempotencyKey: "promote-unset-policy-1",
+	})
+	if err != nil {
+		t.Fatalf("SubmitStagingPromote unset policy: %v", err)
+	}
+	var unsetPromoteReq workflows.DeployRequest
+	if err := json.Unmarshal(wfUnsetPromote.Payload, &unsetPromoteReq); err != nil {
+		t.Fatalf("unmarshal unset promote req: %v", err)
+	}
+	if unsetPromoteReq.MigrationPolicy != "MANUAL_ONLY" {
+		t.Fatalf("SubmitStagingPromote unset prod MigrationPolicy must default to MANUAL_ONLY, got %q", unsetPromoteReq.MigrationPolicy)
+	}
+
+	// 9. Fail-closed when ReleaseLookup is wired and staging has NO active verified release!
+	apps.apps["app-stg-unverified"] = workflows.AppScope{
+		AppID:          "app-stg-unverified",
+		ZoneID:         "zone-1",
+		SubzoneID:      strPtr("sub-1"),
+		TargetNodeID:   "node-stg-1",
+		StagingOfAppID: strPtr("app-prod-sub1"),
+	}
+	if _, err := svc.SubmitStagingPromote(ctx, "sub1-operator", "app-stg-unverified", workflows.StagingPromoteRequest{
+		IdempotencyKey: "promote-unverified-1",
+		CommitSHA:      "attacker-unverified-sha",
+		ArtifactBlobID: "artifacts/evil/unverified.tar.gz",
+	}); !errors.Is(err, workflows.ErrInvalidInput) {
+		t.Fatalf("promoting staging app with no active verified release expected ErrInvalidInput, got %v", err)
+	}
+
+	// 10. Anti-smuggling checks: reject mismatched ArtifactSHA256, smuggled ArtifactBlobID on commit-only release,
+	// and smuggled CommitSHA on blob-only release!
+	if _, err := svc.SubmitStagingPromote(ctx, "sub1-operator", "app-stg-sub1", workflows.StagingPromoteRequest{
+		IdempotencyKey: "promote-bad-digest",
+		ArtifactSHA256: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+	}); !errors.Is(err, workflows.ErrInvalidInput) {
+		t.Fatalf("mismatched ArtifactSHA256 expected ErrInvalidInput, got %v", err)
+	}
+
+	// Commit-only staging release (ArtifactBlobID == ""): smuggling ArtifactBlobID must fail!
+	if _, err := svc.SubmitStagingPromote(ctx, "sub1-operator", "app-stg-unset", workflows.StagingPromoteRequest{
+		IdempotencyKey: "promote-smuggle-blob",
+		ArtifactBlobID: "artifacts/smuggled/evil.tar.gz",
+	}); !errors.Is(err, workflows.ErrInvalidInput) {
+		t.Fatalf("smuggled ArtifactBlobID onto commit-only staging release expected ErrInvalidInput, got %v", err)
+	}
+
+	// Blob-only staging release (CommitSHA == ""): smuggling CommitSHA must fail!
+	apps.apps["app-stg-blobonly"] = workflows.AppScope{
+		AppID:          "app-stg-blobonly",
+		ZoneID:         "zone-1",
+		SubzoneID:      strPtr("sub-1"),
+		TargetNodeID:   "node-stg-1",
+		StagingOfAppID: strPtr("app-prod-sub1"),
+	}
+	releases.releases["app-stg-blobonly"] = workflows.ReleaseInfo{
+		ReleaseID:      "rel-stg-blob-1",
+		ArtifactBlobID: "artifacts/stg/blob.bin",
+		ArtifactSHA256: "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+	}
+	if _, err := svc.SubmitStagingPromote(ctx, "sub1-operator", "app-stg-blobonly", workflows.StagingPromoteRequest{
+		IdempotencyKey: "promote-smuggle-sha",
+		CommitSHA:      "smuggled-sha",
+	}); !errors.Is(err, workflows.ErrInvalidInput) {
+		t.Fatalf("smuggled CommitSHA onto blob-only staging release expected ErrInvalidInput, got %v", err)
+	}
+
+	// 11. Strict argv validation rejects all shell/env bypass payloads & control chars on MigrationCommand, BuildCommand, and ExecStart!
+	bypassCmds := [][]string{
+		{"sh", "-ceu", "id"},
+		{"bash", "-xc", "id"},
+		{"/bin/ksh", "-c", "id"},
+		{"busybox", "sh", "-c", "id"},
+		{"sh", "/tmp/x.sh"},
+		{"env", "-S", "sh -c id"},
+		{"env", "-u", "FOO", "sh", "-c", "id"},
+		{"env", "env", "sh", "-c", "id"},
+		{"/usr/bin/php", "artisan\x1b[31m"},
+		{"/usr/bin/php", "artisan\x7f"},
+		{" /usr/bin/php", "artisan"},
+	}
+	for i, badCmd := range bypassCmds {
+		keySuffix := string(rune('a' + i))
+		if _, err := svc.SubmitDeploy(ctx, "sub1-operator", "app-prod-sub1", workflows.DeployRequest{
+			IdempotencyKey:   "bad-mig-" + keySuffix,
+			MigrationCommand: badCmd,
+		}); !errors.Is(err, workflows.ErrInvalidInput) {
+			t.Fatalf("SubmitDeploy(MigrationCommand=%q) expected ErrInvalidInput, got %v", badCmd, err)
+		}
+		if _, err := svc.SubmitDeploy(ctx, "sub1-operator", "app-prod-sub1", workflows.DeployRequest{
+			IdempotencyKey: "bad-build-" + keySuffix,
+			BuildCommand:   badCmd,
+		}); !errors.Is(err, workflows.ErrInvalidInput) {
+			t.Fatalf("SubmitDeploy(BuildCommand=%q) expected ErrInvalidInput, got %v", badCmd, err)
+		}
+		if _, err := svc.SubmitDeploy(ctx, "sub1-operator", "app-prod-sub1", workflows.DeployRequest{
+			IdempotencyKey: "bad-exec-" + keySuffix,
+			ExecStart:      badCmd,
+		}); !errors.Is(err, workflows.ErrInvalidInput) {
+			t.Fatalf("SubmitDeploy(ExecStart=%q) expected ErrInvalidInput, got %v", badCmd, err)
+		}
+		if _, err := svc.SubmitStagingPromote(ctx, "sub1-operator", "app-stg-sub1", workflows.StagingPromoteRequest{
+			IdempotencyKey:   "bad-promote-mig-" + keySuffix,
+			MigrationCommand: badCmd,
+		}); !errors.Is(err, workflows.ErrInvalidInput) {
+			t.Fatalf("SubmitStagingPromote(MigrationCommand=%q) expected ErrInvalidInput, got %v", badCmd, err)
+		}
+		if _, err := svc.SubmitStagingPromote(ctx, "sub1-operator", "app-stg-sub1", workflows.StagingPromoteRequest{
+			IdempotencyKey: "bad-promote-exec-" + keySuffix,
+			ExecStart:      badCmd,
+		}); !errors.Is(err, workflows.ErrInvalidInput) {
+			t.Fatalf("SubmitStagingPromote(ExecStart=%q) expected ErrInvalidInput, got %v", badCmd, err)
+		}
+	}
 }

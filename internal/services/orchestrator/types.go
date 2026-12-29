@@ -169,38 +169,112 @@ func MigrationPolicyStrictness(p MigrationPolicy) int {
 	}
 }
 
-// ValidateMigrationCommand validates that an argv-only migration command contains
-// no empty arguments, control characters, or raw shell invocations (`sh -c`).
-func ValidateMigrationCommand(argv []string) error {
+var forbiddenShellBinaries = map[string]struct{}{
+	"sh":      {},
+	"bash":    {},
+	"zsh":     {},
+	"dash":    {},
+	"ash":     {},
+	"ksh":     {},
+	"mksh":    {},
+	"pdksh":   {},
+	"csh":     {},
+	"tcsh":    {},
+	"fish":    {},
+	"rbash":   {},
+	"busybox": {},
+}
+
+func isForbiddenShellBinary(bin string) bool {
+	base := strings.ToLower(filepath.Base(bin))
+	_, forbidden := forbiddenShellBinaries[base]
+	return forbidden
+}
+
+func validateEnvWrapperTarget(field string, args []string) error {
+	skipNext := false
+	seenDoubleDash := false
+	for i, arg := range args {
+		if skipNext {
+			skipNext = false
+			continue
+		}
+		if !seenDoubleDash {
+			if arg == "--" {
+				seenDoubleDash = true
+				continue
+			}
+			// Allowlist only explicitly handled safe env options; fail closed on -S and unknown flags.
+			switch {
+			case arg == "-", arg == "-i", arg == "--ignore-environment":
+				continue
+			case arg == "-u", arg == "--unset", arg == "-C", arg == "--chdir":
+				if i+1 >= len(args) {
+					return fmt.Errorf("%w: %s env option %q missing required argument", ErrValidation, field, arg)
+				}
+				skipNext = true
+				continue
+			case strings.HasPrefix(arg, "--unset="), strings.HasPrefix(arg, "--chdir="):
+				continue
+			case strings.HasPrefix(arg, "-"):
+				return fmt.Errorf("%w: %s uses unsupported env flag %q", ErrValidation, field, arg)
+			}
+		}
+
+		// GNU/POSIX env still parses NAME=VALUE assignments even after "--".
+		if strings.Contains(arg, "=") {
+			continue
+		}
+
+		// First non-option, non-assignment argument is the wrapped command binary.
+		if arg == "" || strings.TrimSpace(arg) != arg {
+			return fmt.Errorf("%w: %s env target binary must be non-empty without surrounding whitespace", ErrValidation, field)
+		}
+		if isForbiddenShellBinary(arg) {
+			return fmt.Errorf("%w: %s must not wrap shell binary %q via env", ErrValidation, field, filepath.Base(arg))
+		}
+		if strings.EqualFold(filepath.Base(arg), "env") {
+			return validateEnvWrapperTarget(field, args[i+1:])
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: %s env invocation missing target command", ErrValidation, field)
+}
+
+// ValidateArgvCommand enforces strict argv-only semantics (matching providers/common.ValidateArgv):
+// rejects control characters (< 0x20 || == 0x7f), empty or whitespace-padded binaries,
+// forbidden shell binaries unconditionally, and unsafe/nested env wrappers.
+// Empty argv slices are permitted (callers requiring a command check len > 0).
+func ValidateArgvCommand(field string, argv []string) error {
 	if len(argv) == 0 {
 		return nil
 	}
 	for i, arg := range argv {
-		if arg == "" {
-			return fmt.Errorf("%w: migration_command[%d] must not be empty", ErrValidation, i)
-		}
-		if strings.ContainsAny(arg, "\x00\n\r") {
-			return fmt.Errorf("%w: migration_command[%d] contains forbidden control characters", ErrValidation, i)
-		}
-	}
-	cmdIdx := 0
-	if filepath.Base(argv[0]) == "env" {
-		cmdIdx = 1
-		for cmdIdx < len(argv) && (strings.HasPrefix(argv[cmdIdx], "-") || strings.Contains(argv[cmdIdx], "=")) {
-			cmdIdx++
-		}
-	}
-	if cmdIdx < len(argv) {
-		base := filepath.Base(argv[cmdIdx])
-		if (base == "sh" || base == "bash" || base == "dash" || base == "zsh") && cmdIdx+1 < len(argv) {
-			for _, arg := range argv[cmdIdx+1:] {
-				if arg == "-c" || arg == "-lc" || arg == "-ec" {
-					return fmt.Errorf("%w: migration_command must be argv-only without shell invocation (%s %s)", ErrValidation, base, arg)
-				}
+		for _, r := range arg {
+			if r < 0x20 || r == 0x7f {
+				return fmt.Errorf("%w: %s[%d] contains forbidden control character", ErrValidation, field, i)
 			}
 		}
 	}
+	bin := argv[0]
+	if bin == "" || strings.TrimSpace(bin) != bin {
+		return fmt.Errorf("%w: %s binary must be non-empty without surrounding whitespace", ErrValidation, field)
+	}
+	if isForbiddenShellBinary(bin) {
+		return fmt.Errorf("%w: %s must use direct argv commands, not shell binary %q", ErrValidation, field, filepath.Base(bin))
+	}
+	if strings.EqualFold(filepath.Base(bin), "env") {
+		if err := validateEnvWrapperTarget(field, argv[1:]); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// ValidateMigrationCommand validates that an argv-only migration command contains
+// no control characters, whitespace-padded binaries, shell binaries, or unsafe env wrappers.
+func ValidateMigrationCommand(argv []string) error {
+	return ValidateArgvCommand("migration_command", argv)
 }
 
 // Workflow models a durable record in orchestrator_workflows.
@@ -730,6 +804,12 @@ func (p DeployPayload) Validate() error {
 	if err := ValidateMigrationCommand(p.MigrationCommand); err != nil {
 		return err
 	}
+	if err := ValidateArgvCommand("build_command", p.BuildCommand); err != nil {
+		return err
+	}
+	if err := ValidateArgvCommand("exec_start", p.ExecStart); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -748,6 +828,9 @@ func (p RollbackPayload) Validate() error {
 		return fmt.Errorf("%w: target_node_id is required", ErrValidation)
 	}
 	if err := validateDomains(p.Domains); err != nil {
+		return err
+	}
+	if err := ValidateArgvCommand("exec_start", p.ExecStart); err != nil {
 		return err
 	}
 	return nil

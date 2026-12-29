@@ -887,19 +887,56 @@ func (s *Service) CloneToStaging(ctx context.Context, userID, prodAppID string, 
 		}
 	}
 
-	targetNode := strings.TrimSpace(req.TargetNodeID)
+	reqTargetNode := strings.TrimSpace(req.TargetNodeID)
+	targetNode := reqTargetNode
 	if targetNode == "" {
 		targetNode = prodApp.TargetNodeID
 	}
-	if req.Port != 0 && prodApp.Port != 0 && req.Port == prodApp.Port && targetNode == prodApp.TargetNodeID {
-		return AppSpec{}, fmt.Errorf("%w: staging port %d conflicts with production app port on node %s", ErrConflict, req.Port, targetNode)
-	}
-	buildNode := strings.TrimSpace(req.BuildNodeID)
+	reqBuildNode := strings.TrimSpace(req.BuildNodeID)
+	buildNode := reqBuildNode
 	if buildNode == "" {
 		buildNode = prodApp.BuildNodeID
 	}
 	if buildNode == "" {
 		buildNode = targetNode
+	}
+
+	// Validate explicit target/build node overrides against existence, status, role, and Zone allow-list.
+	if s.nodes != nil {
+		if reqTargetNode != "" {
+			tn, nErr := s.nodes.GetNode(ctx, reqTargetNode)
+			if nErr != nil {
+				return AppSpec{}, nErr
+			}
+			if tn.Status != "" && tn.Status != "online" {
+				return AppSpec{}, fmt.Errorf("%w: target node %q is %s", ErrInvalidInput, tn.ID, tn.Status)
+			}
+			if tn.Role != "" && tn.Role != "runtime" && tn.Role != "both" {
+				return AppSpec{}, fmt.Errorf("%w: target node %q has role %q and cannot host runtime workloads", ErrInvalidInput, tn.ID, tn.Role)
+			}
+			if !nodeAllowsZone(tn, prodApp.ZoneID) {
+				return AppSpec{}, fmt.Errorf("%w: target node %q is not assigned to zone %q", ErrForbidden, tn.ID, prodApp.ZoneID)
+			}
+		}
+		if reqBuildNode != "" {
+			bn, nErr := s.nodes.GetNode(ctx, reqBuildNode)
+			if nErr != nil {
+				return AppSpec{}, nErr
+			}
+			if bn.Status != "" && bn.Status != "online" {
+				return AppSpec{}, fmt.Errorf("%w: build node %q is %s", ErrInvalidInput, bn.ID, bn.Status)
+			}
+			if bn.Role != "" && bn.Role != "build" && bn.Role != "both" {
+				return AppSpec{}, fmt.Errorf("%w: build node %q has role %q and cannot run builds", ErrInvalidInput, bn.ID, bn.Role)
+			}
+			if !nodeAllowsZone(bn, prodApp.ZoneID) {
+				return AppSpec{}, fmt.Errorf("%w: build node %q is not assigned to zone %q", ErrForbidden, bn.ID, prodApp.ZoneID)
+			}
+		}
+	}
+
+	if req.Port != 0 && prodApp.Port != 0 && req.Port == prodApp.Port && targetNode == prodApp.TargetNodeID {
+		return AppSpec{}, fmt.Errorf("%w: staging port %d conflicts with production app port on node %s", ErrConflict, req.Port, targetNode)
 	}
 
 	var subzoneID *string
