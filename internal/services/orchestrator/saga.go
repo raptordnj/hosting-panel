@@ -27,6 +27,8 @@ type stage1Output struct {
 	TargetGroupName   string         `json:"target_group_name"`
 	TargetAppDir      string         `json:"target_app_dir"`
 	TargetReleasesDir string         `json:"target_releases_dir"`
+	TargetSharedDir   string         `json:"target_shared_dir,omitempty"`
+	TargetLogsDir     string         `json:"target_logs_dir,omitempty"`
 	BuildUID          int32          `json:"build_uid"`
 	BuildGID          int32          `json:"build_gid"`
 	BuildReleasesDir  string         `json:"build_releases_dir"`
@@ -96,6 +98,8 @@ type deploySagaState struct {
 	TargetGroupName     string
 	TargetAppDir        string
 	TargetReleasesDir   string
+	TargetSharedDir     string
+	TargetLogsDir       string
 	BuildUID            int32
 	BuildGID            int32
 	BuildReleasesDir    string
@@ -153,6 +157,8 @@ func hydrateDeployState(payload DeployPayload, steps []WorkflowStep) (*deploySag
 				st.TargetGroupName = out.TargetGroupName
 				st.TargetAppDir = out.TargetAppDir
 				st.TargetReleasesDir = out.TargetReleasesDir
+				st.TargetSharedDir = out.TargetSharedDir
+				st.TargetLogsDir = out.TargetLogsDir
 				st.BuildUID = out.BuildUID
 				st.BuildGID = out.BuildGID
 				st.BuildReleasesDir = out.BuildReleasesDir
@@ -376,6 +382,8 @@ func (o *Orchestrator) stage1LockValidate(ctx context.Context, state *deploySaga
 	state.TargetGroupName = targetUser.GetGroupName()
 	state.TargetAppDir = targetUser.GetAppDir()
 	state.TargetReleasesDir = targetUser.GetReleasesDir()
+	state.TargetSharedDir = targetUser.GetSharedDir()
+	state.TargetLogsDir = targetUser.GetLogsDir()
 	state.BuildUID = state.TargetUID
 	state.BuildGID = state.TargetGID
 	state.BuildReleasesDir = state.TargetReleasesDir
@@ -432,6 +440,8 @@ func (o *Orchestrator) stage1LockValidate(ctx context.Context, state *deploySaga
 		TargetGroupName:   state.TargetGroupName,
 		TargetAppDir:      state.TargetAppDir,
 		TargetReleasesDir: state.TargetReleasesDir,
+		TargetSharedDir:   state.TargetSharedDir,
+		TargetLogsDir:     state.TargetLogsDir,
 		BuildUID:          state.BuildUID,
 		BuildGID:          state.BuildGID,
 		BuildReleasesDir:  state.BuildReleasesDir,
@@ -444,7 +454,11 @@ func (o *Orchestrator) stage1LockValidate(ctx context.Context, state *deploySaga
 func (o *Orchestrator) stage2PrepareRelease(state *deploySagaState) ([]byte, int, error) {
 	targetRelBase := state.TargetReleasesDir
 	if targetRelBase == "" {
-		targetRelBase = filepath.Join("/srv/apps", state.Payload.AppID, "releases")
+		if state.TargetAppDir != "" {
+			targetRelBase = filepath.Join(state.TargetAppDir, "releases")
+		} else {
+			targetRelBase = filepath.Join("/srv/apps", state.Payload.AppID, "releases")
+		}
 	}
 	buildRelBase := state.BuildReleasesDir
 	if buildRelBase == "" {
@@ -465,7 +479,10 @@ func (o *Orchestrator) stage3AcquireArtifact(ctx context.Context, state *deployS
 	inlineBytes := p.InlineArtifact
 	expectedSHA := p.ExpectedSHA256
 
-	if p.SourceType == agentv1.ReleaseSourceType_RELEASE_SOURCE_TYPE_BLOB && p.BlobKey != "" && len(inlineBytes) == 0 {
+	if p.BlobKey != "" && len(inlineBytes) == 0 &&
+		(p.SourceType == agentv1.ReleaseSourceType_RELEASE_SOURCE_TYPE_BLOB ||
+			p.SourceType == agentv1.ReleaseSourceType_RELEASE_SOURCE_TYPE_ARCHIVE ||
+			p.SourceType == agentv1.ReleaseSourceType_RELEASE_SOURCE_TYPE_BINARY) {
 		if o.deps.Blobs == nil {
 			return nil, 1, fmt.Errorf("%w: blob store not configured for blob source", ErrValidation)
 		}
@@ -477,6 +494,9 @@ func (o *Orchestrator) stage3AcquireArtifact(ctx context.Context, state *deployS
 		_ = rc.Close()
 		if readErr != nil {
 			return nil, 1, fmt.Errorf("read source blob %q: %w", p.BlobKey, readErr)
+		}
+		if len(data) == 0 {
+			return nil, 1, fmt.Errorf("%w: source blob %q is empty", ErrValidation, p.BlobKey)
 		}
 		if expectedSHA != "" {
 			if err := crypto.VerifySHA256(bytes.NewReader(data), expectedSHA); err != nil {
@@ -750,7 +770,7 @@ func (o *Orchestrator) stage6ProvisionStage(ctx context.Context, state *deploySa
 			ServiceType:           serviceType,
 			Port:                  state.TargetPort,
 			Limits:                p.CgroupLimits.toProto(),
-			Hardening:             defaultHardeningOptions(p.AppID),
+			Hardening:             defaultHardeningOptions(p.AppID, state.TargetAppDir, state.TargetSharedDir, state.TargetLogsDir),
 			RestartPolicy:         "on-failure",
 			RestartSec:            3,
 			StartLimitIntervalSec: 60,
@@ -840,7 +860,7 @@ func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaSta
 
 	probe := p.ReadinessProbe
 	probePort := probe.Port
-	if probePort == 0 {
+	if probePort == 0 && probe.URL == "" {
 		probePort = state.TargetPort
 	}
 	probeType := probe.ProbeType
@@ -944,6 +964,12 @@ func (o *Orchestrator) stage9PostDeployPrune(ctx context.Context, state *deployS
 		retention = 5
 	}
 
+	var probeSnapshot *ProbeConfig
+	if !p.ReadinessProbe.IsZero() {
+		cp := p.ReadinessProbe.Clone()
+		probeSnapshot = &cp
+	}
+
 	rec := ReleaseRecord{
 		ReleaseID:       p.ReleaseID,
 		AppID:           p.AppID,
@@ -956,6 +982,10 @@ func (o *Orchestrator) stage9PostDeployPrune(ctx context.Context, state *deployS
 		ArtifactSHA256:  state.ArtifactSHA256,
 		BlobKey:         state.ArtifactBlobKey,
 		EnvSnapshot:     cloneStringMap(p.Env),
+		ExecStart:       append([]string(nil), p.ExecStart...),
+		ExecReload:      append([]string(nil), p.ExecReload...),
+		ServiceType:     p.ServiceType,
+		ReadinessProbe:  probeSnapshot,
 		Active:          true,
 		CreatedAt:       o.clock.Now(),
 	}
@@ -1131,10 +1161,26 @@ func (o *Orchestrator) runRollbackWorkflow(
 	}
 
 	var uid, gid int32
-	var username, groupName, secretsPath, stagedNginxPath string
+	var username, groupName, appDir, sharedDir, logsDir, secretsPath, stagedNginxPath string
 	targetUnit := targetRel.UnitName
 	if targetUnit == "" {
 		targetUnit = unitNameForRelease(payload.AppID, targetRel.ReleaseID)
+	}
+	if len(payload.ExecStart) == 0 {
+		if len(targetRel.ExecStart) > 0 {
+			payload.ExecStart = append([]string(nil), targetRel.ExecStart...)
+		} else {
+			payload.ExecStart = []string{"/usr/bin/env", "./app"}
+		}
+	}
+	if len(payload.ExecReload) == 0 && len(targetRel.ExecReload) > 0 {
+		payload.ExecReload = append([]string(nil), targetRel.ExecReload...)
+	}
+	if payload.ServiceType == "" && targetRel.ServiceType != "" {
+		payload.ServiceType = targetRel.ServiceType
+	}
+	if payload.ReadinessProbe.IsZero() && targetRel.ReadinessProbe != nil {
+		payload.ReadinessProbe = targetRel.ReadinessProbe.Clone()
 	}
 
 	// Hydrate rollback state from any already-completed rollback checkpoints on resume.
@@ -1144,10 +1190,14 @@ func (o *Orchestrator) runRollbackWorkflow(
 			GID       int32  `json:"gid"`
 			Username  string `json:"username"`
 			GroupName string `json:"group_name"`
+			AppDir    string `json:"app_dir"`
+			SharedDir string `json:"shared_dir"`
+			LogsDir   string `json:"logs_dir"`
 		}
 		if json.Unmarshal(st.OutputJSON, &out) == nil {
 			uid, gid = out.UID, out.GID
 			username, groupName = out.Username, out.GroupName
+			appDir, sharedDir, logsDir = out.AppDir, out.SharedDir, out.LogsDir
 		}
 	}
 	if st, ok := completed[StageRollbackSecrets]; ok && len(st.OutputJSON) > 0 {
@@ -1234,12 +1284,16 @@ func (o *Orchestrator) runRollbackWorkflow(
 		}
 		uid, gid = u.GetUid(), u.GetGid()
 		username, groupName = u.GetUsername(), u.GetGroupName()
+		appDir, sharedDir, logsDir = u.GetAppDir(), u.GetSharedDir(), u.GetLogsDir()
 		b, _ := json.Marshal(map[string]any{
 			"target_release_id": targetRel.ReleaseID,
 			"uid":               uid,
 			"gid":               gid,
 			"username":          username,
 			"group_name":        groupName,
+			"app_dir":           appDir,
+			"shared_dir":        sharedDir,
+			"logs_dir":          logsDir,
 		})
 		return b, attempts, nil
 	}); err != nil {
@@ -1288,6 +1342,11 @@ func (o *Orchestrator) runRollbackWorkflow(
 			upstreamKind = agentv1.UpstreamKind_UPSTREAM_KIND_HTTP
 		}
 
+		rollbackAppDir := appDir
+		if rollbackAppDir == "" && targetRel.ReleaseDir != "" && filepath.Base(filepath.Dir(targetRel.ReleaseDir)) == "releases" {
+			rollbackAppDir = filepath.Dir(filepath.Dir(targetRel.ReleaseDir))
+		}
+
 		attempts, err := o.callNodeWithRetry(execCtx, payload.TargetNodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
 			if _, err := client.ApplyServiceUnit(rpcCtx, &agentv1.ApplyServiceUnitRequest{
 				AppId:                 payload.AppID,
@@ -1303,7 +1362,7 @@ func (o *Orchestrator) runRollbackWorkflow(
 				ServiceType:           serviceType,
 				Port:                  targetRel.Port,
 				Limits:                payload.CgroupLimits.toProto(),
-				Hardening:             defaultHardeningOptions(payload.AppID),
+				Hardening:             defaultHardeningOptions(payload.AppID, rollbackAppDir, sharedDir, logsDir),
 				RestartPolicy:         "on-failure",
 				RestartSec:            3,
 				StartLimitIntervalSec: 60,
@@ -1362,7 +1421,7 @@ func (o *Orchestrator) runRollbackWorkflow(
 			probeHost = "127.0.0.1"
 		}
 		probePort := probe.Port
-		if probePort == 0 {
+		if probePort == 0 && probe.URL == "" {
 			probePort = targetRel.Port
 		}
 

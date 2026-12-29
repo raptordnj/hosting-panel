@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/hosting-panel/hosting-panel/internal/platform/storage"
 )
 
 // Dependencies wires the narrow consumer interfaces required by the workflows facade.
@@ -182,6 +184,11 @@ func (s *Service) SubmitDeploy(ctx context.Context, userID, appID string, req De
 	idemKey := strings.TrimSpace(req.IdempotencyKey)
 	if idemKey == "" {
 		return Workflow{}, fmt.Errorf("%w: idempotency_key is required", ErrInvalidInput)
+	}
+	if req.ArtifactBlobID != "" {
+		if err := storage.ValidateKey(req.ArtifactBlobID); err != nil {
+			return Workflow{}, fmt.Errorf("%w: invalid artifact_blob_id %q: %v", ErrInvalidInput, req.ArtifactBlobID, err)
+		}
 	}
 	appScope, err := s.resolveAuthorizedApp(ctx, userID, appID, PermWorkflowsWrite)
 	if err != nil {

@@ -615,10 +615,15 @@ type RunnerConfig struct {
 	MasterKEKB64 string
 
 	// Node agent connectivity options.
-	AgentSocketPath     string
-	NodeAddrs           map[string]string
-	MTLSConfig          nodes.GRPCAgentDialerConfig
-	NodeAddressResolver NodeAddressResolver
+	AgentSocketPath            string
+	NodeAddrs                  map[string]string
+	MTLSConfig                 nodes.GRPCAgentDialerConfig
+	NodeAddressResolver        NodeAddressResolver
+	NodeAddressResolverFactory func(pool *pgxpool.Pool, staticAddrs map[string]string, defaultAddr string) NodeAddressResolver
+
+	// Optional deploy/rollback payload hydration (wired by cmd/orchestrator composition root).
+	AppHydrator        orchestrator.AppHydrator
+	AppHydratorFactory func(pool *pgxpool.Pool, encryptor *crypto.Encryptor) orchestrator.AppHydrator
 
 	// Optional dependency overrides (primarily for integration / failover harnesses).
 	AgentDialer    orchestrator.AgentDialer
@@ -878,12 +883,21 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 			if defaultAddr != "" && !strings.HasPrefix(defaultAddr, "unix://") && strings.HasPrefix(defaultAddr, "/") {
 				defaultAddr = "unix://" + defaultAddr
 			}
-			resolver = StaticNodeAddressResolver(cfg.NodeAddrs, defaultAddr)
+			if cfg.NodeAddressResolverFactory != nil {
+				resolver = cfg.NodeAddressResolverFactory(pool, cfg.NodeAddrs, defaultAddr)
+			} else {
+				resolver = StaticNodeAddressResolver(cfg.NodeAddrs, defaultAddr)
+			}
 		}
 		dialer, err = NewNodeAgentDialerAdapter(grpcDialer, resolver)
 		if err != nil {
 			return nil, err
 		}
+	}
+
+	appHydrator := cfg.AppHydrator
+	if appHydrator == nil && cfg.AppHydratorFactory != nil {
+		appHydrator = cfg.AppHydratorFactory(pool, encryptor)
 	}
 
 	orch, err := orchestrator.New(orchestrator.Config{
@@ -906,6 +920,7 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 		Blobs:       blobs,
 		Invalidator: invAdapter,
 		DLQ:         dlqAdapter,
+		AppHydrator: appHydrator,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init orchestrator: %w", err)

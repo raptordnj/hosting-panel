@@ -641,12 +641,16 @@ func (s *PostgresWorkflowStore) ListSteps(ctx context.Context, workflowID string
 }
 
 type releaseMetadataBlob struct {
-	NodeID          string            `json:"node_id,omitempty"`
-	ReleaseDir      string            `json:"release_dir,omitempty"`
-	UnitName        string            `json:"unit_name,omitempty"`
-	NginxConfigPath string            `json:"nginx_config_path,omitempty"`
-	Port            int32             `json:"port,omitempty"`
-	EnvSnapshot     map[string]string `json:"env_snapshot,omitempty"`
+	NodeID          string                    `json:"node_id,omitempty"`
+	ReleaseDir      string                    `json:"release_dir,omitempty"`
+	UnitName        string                    `json:"unit_name,omitempty"`
+	NginxConfigPath string                    `json:"nginx_config_path,omitempty"`
+	Port            int32                     `json:"port,omitempty"`
+	EnvSnapshot     map[string]string         `json:"env_snapshot,omitempty"`
+	ExecStart       []string                  `json:"exec_start,omitempty"`
+	ExecReload      []string                  `json:"exec_reload,omitempty"`
+	ServiceType     string                    `json:"service_type,omitempty"`
+	ReadinessProbe  *orchestrator.ProbeConfig `json:"readiness_probe,omitempty"`
 }
 
 func (s *PostgresWorkflowStore) encodeReleaseMetadata(rec orchestrator.ReleaseRecord) ([]byte, error) {
@@ -657,6 +661,10 @@ func (s *PostgresWorkflowStore) encodeReleaseMetadata(rec orchestrator.ReleaseRe
 		NginxConfigPath: rec.NginxConfigPath,
 		Port:            rec.Port,
 		EnvSnapshot:     rec.EnvSnapshot,
+		ExecStart:       rec.ExecStart,
+		ExecReload:      rec.ExecReload,
+		ServiceType:     rec.ServiceType,
+		ReadinessProbe:  rec.ReadinessProbe,
 	}
 	raw, err := json.Marshal(blob)
 	if err != nil {
@@ -1243,6 +1251,10 @@ func (s *PostgresWorkflowStore) scanRelease(row pgx.Row) (orchestrator.ReleaseRe
 		ArtifactSHA256:  artifactSHA256,
 		BlobKey:         blobKey,
 		EnvSnapshot:     meta.EnvSnapshot,
+		ExecStart:       meta.ExecStart,
+		ExecReload:      meta.ExecReload,
+		ServiceType:     meta.ServiceType,
+		ReadinessProbe:  meta.ReadinessProbe,
 		Active:          isActive,
 		CreatedAt:       createdAt.UTC(),
 	}, nil

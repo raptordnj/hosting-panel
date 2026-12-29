@@ -1,8 +1,13 @@
 package orchestrator
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -211,6 +216,10 @@ type ReleaseRecord struct {
 	ArtifactSHA256  string            `json:"artifact_sha256"`
 	BlobKey         string            `json:"blob_key"`
 	EnvSnapshot     map[string]string `json:"env_snapshot"`
+	ExecStart       []string          `json:"exec_start,omitempty"`
+	ExecReload      []string          `json:"exec_reload,omitempty"`
+	ServiceType     string            `json:"service_type,omitempty"`
+	ReadinessProbe  *ProbeConfig      `json:"readiness_probe,omitempty"`
 	Active          bool              `json:"active"`
 	CreatedAt       time.Time         `json:"created_at"`
 }
@@ -223,6 +232,16 @@ func (r ReleaseRecord) Clone() ReleaseRecord {
 			envCopy[k] = v
 		}
 		r.EnvSnapshot = envCopy
+	}
+	if len(r.ExecStart) > 0 {
+		r.ExecStart = append([]string(nil), r.ExecStart...)
+	}
+	if len(r.ExecReload) > 0 {
+		r.ExecReload = append([]string(nil), r.ExecReload...)
+	}
+	if r.ReadinessProbe != nil {
+		cp := r.ReadinessProbe.Clone()
+		r.ReadinessProbe = &cp
 	}
 	return r
 }
@@ -283,6 +302,95 @@ type ProbeConfig struct {
 	Headers               map[string]string `json:"headers"`
 }
 
+// Clone returns a deep defensive copy of ProbeConfig.
+func (p ProbeConfig) Clone() ProbeConfig {
+	out := p
+	if len(p.Command) > 0 {
+		out.Command = append([]string(nil), p.Command...)
+	}
+	if p.Headers != nil {
+		out.Headers = cloneStringMap(p.Headers)
+	}
+	return out
+}
+
+// IsZero reports whether ProbeConfig has no configured probe fields.
+func (p ProbeConfig) IsZero() bool {
+	return p.ProbeType == agentv1.ProbeType_PROBE_TYPE_UNSPECIFIED &&
+		p.URL == "" &&
+		p.Host == "" &&
+		p.Port == 0 &&
+		p.Path == "" &&
+		p.ExpectedStatusCode == 0 &&
+		p.ExpectedBodySubstring == "" &&
+		len(p.Command) == 0 &&
+		p.TimeoutMS == 0 &&
+		len(p.Headers) == 0
+}
+
+// UnmarshalJSON accepts both integer (agentv1.ProbeType) and string ("http", "tcp",
+// "command", "PROBE_TYPE_HTTP", etc.) encodings for probe_type (or alias "type").
+func (p *ProbeConfig) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return nil
+	}
+	type probeAlias struct {
+		ProbeType             json.RawMessage   `json:"probe_type"`
+		Type                  json.RawMessage   `json:"type"`
+		URL                   string            `json:"url"`
+		Host                  string            `json:"host"`
+		Port                  int32             `json:"port"`
+		Path                  string            `json:"path"`
+		ExpectedStatusCode    int32             `json:"expected_status_code"`
+		ExpectedBodySubstring string            `json:"expected_body_substring"`
+		Command               []string          `json:"command"`
+		TimeoutMS             int32             `json:"timeout_ms"`
+		Headers               map[string]string `json:"headers"`
+	}
+	var aux probeAlias
+	if err := json.Unmarshal(data, &aux); err != nil {
+		return err
+	}
+	p.URL = aux.URL
+	p.Host = aux.Host
+	p.Port = aux.Port
+	p.Path = aux.Path
+	p.ExpectedStatusCode = aux.ExpectedStatusCode
+	p.ExpectedBodySubstring = aux.ExpectedBodySubstring
+	p.Command = aux.Command
+	p.TimeoutMS = aux.TimeoutMS
+	p.Headers = aux.Headers
+
+	rawType := aux.ProbeType
+	if len(rawType) == 0 || bytes.Equal(bytes.TrimSpace(rawType), []byte("null")) {
+		rawType = aux.Type
+	}
+	if len(rawType) > 0 && !bytes.Equal(bytes.TrimSpace(rawType), []byte("null")) {
+		var num int32
+		if err := json.Unmarshal(rawType, &num); err == nil {
+			p.ProbeType = agentv1.ProbeType(num)
+			return nil
+		}
+		var str string
+		if err := json.Unmarshal(rawType, &str); err != nil {
+			return fmt.Errorf("invalid probe_type: %w", err)
+		}
+		switch strings.ToLower(strings.TrimSpace(str)) {
+		case "", "unspecified", "probe_type_unspecified":
+			p.ProbeType = agentv1.ProbeType_PROBE_TYPE_UNSPECIFIED
+		case "http", "probe_type_http":
+			p.ProbeType = agentv1.ProbeType_PROBE_TYPE_HTTP
+		case "tcp", "probe_type_tcp":
+			p.ProbeType = agentv1.ProbeType_PROBE_TYPE_TCP
+		case "command", "cmd", "probe_type_command":
+			p.ProbeType = agentv1.ProbeType_PROBE_TYPE_COMMAND
+		default:
+			return fmt.Errorf("unsupported probe_type %q", str)
+		}
+	}
+	return nil
+}
+
 // DeployPayload is the serialized command payload for DEPLOY_APP workflows.
 type DeployPayload struct {
 	AppID                 string                    `json:"app_id"`
@@ -297,6 +405,7 @@ type DeployPayload struct {
 	GitRef                string                    `json:"git_ref"`
 	GitCommitSHA          string                    `json:"git_commit_sha"`
 	ArtifactPath          string                    `json:"artifact_path"`
+	BinaryName            string                    `json:"binary_name,omitempty"`
 	ExpectedSHA256        string                    `json:"expected_sha256"`
 	InlineArtifact        []byte                    `json:"inline_artifact,omitempty"`
 	BlobKey               string                    `json:"blob_key"`
@@ -352,13 +461,40 @@ type RollbackPayload struct {
 }
 
 var (
-	validIDPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
-	validEnvKeyPattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
-	validDomainPattern = regexp.MustCompile(`^(\*\.)?[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
+	validIDPattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
+	validShortIDPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,23}$`)
+	validReleaseIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+	validEnvKeyPattern    = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+	validDomainPattern    = regexp.MustCompile(`^(\*\.)?[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
 )
+
+// DeriveShortID returns a deterministic, POSIX-safe short identifier derived from appID
+// matching node-agent's ^[a-z0-9][a-z0-9_-]{1,23}$ constraint for app_<short_id> accounts.
+func DeriveShortID(appID string) string {
+	trimmed := strings.ToLower(strings.TrimSpace(appID))
+	if trimmed == "" {
+		return ""
+	}
+	candidate := strings.TrimPrefix(trimmed, "app_")
+	if candidate == trimmed {
+		candidate = strings.TrimPrefix(trimmed, "app-")
+	}
+	if validShortIDPattern.MatchString(candidate) && !strings.Contains(candidate, "..") && len(candidate) <= 20 {
+		return candidate
+	}
+	sum := sha256.Sum256([]byte(trimmed))
+	return hex.EncodeToString(sum[:8])
+}
 
 func validateSafeIdentifier(field, val string) error {
 	if !validIDPattern.MatchString(val) || strings.Contains(val, "..") {
+		return fmt.Errorf("%w: invalid %s %q", ErrValidation, field, val)
+	}
+	return nil
+}
+
+func validateReleaseIdentifier(field, val string) error {
+	if val == "" || strings.Contains(val, "..") || !validReleaseIDPattern.MatchString(val) {
 		return fmt.Errorf("%w: invalid %s %q", ErrValidation, field, val)
 	}
 	return nil
@@ -393,7 +529,7 @@ func (p DeployPayload) Validate() error {
 	if err := validateSafeIdentifier("short_id", p.ShortID); err != nil {
 		return err
 	}
-	if err := validateSafeIdentifier("release_id", p.ReleaseID); err != nil {
+	if err := validateReleaseIdentifier("release_id", p.ReleaseID); err != nil {
 		return err
 	}
 	if strings.TrimSpace(p.TargetNodeID) == "" {
@@ -440,7 +576,7 @@ func (p RollbackPayload) Validate() error {
 	if err := validateSafeIdentifier("short_id", p.ShortID); err != nil {
 		return err
 	}
-	if err := validateSafeIdentifier("target_release_id", p.TargetReleaseID); err != nil {
+	if err := validateReleaseIdentifier("target_release_id", p.TargetReleaseID); err != nil {
 		return err
 	}
 	if strings.TrimSpace(p.TargetNodeID) == "" {
@@ -463,7 +599,19 @@ func cloneStringMap(in map[string]string) map[string]string {
 	return out
 }
 
-func defaultHardeningOptions(appID string) *agentv1.HardeningOptions {
+func defaultHardeningOptions(appID, appDir, sharedDir, logsDir string) *agentv1.HardeningOptions {
+	baseAppDir := strings.TrimSpace(appDir)
+	if baseAppDir == "" {
+		baseAppDir = filepath.Join("/srv/apps", appID)
+	}
+	shared := strings.TrimSpace(sharedDir)
+	if shared == "" {
+		shared = filepath.Join(baseAppDir, "shared")
+	}
+	logs := strings.TrimSpace(logsDir)
+	if logs == "" {
+		logs = filepath.Join(baseAppDir, "logs")
+	}
 	return &agentv1.HardeningOptions{
 		NoNewPrivileges:       true,
 		PrivateTmp:            true,
@@ -474,8 +622,8 @@ func defaultHardeningOptions(appID string) *agentv1.HardeningOptions {
 		RestrictSuidSgid:      true,
 		CapabilityBoundingSet: "",
 		ReadWritePaths: []string{
-			fmt.Sprintf("/srv/apps/%s/shared", appID),
-			fmt.Sprintf("/srv/apps/%s/logs", appID),
+			shared,
+			logs,
 		},
 	}
 }

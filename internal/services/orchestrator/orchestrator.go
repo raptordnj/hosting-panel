@@ -2,7 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"runtime/debug"
@@ -84,6 +83,7 @@ type Dependencies struct {
 	Blobs       BlobStore
 	Invalidator CacheInvalidator
 	DLQ         DLQPublisher
+	AppHydrator AppHydrator
 }
 
 // Orchestrator executes durable checkpointed deployment and rollback sagas with
@@ -215,10 +215,22 @@ func (o *Orchestrator) ResumeClaimedWorkflow(ctx context.Context, wf Workflow) (
 
 	switch wf.WorkflowType {
 	case WorkflowDeployApp:
-		var payload DeployPayload
-		if err := json.Unmarshal(wf.PayloadJSON, &payload); err != nil {
+		payload, err := decodeDeployPayload(wf)
+		if err != nil {
 			currentStage = StageLockValidate
 			return o.handleFailure(ctx, wf, nil, currentStage, fmt.Errorf("%w: decode deploy payload: %v", ErrValidation, err), false, leaseLost.Load())
+		}
+		if o.deps.AppHydrator != nil {
+			payload, err = o.deps.AppHydrator.HydrateDeployPayload(execCtx, wf, payload)
+			if err != nil {
+				currentStage = StageLockValidate
+				return o.handleFailure(ctx, wf, nil, currentStage, err, false, leaseLost.Load())
+			}
+		}
+		payload, err = finalizeDeployPayload(payload)
+		if err != nil {
+			currentStage = StageLockValidate
+			return o.handleFailure(ctx, wf, nil, currentStage, err, false, leaseLost.Load())
 		}
 		steps, err := o.deps.Store.ListSteps(execCtx, wf.ID)
 		if err != nil {
@@ -242,10 +254,17 @@ func (o *Orchestrator) ResumeClaimedWorkflow(ctx context.Context, wf Workflow) (
 		}
 
 	case WorkflowRollbackApp:
-		var payload RollbackPayload
-		if err := json.Unmarshal(wf.PayloadJSON, &payload); err != nil {
+		payload, err := decodeRollbackPayload(wf)
+		if err != nil {
 			currentStage = StageRollbackValidate
 			return o.handleFailure(ctx, wf, nil, currentStage, fmt.Errorf("%w: decode rollback payload: %v", ErrValidation, err), false, leaseLost.Load())
+		}
+		if rh, ok := o.deps.AppHydrator.(RollbackHydrator); ok && rh != nil {
+			payload, err = rh.HydrateRollbackPayload(execCtx, wf, payload)
+			if err != nil {
+				currentStage = StageRollbackValidate
+				return o.handleFailure(ctx, wf, nil, currentStage, err, false, leaseLost.Load())
+			}
 		}
 		if wf.Attempt > wf.MaxAttempts {
 			exhaustedErr := fmt.Errorf("%w: attempt %d exceeds max_attempts %d", ErrWorkflowExhausted, wf.Attempt, wf.MaxAttempts)
