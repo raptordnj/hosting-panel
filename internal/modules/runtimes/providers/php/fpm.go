@@ -23,7 +23,7 @@ const (
 )
 
 var (
-	shortIDRe       = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,28}$`)
+	shortIDTokenRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,27}$`)
 	posixNameRe     = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
 	socketModeRe    = regexp.MustCompile(`^0[0-7]{2}0$`)
 	extensionNameRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
@@ -638,10 +638,25 @@ func validateShortID(shortID string) error {
 	if err := common.ValidateNoInjection("short_id", shortID); err != nil {
 		return err
 	}
-	if !shortIDRe.MatchString(shortID) {
+	token := strings.TrimPrefix(shortID, "app_")
+	if !shortIDTokenRe.MatchString(token) {
 		return fmt.Errorf("%w: invalid short_id %q", runtimes.ErrInvalidInput, shortID)
 	}
 	return nil
+}
+
+func resolveShortToken(spec runtimes.AppSpec) (string, error) {
+	if spec.ShortID != "" {
+		if err := validateShortID(spec.ShortID); err != nil {
+			return "", err
+		}
+		return strings.TrimPrefix(spec.ShortID, "app_"), nil
+	}
+	derived := deriveShortID(spec.AppID)
+	if err := validateShortID(derived); err != nil {
+		return "", err
+	}
+	return strings.TrimPrefix(derived, "app_"), nil
 }
 
 func validatePOSIXName(field, name string) error {
@@ -730,11 +745,12 @@ func deriveShortID(appID string) string {
 			b.WriteRune(r)
 		}
 	}
-	s := b.String()
+	s := strings.TrimPrefix(b.String(), "app_")
+	s = strings.TrimLeft(s, "-_")
 	if len(s) > 24 {
 		s = s[:24]
 	}
-	if len(s) < 2 {
+	if !shortIDTokenRe.MatchString(s) {
 		return "phpapp"
 	}
 	return s

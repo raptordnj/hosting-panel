@@ -259,9 +259,17 @@ func (p *Provider) UninstallVersion(ctx context.Context, node runtimes.NodeClien
 	}
 	var target *runtimes.InstalledVersion
 	for i := range installed {
-		if installed[i].Version == version || NormalizePHPMinor(installed[i].Version) == version {
+		if installed[i].Version == version {
 			target = &installed[i]
 			break
+		}
+	}
+	if target == nil {
+		for i := range installed {
+			if NormalizePHPMinor(installed[i].Version) == version {
+				target = &installed[i]
+				break
+			}
 		}
 	}
 	if target == nil {
@@ -319,14 +327,22 @@ func (p *Provider) UpgradeVersion(ctx context.Context, node runtimes.NodeClient,
 	if err != nil {
 		return runtimes.UpgradeResult{}, err
 	}
-	found := false
-	for _, v := range installed {
-		if v.Version == fromVersion || NormalizePHPMinor(v.Version) == fromVersion {
-			found = true
+	var fromTarget *runtimes.InstalledVersion
+	for i := range installed {
+		if installed[i].Version == fromVersion {
+			fromTarget = &installed[i]
 			break
 		}
 	}
-	if !found {
+	if fromTarget == nil {
+		for i := range installed {
+			if NormalizePHPMinor(installed[i].Version) == fromVersion {
+				fromTarget = &installed[i]
+				break
+			}
+		}
+	}
+	if fromTarget == nil {
 		return runtimes.UpgradeResult{}, fmt.Errorf("%w: %s", runtimes.ErrVersionNotInstalled, fromVersion)
 	}
 
@@ -338,8 +354,12 @@ func (p *Provider) UpgradeVersion(ctx context.Context, node runtimes.NodeClient,
 	if err != nil {
 		return runtimes.UpgradeResult{}, err
 	}
-	if !opts.KeepPrevious && fromVersion != toVersion {
-		if err := p.UninstallVersion(ctx, node, fromVersion, runtimes.UninstallOptions{}); err != nil {
+	sameSlot := fromTarget.Version == instRes.Version ||
+		fromTarget.InstallDir == instRes.InstallDir ||
+		(!strings.HasPrefix(fromTarget.InstallDir, runtimesPHPRoot+"/") &&
+			NormalizePHPMinor(fromTarget.Version) == NormalizePHPMinor(instRes.Version))
+	if !opts.KeepPrevious && !sameSlot {
+		if err := p.UninstallVersion(ctx, node, fromTarget.Version, runtimes.UninstallOptions{}); err != nil {
 			return runtimes.UpgradeResult{}, err
 		}
 	}
@@ -674,11 +694,18 @@ func (p *Provider) ValidateRequirements(_ context.Context, spec runtimes.AppSpec
 			Severity: "error",
 		})
 	}
-	if _, err := common.ParseOptionalInt(spec.Options, "fpm_max_children", 0, 0, maxMaxChildren); err != nil {
+	if explicitMax, err := common.ParseOptionalInt(spec.Options, "fpm_max_children", 0, 0, maxMaxChildren); err != nil {
 		issues = append(issues, runtimes.ValidationIssue{
 			Code:     "INVALID_FPM_MAX_CHILDREN",
 			Field:    "options.fpm_max_children",
 			Message:  err.Error(),
+			Severity: "error",
+		})
+	} else if explicitMax == 1 {
+		issues = append(issues, runtimes.ValidationIssue{
+			Code:     "INVALID_FPM_MAX_CHILDREN",
+			Field:    "options.fpm_max_children",
+			Message:  fmt.Sprintf("options.fpm_max_children must be 0 (auto) or >= %d, got 1", minMaxChildren),
 			Severity: "error",
 		})
 	}
@@ -757,6 +784,11 @@ func (p *Provider) ValidateRequirements(_ context.Context, spec runtimes.AppSpec
 }
 
 func (p *Provider) ConfigureEnvironment(ctx context.Context, app runtimes.AppContext) (runtimes.EnvConfigResult, error) {
+	if app.Spec.WorkingDir != "" {
+		if err := common.ValidateRelativeSubdir("working_dir", app.Spec.WorkingDir); err != nil {
+			return runtimes.EnvConfigResult{}, err
+		}
+	}
 	if _, err := ParseMigrationPolicy(app.Spec.Options["migration_policy"]); err != nil {
 		return runtimes.EnvConfigResult{}, err
 	}
@@ -937,13 +969,23 @@ func (p *Provider) BuildApplication(ctx context.Context, app runtimes.AppContext
 			return runtimes.BuildArtifact{}, err
 		}
 	default:
+		policy, err := ParseMigrationPolicy(app.Spec.Options["migration_policy"])
+		if err != nil {
+			return runtimes.BuildArtifact{}, err
+		}
 		if len(app.Spec.InstallCommand) > 0 {
 			if err := ValidateComposerArgv("install_command", app.Spec.InstallCommand); err != nil {
+				return runtimes.BuildArtifact{}, err
+			}
+			if err := ValidateNoMigrationBypass("install_command", app.Spec.InstallCommand, policy); err != nil {
 				return runtimes.BuildArtifact{}, err
 			}
 		}
 		if len(app.Spec.BuildCommand) > 0 {
 			if err := ValidateComposerArgv("build_command", app.Spec.BuildCommand); err != nil {
+				return runtimes.BuildArtifact{}, err
+			}
+			if err := ValidateNoMigrationBypass("build_command", app.Spec.BuildCommand, policy); err != nil {
 				return runtimes.BuildArtifact{}, err
 			}
 		}
@@ -1104,18 +1146,26 @@ func (p *Provider) ProvisionService(ctx context.Context, app runtimes.AppContext
 		return runtimes.ServiceUnitSpec{}, err
 	}
 
-	workDir := filepath.Join(app.AppDir, "current")
-	if app.AppDir == "" {
-		workDir = release.ReleaseDir
+	poolName, err := PoolName(poolSpec.ShortID)
+	if err != nil {
+		return runtimes.ServiceUnitSpec{}, err
+	}
+	workDir, err := resolveAppWorkDir(app, release.ReleaseDir, poolName)
+	if err != nil {
+		return runtimes.ServiceUnitSpec{}, err
 	}
 	memHigh, memMax, cpuQuota := resolveResourceLimits(app.Spec)
 	timeoutStop, err := common.ParseOptionalInt(app.Spec.Options, "timeout_stop_sec", 30, 5, 300)
 	if err != nil {
 		return runtimes.ServiceUnitSpec{}, err
 	}
+	unitName, err := primaryUnitNameValidated(app.Spec)
+	if err != nil {
+		return runtimes.ServiceUnitSpec{}, err
+	}
 
 	return runtimes.ServiceUnitSpec{
-		UnitName:              primaryUnitName(app.Spec),
+		UnitName:              unitName,
 		Description:           fmt.Sprintf("Hosting Panel PHP-FPM %s (%s)", poolSpec.PHPVersion, app.Spec.AppID),
 		ServiceType:           "simple",
 		WorkingDir:            workDir,
@@ -1148,28 +1198,35 @@ func (p *Provider) GenerateNginxConfig(_ context.Context, app runtimes.AppContex
 		return runtimes.NginxSiteSpec{}, err
 	}
 
+	if app.Spec.WorkingDir != "" {
+		if err := common.ValidateRelativeSubdir("working_dir", app.Spec.WorkingDir); err != nil {
+			return runtimes.NginxSiteSpec{}, err
+		}
+	}
+
 	fw := strings.ToLower(strings.TrimSpace(app.Spec.Framework))
 	docRel, err := resolveDocumentRootRel(fw, app.Spec.Options)
 	if err != nil {
 		return runtimes.NginxSiteSpec{}, err
 	}
 
-	baseDir := strings.TrimSpace(app.AppDir)
+	unitToken, err := resolveShortToken(app.Spec)
+	if err != nil {
+		return runtimes.NginxSiteSpec{}, err
+	}
+	poolName := "app_" + unitToken
+
+	baseDir := app.AppDir
 	if baseDir == "" {
-		shortID := strings.TrimSpace(app.Spec.ShortID)
-		if shortID == "" {
-			shortID = deriveShortID(app.Spec.AppID)
-		}
-		poolName, err := PoolName(shortID)
-		if err != nil {
-			return runtimes.NginxSiteSpec{}, err
-		}
 		baseDir = filepath.Join("/srv/apps", poolName)
 	}
 	if err := common.ValidateAbsolutePath("app_dir", baseDir); err != nil {
 		return runtimes.NginxSiteSpec{}, err
 	}
 	staticRoot := filepath.Join(baseDir, "current")
+	if app.Spec.WorkingDir != "" && app.Spec.WorkingDir != "." {
+		staticRoot = filepath.Join(staticRoot, app.Spec.WorkingDir)
+	}
 	if docRel != "" && docRel != "." {
 		staticRoot = filepath.Join(staticRoot, docRel)
 	}
@@ -1307,7 +1364,11 @@ func (p *Provider) GetHealthProbeDefaults(app runtimes.AppContext) runtimes.Heal
 	port := app.Spec.Port
 	if port <= 0 {
 		if octaneOn, err := isOctaneEnabled(app.Spec.Options); err == nil && octaneOn {
-			port = 8000
+			if octPort, pErr := common.ParseOptionalInt(app.Spec.Options, "octane_port", 8000, 1, 65535); pErr == nil {
+				port = octPort
+			} else {
+				port = 8000
+			}
 		} else {
 			port = 80
 		}
@@ -1329,12 +1390,19 @@ func (p *Provider) ManageLifecycle(ctx context.Context, app runtimes.AppContext,
 	if err := common.ValidateLifecycleAction(action); err != nil {
 		return err
 	}
+	unit, err := primaryUnitNameValidated(app.Spec)
+	if err != nil {
+		return err
+	}
+	cmd := []string{"systemctl", string(action), unit}
+	if err := common.ValidateArgv("lifecycle", cmd); err != nil {
+		return err
+	}
 	if app.Node == nil {
 		return nil
 	}
-	unit := primaryUnitName(app.Spec)
 	res, err := app.Node.RunCommand(ctx, runtimes.CommandRequest{
-		Command:        []string{"systemctl", string(action), unit},
+		Command:        cmd,
 		TimeoutSeconds: 30,
 	})
 	if err != nil {
@@ -1460,6 +1528,9 @@ func resolvePHPBinaryOnNode(ctx context.Context, node runtimes.NodeClient, osInf
 			return c, nil
 		}
 	}
+	if isRockyFamily(osInfo) {
+		return "/usr/bin/php" + nodot, nil
+	}
 	return "/usr/bin/php" + minor, nil
 }
 
@@ -1528,12 +1599,54 @@ func resolveUnitIdentity(app runtimes.AppContext, poolName string) (user, group 
 	return user, group
 }
 
-func primaryUnitName(spec runtimes.AppSpec) string {
-	shortID := strings.TrimSpace(spec.ShortID)
-	if shortID == "" {
-		shortID = deriveShortID(spec.AppID)
+func resolveAppWorkDir(app runtimes.AppContext, releaseDir, poolName string) (string, error) {
+	if app.Spec.WorkingDir != "" {
+		if err := common.ValidateRelativeSubdir("working_dir", app.Spec.WorkingDir); err != nil {
+			return "", err
+		}
 	}
-	token := strings.TrimPrefix(shortID, "app_")
+	var baseDir string
+	switch {
+	case app.AppDir != "":
+		if err := common.ValidateAbsolutePath("app_dir", app.AppDir); err != nil {
+			return "", err
+		}
+		baseDir = filepath.Join(app.AppDir, "current")
+	case releaseDir != "":
+		if err := common.ValidateAbsolutePath("release_dir", releaseDir); err != nil {
+			return "", err
+		}
+		baseDir = releaseDir
+	default:
+		baseDir = filepath.Join("/srv/apps", poolName, "current")
+	}
+	workDir := baseDir
+	if app.Spec.WorkingDir != "" && app.Spec.WorkingDir != "." {
+		workDir = filepath.Join(baseDir, app.Spec.WorkingDir)
+	}
+	if err := common.ValidateAbsolutePath("working_dir", workDir); err != nil {
+		return "", err
+	}
+	return workDir, nil
+}
+
+func primaryUnitNameValidated(spec runtimes.AppSpec) (string, error) {
+	token, err := resolveShortToken(spec)
+	if err != nil {
+		return "", err
+	}
+	return formatPrimaryUnitName(spec, token), nil
+}
+
+func primaryUnitName(spec runtimes.AppSpec) string {
+	token, err := resolveShortToken(spec)
+	if err != nil {
+		token = deriveShortID(spec.AppID)
+	}
+	return formatPrimaryUnitName(spec, token)
+}
+
+func formatPrimaryUnitName(spec runtimes.AppSpec, token string) string {
 	if spec.IsWorker {
 		if len(spec.StartCommand) > 0 {
 			return "app-" + token + "-worker.service"

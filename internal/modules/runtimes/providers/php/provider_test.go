@@ -51,8 +51,17 @@ func (n *fakePHPNode) FileExists(_ context.Context, path string) (bool, error) {
 	if v, ok := n.files[path]; ok {
 		return v, nil
 	}
-	if _, ok := n.binVersions[path]; ok {
-		return true, nil
+	if strings.HasPrefix(path, "/opt/runtimes/php/") {
+		for _, v := range n.optVersions {
+			if path == "/opt/runtimes/php/"+v+"/bin/php" {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+	if strings.HasPrefix(path, "/usr/bin/php") {
+		_, ok := n.binVersions[path]
+		return ok, nil
 	}
 	return n.defaultEx, nil
 }
@@ -1006,8 +1015,12 @@ func TestLaravelCompanionUnitsAndTimers(t *testing.T) {
 	}
 
 	// On Rocky 9, companion units resolve Remi SCL PHP binary (/usr/bin/php83).
+	rockyNode := newFakePHPNode(conformance.Tier1Distros[3])
+	rockyNode.binVersions = map[string]string{
+		"/usr/bin/php83": "PHP 8.3.20 (cli)\n",
+	}
 	rockyApp := baseApp
-	rockyApp.Node = newFakePHPNode(conformance.Tier1Distros[3])
+	rockyApp.Node = rockyNode
 	rockyQueue, err := php.BuildQueueWorkerUnit(rockyApp, rel)
 	if err != nil {
 		t.Fatalf("BuildQueueWorkerUnit(rocky) error: %v", err)
@@ -1242,5 +1255,308 @@ func TestLifecycleMetricsAndRollback(t *testing.T) {
 	})
 	if !errors.Is(err, runtimes.ErrNotFound) {
 		t.Errorf("expected ErrNotFound for missing rollback target, got %v", err)
+	}
+}
+
+func TestUpgradeVersionSameMinorKeepPreviousFalseDoesNotUninstall(t *testing.T) {
+	ctx := context.Background()
+	p := php.NewProvider()
+
+	cases := []struct {
+		name        string
+		installedV  string
+		fromVersion string
+		toVersion   string
+		wantRemove  bool
+	}{
+		{name: "minor to full same minor (8.3 -> 8.3.20)", installedV: "8.3.20", fromVersion: "8.3", toVersion: "8.3.20", wantRemove: false},
+		{name: "full to minor same minor (8.3.20 -> 8.3)", installedV: "8.3.20", fromVersion: "8.3.20", toVersion: "8.3", wantRemove: false},
+		{name: "patch upgrade same minor on distro pkg (8.3.19 -> 8.3.20)", installedV: "8.3.19", fromVersion: "8.3.19", toVersion: "8.3.20", wantRemove: false},
+		{name: "cross-minor upgrade removes previous (8.2.28 -> 8.3.20)", installedV: "8.2.28", fromVersion: "8.2.28", toVersion: "8.3.20", wantRemove: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			node := newFakePHPNode(conformance.Tier1Distros[1])
+			node.binVersions = map[string]string{
+				"/usr/bin/php" + php.NormalizePHPMinor(tc.installedV): "PHP " + tc.installedV + " (cli)\n",
+			}
+
+			up, err := p.UpgradeVersion(ctx, node, tc.fromVersion, tc.toVersion, runtimes.UpgradeOptions{KeepPrevious: false})
+			if err != nil {
+				t.Fatalf("UpgradeVersion(%s -> %s) error: %v", tc.fromVersion, tc.toVersion, err)
+			}
+			if up.ToVersion != "8.3.20" {
+				t.Errorf("ToVersion = %q, want 8.3.20", up.ToVersion)
+			}
+
+			sawRemove := false
+			for _, req := range node.commands {
+				joined := strings.Join(req.Command, " ")
+				if strings.Contains(joined, " remove ") {
+					sawRemove = true
+					if strings.Contains(joined, "php8.3") {
+						t.Fatalf("UpgradeVersion uninstalled newly upgraded PHP 8.3: %v", req.Command)
+					}
+				}
+			}
+			if sawRemove != tc.wantRemove {
+				t.Errorf("sawRemove = %v, want %v (commands=%+v)", sawRemove, tc.wantRemove, node.commands)
+			}
+		})
+	}
+}
+
+func TestShortIDEdgeCasesAndManageLifecycleValidation(t *testing.T) {
+	ctx := context.Background()
+	p := php.NewProvider()
+
+	for _, bad := range []string{"app_", "app_-foo", "app_a", strings.Repeat("a", 29), "evil\n--all", "foo;bar", "../etc"} {
+		if _, err := php.PoolName(bad); !errors.Is(err, runtimes.ErrInvalidInput) {
+			t.Errorf("PoolName(%q) error = %v, want ErrInvalidInput", bad, err)
+		}
+	}
+	// Max valid 28-char token produces a 32-char POSIX pool name.
+	okPool, err := php.PoolName(strings.Repeat("a", 28))
+	if err != nil || len(okPool) != 32 {
+		t.Fatalf("PoolName(28 chars) = (%q, %v), want 32-char valid pool", okPool, err)
+	}
+
+	// ManageLifecycle rejects injected ShortID before touching app.Node.
+	for _, bad := range []string{"evil\n--all", "foo;bar", "../etc", "app_", "app_-foo"} {
+		node := newFakePHPNode(conformance.Tier1Distros[1])
+		app := runtimes.AppContext{
+			Spec: runtimes.AppSpec{
+				AppID:      "app_safe",
+				ShortID:    bad,
+				ProviderID: runtimes.ProviderPHP,
+			},
+			Node: node,
+		}
+		if err := p.ManageLifecycle(ctx, app, runtimes.LifecycleRestart); !errors.Is(err, runtimes.ErrInvalidInput) {
+			t.Errorf("ManageLifecycle(ShortID=%q) error = %v, want ErrInvalidInput", bad, err)
+		}
+		if len(node.commands) != 0 {
+			t.Errorf("ManageLifecycle executed commands on node for invalid ShortID %q: %+v", bad, node.commands)
+		}
+	}
+}
+
+func TestMonorepoWorkingDirConsistentAcrossAllHooks(t *testing.T) {
+	ctx := context.Background()
+	p := php.NewProvider()
+	node := newFakePHPNode(conformance.Tier1Distros[1])
+
+	app := runtimes.AppContext{
+		Spec: runtimes.AppSpec{
+			AppID:          "app_mono",
+			ShortID:        "mono1",
+			Name:           "monorepo-laravel",
+			ProviderID:     runtimes.ProviderPHP,
+			RuntimeVersion: "8.3.20",
+			Framework:      "laravel",
+			WorkingDir:     "apps/api",
+			Domains:        []string{"api.mono.example.com"},
+			Port:           8000,
+			MemoryMaxMB:    512,
+		},
+		Node:        node,
+		AppDir:      "/srv/apps/app_mono",
+		SharedDir:   "/srv/apps/app_mono/shared",
+		LogsDir:     "/srv/apps/app_mono/logs",
+		SecretsPath: "/etc/platform/secrets/app_mono.env",
+		Username:    "app_mono1",
+		GroupName:   "app_mono1",
+	}
+	rel := runtimes.ReleaseContext{ReleaseID: "rel-1", ReleaseDir: "/srv/apps/app_mono/releases/rel-1"}
+
+	art, err := p.BuildApplication(ctx, app, rel.ReleaseDir, &logBuffer{})
+	if err != nil {
+		t.Fatalf("BuildApplication(monorepo) error: %v", err)
+	}
+	if art.Metadata["document_root"] != "/srv/apps/app_mono/releases/rel-1/apps/api/public" {
+		t.Errorf("document_root = %q, want .../apps/api/public", art.Metadata["document_root"])
+	}
+
+	fpmUnit, err := p.ProvisionService(ctx, app, rel)
+	if err != nil {
+		t.Fatalf("ProvisionService(monorepo FPM) error: %v", err)
+	}
+	if fpmUnit.WorkingDir != "/srv/apps/app_mono/current/apps/api" {
+		t.Errorf("FPM WorkingDir = %q, want /srv/apps/app_mono/current/apps/api", fpmUnit.WorkingDir)
+	}
+
+	site, err := p.GenerateNginxConfig(ctx, app, runtimes.UpstreamTarget{})
+	if err != nil {
+		t.Fatalf("GenerateNginxConfig(monorepo) error: %v", err)
+	}
+	if site.StaticRoot != "/srv/apps/app_mono/current/apps/api/public" {
+		t.Errorf("StaticRoot = %q, want /srv/apps/app_mono/current/apps/api/public", site.StaticRoot)
+	}
+
+	qUnit, err := php.BuildQueueWorkerUnit(app, rel)
+	if err != nil {
+		t.Fatalf("BuildQueueWorkerUnit(monorepo) error: %v", err)
+	}
+	if qUnit.WorkingDir != "/srv/apps/app_mono/current/apps/api" {
+		t.Errorf("Queue WorkingDir = %q, want /srv/apps/app_mono/current/apps/api", qUnit.WorkingDir)
+	}
+
+	// ProvisionService falls back cleanly when both AppDir and ReleaseDir are empty.
+	emptyDirApp := app
+	emptyDirApp.AppDir = ""
+	fallbackUnit, err := p.ProvisionService(ctx, emptyDirApp, runtimes.ReleaseContext{ReleaseID: "rel-2"})
+	if err != nil {
+		t.Fatalf("ProvisionService(empty dirs) error: %v", err)
+	}
+	if fallbackUnit.WorkingDir != "/srv/apps/app_mono1/current/apps/api" {
+		t.Errorf("fallback WorkingDir = %q, want /srv/apps/app_mono1/current/apps/api", fallbackUnit.WorkingDir)
+	}
+
+	// Traversal in WorkingDir rejected consistently across all hooks.
+	badWD := app
+	badWD.Spec.WorkingDir = "../escape"
+	if _, err := p.ConfigureEnvironment(ctx, badWD); !errors.Is(err, runtimes.ErrInvalidInput) {
+		t.Errorf("ConfigureEnvironment(bad WorkingDir) = %v, want ErrInvalidInput", err)
+	}
+	if _, err := p.ProvisionService(ctx, badWD, rel); !errors.Is(err, runtimes.ErrInvalidInput) {
+		t.Errorf("ProvisionService(bad WorkingDir) = %v, want ErrInvalidInput", err)
+	}
+	if _, err := p.GenerateNginxConfig(ctx, badWD, runtimes.UpstreamTarget{}); !errors.Is(err, runtimes.ErrInvalidInput) {
+		t.Errorf("GenerateNginxConfig(bad WorkingDir) = %v, want ErrInvalidInput", err)
+	}
+}
+
+func TestMigrationBypassFlagsComposerBinAndMaxChildrenOne(t *testing.T) {
+	ctx := context.Background()
+	p := php.NewProvider()
+	host := runtimes.HostState{OS: conformance.Tier1Distros[1]}
+
+	bypassCmds := [][]string{
+		{"/usr/bin/php8.3", "-R", "Artisan::call('migrate');"},
+		{"/usr/bin/php8.3", "-RArtisan::call('migrate');"},
+		{"/usr/bin/php8.3", "-B", "Artisan::call('migrate');"},
+		{"/usr/bin/php8.3", "-E", "Artisan::call('db:wipe');"},
+		{"/usr/bin/php8.3", "--process-code=Artisan::call('migrate');"},
+		{"/usr/bin/php8.3", "--process-begin", "Artisan::call('migrate');"},
+		{"/usr/bin/php8.3", "--process-end=Artisan::call('migrate');"},
+		{"/usr/bin/php8.3", "--file=artisan", "migrate", "--force"},
+		{"/usr/bin/php8.3", "-fartisan", "migrate", "--force"},
+		{"/usr/bin/php8.3", "-f", "/srv/apps/a/artisan", "migrate"},
+	}
+
+	for _, cmd := range bypassCmds {
+		if err := php.ValidateNoMigrationBypass("build_command", cmd, php.MigrationPolicyManualOnly); !errors.Is(err, runtimes.ErrInvalidInput) {
+			t.Errorf("ValidateNoMigrationBypass(%v) = %v, want ErrInvalidInput", cmd, err)
+		}
+	}
+
+	// Non-Laravel BuildApplication also enforces ValidateNoMigrationBypass under MANUAL_ONLY.
+	genericApp := runtimes.AppContext{
+		Spec: runtimes.AppSpec{
+			AppID:          "app_gen_bypass",
+			ShortID:        "gb1",
+			ProviderID:     runtimes.ProviderPHP,
+			RuntimeVersion: "8.3.20",
+			Framework:      "generic",
+			BuildCommand:   []string{"/usr/bin/php8.3", "--file=artisan", "migrate", "--force"},
+		},
+		Node:      newFakePHPNode(conformance.Tier1Distros[1]),
+		AppDir:    "/srv/apps/app_gen_bypass",
+		SharedDir: "/srv/apps/app_gen_bypass/shared",
+		LogsDir:   "/srv/apps/app_gen_bypass/logs",
+	}
+	if _, err := p.BuildApplication(ctx, genericApp, "/srv/apps/app_gen_bypass/releases/rel-1", &logBuffer{}); !errors.Is(err, runtimes.ErrInvalidInput) {
+		t.Errorf("BuildApplication(generic bypass) = %v, want ErrInvalidInput", err)
+	}
+
+	// Shell binary in options["composer_bin"] fails ValidateRequirements.
+	for _, badBin := range []string{"/bin/sh", "/usr/bin/bash", "/usr/bin/env"} {
+		spec := runtimes.AppSpec{
+			AppID:          "app_bad_cbin",
+			ShortID:        "cb1",
+			ProviderID:     runtimes.ProviderPHP,
+			RuntimeVersion: "8.3.20",
+			Options:        map[string]string{"composer_bin": badBin},
+		}
+		rep, err := p.ValidateRequirements(ctx, spec, host)
+		if err != nil {
+			t.Fatalf("ValidateRequirements error: %v", err)
+		}
+		if rep.Valid {
+			t.Errorf("expected ValidateRequirements to reject composer_bin=%q", badBin)
+		}
+	}
+
+	// fpm_max_children=1 fails ValidateRequirements (matching minMaxChildren=2 in RenderFPMPool).
+	maxOneSpec := runtimes.AppSpec{
+		AppID:          "app_mc1",
+		ShortID:        "mc1",
+		ProviderID:     runtimes.ProviderPHP,
+		RuntimeVersion: "8.3.20",
+		Options:        map[string]string{"fpm_max_children": "1"},
+	}
+	rep, err := p.ValidateRequirements(ctx, maxOneSpec, host)
+	if err != nil {
+		t.Fatalf("ValidateRequirements error: %v", err)
+	}
+	if rep.Valid {
+		t.Error("expected ValidateRequirements to reject fpm_max_children=1")
+	}
+}
+
+func TestCoexistingOptRuntimesRockyFallbackAndOctaneHealthPort(t *testing.T) {
+	p := php.NewProvider()
+	rel := runtimes.ReleaseContext{ReleaseID: "rel-1", ReleaseDir: "/srv/apps/app_opt/releases/rel-1"}
+
+	// Coexisting /opt/runtimes/php/<ver>/bin/php is picked by companion units when present on node.
+	optNode := newFakePHPNode(conformance.Tier1Distros[1])
+	optNode.optVersions = []string{"8.3.20"}
+	optApp := runtimes.AppContext{
+		Spec: runtimes.AppSpec{
+			AppID:          "app_opt",
+			ShortID:        "opt1",
+			ProviderID:     runtimes.ProviderPHP,
+			RuntimeVersion: "8.3.20",
+			Framework:      "laravel",
+		},
+		Node:      optNode,
+		AppDir:    "/srv/apps/app_opt",
+		SharedDir: "/srv/apps/app_opt/shared",
+		LogsDir:   "/srv/apps/app_opt/logs",
+	}
+	qOpt, err := php.BuildQueueWorkerUnit(optApp, rel)
+	if err != nil {
+		t.Fatalf("BuildQueueWorkerUnit(opt) error: %v", err)
+	}
+	if qOpt.ExecStart[0] != "/opt/runtimes/php/8.3.20/bin/php" {
+		t.Errorf("expected /opt/runtimes/php/8.3.20/bin/php, got %q", qOpt.ExecStart[0])
+	}
+
+	// Rocky 9 node with no existing PHP binary falls back to /usr/bin/php83 (not /usr/bin/php8.3).
+	emptyRocky := newFakePHPNode(conformance.Tier1Distros[3])
+	emptyRocky.binVersions = map[string]string{}
+	emptyRocky.defaultEx = false
+	rockyApp := optApp
+	rockyApp.Node = emptyRocky
+	qRocky, err := php.BuildQueueWorkerUnit(rockyApp, rel)
+	if err != nil {
+		t.Fatalf("BuildQueueWorkerUnit(empty rocky) error: %v", err)
+	}
+	if qRocky.ExecStart[0] != "/usr/bin/php83" {
+		t.Errorf("expected Rocky fallback /usr/bin/php83, got %q", qRocky.ExecStart[0])
+	}
+
+	// GetHealthProbeDefaults respects options["octane_port"] when app.Spec.Port == 0.
+	octProbeApp := optApp
+	octProbeApp.Spec.Port = 0
+	octProbeApp.Spec.Options = map[string]string{
+		"octane_enabled": "true",
+		"octane_server":  "swoole",
+		"octane_port":    "8444",
+	}
+	probe := p.GetHealthProbeDefaults(octProbeApp)
+	if probe.Type != runtimes.ProbeHTTP || probe.Port != 8444 {
+		t.Errorf("expected Octane HTTP probe on port 8444, got %+v", probe)
 	}
 }

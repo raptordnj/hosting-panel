@@ -131,30 +131,85 @@ func ValidateNoMigrationBypass(field string, argv []string, policy MigrationPoli
 		return nil
 	}
 	seenArtisan := false
-	seenInlinePHP := false
+	expectInlineCode := false
+	expectFileArg := false
+
+	checkInline := func(code string) error {
+		lc := strings.ToLower(code)
+		if strings.Contains(lc, "migrate") || strings.Contains(lc, "db:wipe") || strings.Contains(lc, "schema:load") {
+			return fmt.Errorf("%w: %s cannot invoke migrations via inline PHP when migration_policy is MANUAL_ONLY", runtimes.ErrInvalidInput, field)
+		}
+		return nil
+	}
+
 	for _, arg := range argv {
 		trimmed := strings.TrimSpace(arg)
 		lower := strings.ToLower(trimmed)
+
+		if expectInlineCode {
+			expectInlineCode = false
+			if err := checkInline(trimmed); err != nil {
+				return err
+			}
+			continue
+		}
+		if expectFileArg {
+			expectFileArg = false
+			if strings.ToLower(filepath.Base(trimmed)) == "artisan" {
+				seenArtisan = true
+			}
+			continue
+		}
+
+		// File execution flags: -f <file>, -f<file>, --file <file>, --file=<file>.
+		switch {
+		case trimmed == "-f" || lower == "--file":
+			expectFileArg = true
+			continue
+		case strings.HasPrefix(trimmed, "-f") && len(trimmed) > 2:
+			if strings.ToLower(filepath.Base(trimmed[2:])) == "artisan" {
+				seenArtisan = true
+			}
+			continue
+		case strings.HasPrefix(lower, "--file="):
+			if strings.ToLower(filepath.Base(trimmed[len("--file="):])) == "artisan" {
+				seenArtisan = true
+			}
+			continue
+		}
+
+		// Inline PHP execution flags: -r/-R/-B/-E and --run/--process-code/--process-begin/--process-end.
+		switch trimmed {
+		case "-r", "-R", "-B", "-E", "--run", "--process-code", "--process-begin", "--process-end":
+			expectInlineCode = true
+			continue
+		}
+		if !strings.HasPrefix(trimmed, "--") && len(trimmed) > 2 &&
+			(strings.HasPrefix(trimmed, "-r") || strings.HasPrefix(trimmed, "-R") ||
+				strings.HasPrefix(trimmed, "-B") || strings.HasPrefix(trimmed, "-E")) {
+			if err := checkInline(trimmed[2:]); err != nil {
+				return err
+			}
+			continue
+		}
+		matchedInlineLong := false
+		for _, prefix := range []string{"--run=", "--process-code=", "--process-begin=", "--process-end="} {
+			if strings.HasPrefix(lower, prefix) {
+				if err := checkInline(trimmed[len(prefix):]); err != nil {
+					return err
+				}
+				matchedInlineLong = true
+				break
+			}
+		}
+		if matchedInlineLong {
+			continue
+		}
+
 		base := strings.ToLower(filepath.Base(trimmed))
 		if base == "artisan" {
 			seenArtisan = true
 			continue
-		}
-		if trimmed == "-r" || trimmed == "--run" {
-			seenInlinePHP = true
-			continue
-		}
-		if (strings.HasPrefix(lower, "-r") && !strings.HasPrefix(lower, "--") && len(lower) > 2) ||
-			strings.HasPrefix(lower, "--run=") {
-			if strings.Contains(lower, "migrate") || strings.Contains(lower, "db:wipe") {
-				return fmt.Errorf("%w: %s cannot invoke migrations via inline PHP when migration_policy is MANUAL_ONLY", runtimes.ErrInvalidInput, field)
-			}
-		}
-		if seenInlinePHP {
-			seenInlinePHP = false
-			if strings.Contains(lower, "migrate") || strings.Contains(lower, "db:wipe") {
-				return fmt.Errorf("%w: %s cannot invoke migrations via inline PHP when migration_policy is MANUAL_ONLY", runtimes.ErrInvalidInput, field)
-			}
 		}
 		if seenArtisan {
 			if _, forbidden := forbiddenManualMigrationCmds[lower]; forbidden ||
@@ -217,6 +272,9 @@ func resolveComposerBinary(opts map[string]string) (string, error) {
 		return "composer", nil
 	}
 	if err := common.ValidateAbsolutePath("composer_bin", bin); err != nil {
+		return "", err
+	}
+	if err := common.ValidateArgv("composer_bin", []string{bin}); err != nil {
 		return "", err
 	}
 	return bin, nil
@@ -866,28 +924,18 @@ func resolveCompanionContext(app runtimes.AppContext, release runtimes.ReleaseCo
 	if err := common.ValidateNoInjection("app_id", app.Spec.AppID); err != nil {
 		return "", "", "", "", err
 	}
-	shortID = app.Spec.ShortID
-	if shortID == "" {
-		shortID = deriveShortID(app.Spec.AppID)
-	}
-	poolName, err = PoolName(shortID)
+	unitToken, err := resolveShortToken(app.Spec)
 	if err != nil {
 		return "", "", "", "", err
 	}
-	unitToken := strings.TrimPrefix(poolName, "app_")
+	poolName = "app_" + unitToken
 	if release.ReleaseDir != "" {
 		if err := common.ValidateAbsolutePath("release_dir", release.ReleaseDir); err != nil {
 			return "", "", "", "", err
 		}
 	}
-	workDir = filepath.Join(app.AppDir, "current")
-	if app.AppDir == "" {
-		workDir = release.ReleaseDir
-	}
-	if workDir == "" {
-		workDir = filepath.Join("/srv/apps", poolName, "current")
-	}
-	if err := common.ValidateAbsolutePath("working_dir", workDir); err != nil {
+	workDir, err = resolveAppWorkDir(app, release.ReleaseDir, poolName)
+	if err != nil {
 		return "", "", "", "", err
 	}
 
@@ -901,8 +949,11 @@ func resolveCompanionContext(app runtimes.AppContext, release runtimes.ReleaseCo
 	minor := NormalizePHPMinor(ver)
 	phpBin = "/usr/bin/php" + minor
 	if app.Node != nil {
-		if osInfo, osErr := app.Node.OSInfo(context.Background()); osErr == nil && isRockyFamily(osInfo) {
-			phpBin = "/usr/bin/php" + strings.ReplaceAll(minor, ".", "")
+		osInfo, osErr := app.Node.OSInfo(context.Background())
+		if osErr == nil {
+			if resolved, binErr := resolvePHPBinaryOnNode(context.Background(), app.Node, osInfo, ver); binErr == nil && resolved != "" {
+				phpBin = resolved
+			}
 		}
 	}
 	return unitToken, poolName, workDir, phpBin, nil
