@@ -1,157 +1,203 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
-import { Activity, Box, Cpu, HardDrive, Sparkles } from 'lucide-react';
-import { createQueryClient } from './lib/queryClient';
+import { Shield } from 'lucide-react';
+import { createQueryClient, queryKeys } from './lib/queryClient';
 import { ScopeProvider, useScope } from './lib/scope';
 import { Layout, type RouteId } from './components/Layout';
-import { StatusBadge } from './components/StatusBadge';
+import { LoginPage } from './features/auth/LoginPage';
 import { SessionGuard } from './features/auth/SessionGuard';
+import { AppsPage } from './features/apps/AppsPage';
+import { AppDetailPage } from './features/apps/AppDetailPage';
+import { WizardPage } from './features/wizard/WizardPage';
+import { ObservabilityPage } from './features/observability/ObservabilityPage';
+import { RuntimesPage } from './features/runtimes/RuntimesPage';
+import { NodesPage } from './features/nodes/NodesPage';
 import { TenancyAdminPage } from './features/tenancy/TenancyAdminPage';
 import type { SessionResponse } from './lib/types';
+
+export type AppLocation =
+  | { kind: 'apps' }
+  | { kind: 'app_detail'; appId: string }
+  | { kind: 'wizard' }
+  | { kind: 'observability' }
+  | { kind: 'runtimes' }
+  | { kind: 'nodes' }
+  | { kind: 'tenancy' }
+  | { kind: 'login' };
 
 const ROUTE_TO_PATH: Record<RouteId, string> = {
   apps: '/apps',
   wizard: '/wizard',
   observability: '/observability',
-  tenancy: '/admin/tenancy',
-  runtimes: '/admin/runtimes',
-  nodes: '/admin/nodes',
+  tenancy: '/tenancy',
+  runtimes: '/runtimes',
+  nodes: '/nodes',
 };
 
-function pathToRoute(pathname: string): RouteId {
-  const clean = pathname.replace(/\/+$/, '') || '/apps';
-  switch (clean) {
-    case '/wizard':
+export function parsePathname(pathname: string): AppLocation {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+
+  if (clean === '/login') {
+    return { kind: 'login' };
+  }
+  if (clean === '/' || clean === '/apps') {
+    return { kind: 'apps' };
+  }
+  if (clean.startsWith('/apps/')) {
+    const rawId = clean.slice('/apps/'.length);
+    if (rawId && !rawId.includes('/')) {
+      try {
+        return { kind: 'app_detail', appId: decodeURIComponent(rawId) };
+      } catch {
+        return { kind: 'app_detail', appId: rawId };
+      }
+    }
+  }
+  if (clean === '/wizard') {
+    return { kind: 'wizard' };
+  }
+  if (clean === '/observability') {
+    return { kind: 'observability' };
+  }
+  if (clean === '/runtimes' || clean === '/admin/runtimes') {
+    return { kind: 'runtimes' };
+  }
+  if (clean === '/nodes' || clean === '/admin/nodes') {
+    return { kind: 'nodes' };
+  }
+  if (clean === '/tenancy' || clean === '/admin/tenancy') {
+    return { kind: 'tenancy' };
+  }
+  return { kind: 'apps' };
+}
+
+function locationToRouteId(loc: AppLocation): RouteId {
+  switch (loc.kind) {
+    case 'wizard':
       return 'wizard';
-    case '/observability':
+    case 'observability':
       return 'observability';
-    case '/admin/tenancy':
+    case 'tenancy':
       return 'tenancy';
-    case '/admin/runtimes':
+    case 'runtimes':
       return 'runtimes';
-    case '/admin/nodes':
+    case 'nodes':
       return 'nodes';
-    case '/apps':
+    case 'app_detail':
+    case 'apps':
+    case 'login':
     default:
       return 'apps';
   }
 }
 
-function Wave2Placeholder({
-  title,
-  description,
-  icon: Icon,
-  adminOnly = false,
-}: {
-  title: string;
-  description: string;
-  icon: typeof Box;
-  adminOnly?: boolean;
-}) {
-  const { activeScope, effectiveScope } = useScope();
+function AdminRouteGate({ children }: { children: ReactNode }) {
+  const { effectiveScope, isLoading, bindings } = useScope();
 
-  if (adminOnly && !effectiveScope.isGlobalAdmin) {
+  if (effectiveScope.isGlobalAdmin) {
+    return <>{children}</>;
+  }
+
+  if (isLoading && bindings.length === 0) {
     return (
       <div
-        role="alert"
-        className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-6 text-sm text-amber-200"
+        role="status"
+        aria-live="polite"
+        className="rounded-xl border border-slate-800 bg-slate-900/60 p-8 text-center text-sm text-slate-400"
       >
-        This administrative view requires <code className="font-mono">global_admin</code> access.
+        Verifying administrator permissions…
       </div>
     );
   }
 
   return (
-    <section className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-8">
-      <div className="flex items-start gap-4">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-sky-500/30 bg-sky-500/10 text-sky-400">
-          <Icon className="h-5 w-5" aria-hidden="true" />
-        </div>
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-semibold text-slate-100">{title}</h2>
-            <StatusBadge status="provisioning" label="Wave 2 Route Slot" />
-          </div>
-          <p className="max-w-2xl text-sm text-slate-400">{description}</p>
-          <div className="pt-2 font-mono text-xs text-slate-400">
-            Active scope:{' '}
-            <span className="text-sky-300">
-              {activeScope ? JSON.stringify(activeScope) : 'none'}
-            </span>
-          </div>
-        </div>
+    <div
+      role="alert"
+      className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-6 text-amber-100"
+    >
+      <div className="flex items-center gap-2 font-semibold text-amber-200">
+        <Shield className="h-5 w-5 text-amber-400" aria-hidden="true" />
+        <span>Administrator Access Required</span>
       </div>
-    </section>
+      <p className="mt-2 text-sm text-amber-200/85">
+        This administrative view requires the{' '}
+        <code className="rounded bg-amber-900/50 px-1.5 py-0.5 font-mono text-xs">
+          global_admin
+        </code>{' '}
+        role.
+      </p>
+    </div>
   );
 }
 
 function AuthenticatedShell({
   session,
-  initialRoute,
+  location,
+  navigateToPath,
 }: {
   session: SessionResponse;
-  initialRoute?: RouteId;
+  location: AppLocation;
+  navigateToPath: (path: string) => void;
 }) {
-  const [route, setRoute] = useState<RouteId>(
-    () => initialRoute ?? pathToRoute(window.location.pathname),
+  const activeRoute = locationToRouteId(location);
+
+  const handleNavigateRoute = useCallback(
+    (next: RouteId) => {
+      navigateToPath(ROUTE_TO_PATH[next]);
+    },
+    [navigateToPath],
   );
 
-  useEffect(() => {
-    const onPopState = () => {
-      setRoute(pathToRoute(window.location.pathname));
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
-
-  const navigate = (next: RouteId) => {
-    setRoute(next);
-    const targetPath = ROUTE_TO_PATH[next];
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState(null, '', targetPath);
-    }
-  };
+  const handleSelectApp = useCallback(
+    (appId: string) => {
+      navigateToPath(`/apps/${encodeURIComponent(appId)}`);
+    },
+    [navigateToPath],
+  );
 
   return (
     <ScopeProvider userId={session.user_id} initialBindings={session.role_bindings}>
-      <Layout session={session} activeRoute={route} onNavigate={navigate}>
-        {route === 'apps' && (
-          <Wave2Placeholder
-            title="Applications"
-            description="Scoped multi-runtime application dashboard with blue/green deployments, process controls, masked AES-256-GCM secrets, staging clones, and atomic rollback."
-            icon={Box}
+      <Layout session={session} activeRoute={activeRoute} onNavigate={handleNavigateRoute}>
+        {location.kind === 'apps' && (
+          <AppsPage
+            onSelectApp={handleSelectApp}
+            onNavigateToWizard={() => navigateToPath('/wizard')}
           />
         )}
-        {route === 'wizard' && (
-          <Wave2Placeholder
-            title="10-Step Application Creation Wizard"
-            description="Dynamic schema-driven provisioning wizard for PHP, Node.js/Bun, Python, Go, ASP.NET Core, Static Websites, and Reverse Proxy workloads with live preflight checks."
-            icon={Sparkles}
+
+        {location.kind === 'app_detail' && (
+          <AppDetailPage
+            appId={location.appId}
+            onBack={() => navigateToPath('/apps')}
+            onSelectApp={handleSelectApp}
           />
         )}
-        {route === 'observability' && (
-          <Wave2Placeholder
-            title="Observability & Live Telemetry"
-            description="Unified SSE build/journald/Nginx log viewer, cgroups v2 & latency percentile charts, health probes, and active multi-channel alerts."
-            icon={Activity}
+
+        {location.kind === 'wizard' && (
+          <WizardPage
+            onProvisioned={(app) => handleSelectApp(app.id)}
+            onCancel={() => navigateToPath('/apps')}
           />
         )}
-        {route === 'tenancy' && <TenancyAdminPage />}
-        {route === 'runtimes' && (
-          <Wave2Placeholder
-            title="Runtimes & 15-Gate Matrix"
-            description="Host runtime installation, reference-counted upgrades/uninstalls, and live multi-distro 15-gate compatibility matrix."
-            icon={Cpu}
-            adminOnly
-          />
+
+        {location.kind === 'observability' && <ObservabilityPage />}
+
+        {location.kind === 'runtimes' && (
+          <AdminRouteGate>
+            <RuntimesPage />
+          </AdminRouteGate>
         )}
-        {route === 'nodes' && (
-          <Wave2Placeholder
-            title="Nodes & Drift Reconciliation"
-            description="Managed Linux host inventory, mTLS enrollment status, OS telemetry, and platform-managed asset drift detection."
-            icon={HardDrive}
-            adminOnly
-          />
+
+        {location.kind === 'nodes' && (
+          <AdminRouteGate>
+            <NodesPage />
+          </AdminRouteGate>
+        )}
+
+        {location.kind === 'tenancy' && (
+          <AdminRouteGate>
+            <TenancyAdminPage />
+          </AdminRouteGate>
         )}
       </Layout>
     </ScopeProvider>
@@ -161,16 +207,57 @@ function AuthenticatedShell({
 export interface AppProps {
   queryClient?: QueryClient;
   initialRoute?: RouteId;
+  initialPath?: string;
 }
 
-export function App({ queryClient: providedClient, initialRoute }: AppProps) {
+export function App({ queryClient: providedClient, initialRoute, initialPath }: AppProps) {
   const queryClient = useMemo(() => providedClient ?? createQueryClient(), [providedClient]);
+
+  const [location, setLocation] = useState<AppLocation>(() => {
+    if (initialPath) {
+      return parsePathname(initialPath);
+    }
+    if (initialRoute) {
+      return parsePathname(ROUTE_TO_PATH[initialRoute]);
+    }
+    return parsePathname(window.location.pathname);
+  });
+
+  useEffect(() => {
+    const onPopState = () => {
+      setLocation(parsePathname(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateToPath = useCallback((targetPath: string) => {
+    setLocation(parsePathname(targetPath));
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <SessionGuard>
-        {(session) => <AuthenticatedShell session={session} initialRoute={initialRoute} />}
-      </SessionGuard>
+      {location.kind === 'login' ? (
+        <LoginPage
+          onLoginSuccess={() => {
+            navigateToPath('/apps');
+            void queryClient.invalidateQueries({ queryKey: queryKeys.auth.session });
+          }}
+        />
+      ) : (
+        <SessionGuard>
+          {(session) => (
+            <AuthenticatedShell
+              session={session}
+              location={location}
+              navigateToPath={navigateToPath}
+            />
+          )}
+        </SessionGuard>
+      )}
     </QueryClientProvider>
   );
 }
