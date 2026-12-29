@@ -681,11 +681,14 @@ export type MetricsWindow = '15m' | '1h' | '24h';
 
 export interface LiveMetrics {
   app_id?: string;
+  node_id?: string;
+  unit_name?: string;
   cpu_usage_usec: number;
   cpu_user_usec?: number;
   cpu_system_usec?: number;
   memory_current_bytes: number;
   memory_max_bytes: number;
+  memory_percent?: number;
   oom_kill_count: number;
   pids_current: number;
   disk_usage_bytes: number;
@@ -693,6 +696,7 @@ export interface LiveMetrics {
   sub_state: string;
   restart_count: number;
   collected_at_unix_ms: number;
+  collected_at?: string;
 }
 
 export interface MetricsSummary {
@@ -701,6 +705,7 @@ export interface MetricsSummary {
   cpu_percent: number;
   memory_current_bytes: number;
   memory_max_bytes: number;
+  memory_percent?: number;
   oom_kill_count: number;
   disk_usage_bytes: number;
   latency_p50_ms: number;
@@ -709,6 +714,12 @@ export interface MetricsSummary {
   request_count: number;
   error_4xx_rate: number;
   error_5xx_rate: number;
+  total_samples?: number;
+  error_rate_4xx?: number;
+  error_rate_5xx?: number;
+  healthy_samples?: number;
+  status_4xx_count?: number;
+  status_5xx_count?: number;
   generated_at?: string;
 }
 
@@ -767,11 +778,13 @@ export interface CreateAlertRuleRequest {
 export interface WizardFrameworkPreset {
   id: string;
   name: string;
+  display_name?: string;
   install_command?: string[];
   build_command?: string[];
   start_command?: string[];
   static_paths?: string[];
   supports_migrations?: boolean;
+  supports_workers?: boolean;
 }
 
 export interface WizardRuntimeSchema {
@@ -793,5 +806,7 @@ export interface WizardRuntimeSchema {
 
 export interface WizardSchemasResponse {
   schemas: WizardRuntimeSchema[];
+  runtimes?: WizardRuntimeSchema[];
+  version?: string;
   generated_at?: string;
 }

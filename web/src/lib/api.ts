@@ -34,6 +34,7 @@ import type {
   LogSource,
   MetricsSummary,
   MetricsWindow,
+  MigrationPolicy,
   NodeInfo,
   NodesListResponse,
   PreflightReport,
@@ -41,6 +42,8 @@ import type {
   ProblemDetail,
   ProcessAction,
   ProcessStatusResponse,
+  ProviderID,
+  ReadinessProbe,
   RegisterDBEngineRequest,
   RoleBinding,
   RoleBindingFilter,
@@ -54,6 +57,8 @@ import type {
   UpdateSubzoneRequest,
   UpdateZoneRequest,
   UpgradeRuntimeResult,
+  WizardFrameworkPreset,
+  WizardRuntimeSchema,
   WizardSchemasResponse,
   Workflow,
   Zone,
@@ -296,6 +301,169 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
 function enc(segment: string): string {
   return encodeURIComponent(segment);
+}
+
+type RawMetricsSummary = Partial<MetricsSummary> & {
+  error_rate_4xx?: number;
+  error_rate_5xx?: number;
+  total_samples?: number;
+};
+
+function normalizeMetricsSummary(raw: RawMetricsSummary): MetricsSummary {
+  const requestCount =
+    typeof raw.request_count === 'number'
+      ? raw.request_count
+      : typeof raw.total_samples === 'number'
+        ? raw.total_samples
+        : 0;
+  const error4xx =
+    typeof raw.error_4xx_rate === 'number'
+      ? raw.error_4xx_rate
+      : typeof raw.error_rate_4xx === 'number'
+        ? raw.error_rate_4xx
+        : 0;
+  const error5xx =
+    typeof raw.error_5xx_rate === 'number'
+      ? raw.error_5xx_rate
+      : typeof raw.error_rate_5xx === 'number'
+        ? raw.error_rate_5xx
+        : 0;
+
+  return {
+    app_id: raw.app_id ?? '',
+    window: raw.window ?? '1h',
+    cpu_percent: raw.cpu_percent ?? 0,
+    memory_current_bytes: raw.memory_current_bytes ?? 0,
+    memory_max_bytes: raw.memory_max_bytes ?? 0,
+    memory_percent: raw.memory_percent,
+    oom_kill_count: raw.oom_kill_count ?? 0,
+    disk_usage_bytes: raw.disk_usage_bytes ?? 0,
+    latency_p50_ms: raw.latency_p50_ms ?? 0,
+    latency_p95_ms: raw.latency_p95_ms ?? 0,
+    latency_p99_ms: raw.latency_p99_ms ?? 0,
+    request_count: requestCount,
+    error_4xx_rate: error4xx,
+    error_5xx_rate: error5xx,
+    total_samples: typeof raw.total_samples === 'number' ? raw.total_samples : requestCount,
+    error_rate_4xx: typeof raw.error_rate_4xx === 'number' ? raw.error_rate_4xx : error4xx,
+    error_rate_5xx: typeof raw.error_rate_5xx === 'number' ? raw.error_rate_5xx : error5xx,
+    healthy_samples: raw.healthy_samples,
+    status_4xx_count: raw.status_4xx_count,
+    status_5xx_count: raw.status_5xx_count,
+    generated_at: raw.generated_at,
+  };
+}
+
+type RawLiveMetrics = LiveMetrics & {
+  collected_at?: string;
+};
+
+function normalizeLiveMetrics(raw: RawLiveMetrics): LiveMetrics {
+  let collectedAtUnixMs = raw.collected_at_unix_ms;
+  if (typeof collectedAtUnixMs !== 'number' && typeof raw.collected_at === 'string') {
+    const parsed = Date.parse(raw.collected_at);
+    collectedAtUnixMs = Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return {
+    ...raw,
+    collected_at_unix_ms: typeof collectedAtUnixMs === 'number' ? collectedAtUnixMs : 0,
+  };
+}
+
+type RawWizardFrameworkPreset = Partial<WizardFrameworkPreset> & {
+  id: string;
+  name?: string;
+  display_name?: string;
+  supports_workers?: boolean;
+};
+
+type RawWizardProbe = Partial<ReadinessProbe> & {
+  type?: 'http' | 'tcp' | 'command';
+  timeout_sec?: number;
+};
+
+type RawWizardRuntimeSchema = Partial<Omit<WizardRuntimeSchema, 'frameworks' | 'default_probe'>> & {
+  provider_id: ProviderID;
+  display_name: string;
+  description: string;
+  requires_listen_port?: boolean;
+  supports_worker_only?: boolean;
+  process_managers?: string[];
+  migration_policies?: string[];
+  frameworks?: RawWizardFrameworkPreset[];
+  default_probe?: RawWizardProbe;
+};
+
+type RawWizardSchemasResponse = {
+  schemas?: RawWizardRuntimeSchema[];
+  runtimes?: RawWizardRuntimeSchema[];
+  version?: string;
+  generated_at?: string;
+};
+
+function normalizeWizardRuntimeSchema(raw: RawWizardRuntimeSchema): WizardRuntimeSchema {
+  const frameworks: WizardFrameworkPreset[] = (raw.frameworks ?? []).map((fw) => ({
+    ...fw,
+    id: fw.id,
+    name: fw.name ?? fw.display_name ?? fw.id,
+  }));
+
+  const rawProbe = raw.default_probe;
+  const defaultProbe: ReadinessProbe | undefined = rawProbe
+    ? {
+        ...rawProbe,
+        probe_type: rawProbe.probe_type ?? rawProbe.type,
+        timeout_ms:
+          rawProbe.timeout_ms ??
+          (typeof rawProbe.timeout_sec === 'number' ? rawProbe.timeout_sec * 1000 : undefined),
+      }
+    : undefined;
+
+  const isZeroFootprint = raw.provider_id === 'static' || raw.provider_id === 'proxy';
+
+  return {
+    provider_id: raw.provider_id,
+    display_name: raw.display_name,
+    description: raw.description,
+    frameworks,
+    package_managers: raw.package_managers,
+    default_migration_policy: (raw.default_migration_policy ?? 'MANUAL_ONLY') as MigrationPolicy,
+    supports_migrations:
+      raw.supports_migrations ??
+      ((raw.migration_policies?.length ?? 0) > 0 ||
+        frameworks.some((f) => Boolean(f.supports_migrations))),
+    supports_workers:
+      raw.supports_workers ??
+      (raw.supports_worker_only ?? frameworks.some((f) => Boolean(f.supports_workers))),
+    supports_port:
+      raw.supports_port ??
+      (raw.requires_listen_port ?? (!isZeroFootprint && raw.provider_id !== 'php')),
+    supports_build: raw.supports_build ?? raw.provider_id !== 'proxy',
+    supports_pm2:
+      raw.supports_pm2 ??
+      (raw.process_managers
+        ? raw.process_managers.includes('pm2')
+        : raw.provider_id === 'nodejs'),
+    supports_static_paths: raw.supports_static_paths,
+    default_probe: defaultProbe,
+    visible_fields: raw.visible_fields,
+  };
+}
+
+function normalizeWizardSchemasResponse(raw: RawWizardSchemasResponse): WizardSchemasResponse {
+  const sourceList =
+    Array.isArray(raw.schemas) && raw.schemas.length > 0
+      ? raw.schemas
+      : Array.isArray(raw.runtimes)
+        ? raw.runtimes
+        : [];
+  const normalized = sourceList.map(normalizeWizardRuntimeSchema);
+  return {
+    schemas: normalized,
+    runtimes: normalized,
+    version: raw.version,
+    generated_at: raw.generated_at,
+  };
 }
 
 /**
@@ -699,15 +867,22 @@ export const api = {
       );
     },
 
-    getLiveMetrics(appId: string): Promise<LiveMetrics> {
-      return apiRequest<LiveMetrics>(`/api/v1/apps/${enc(appId)}/metrics/live`, {
+    async getLiveMetrics(appId: string): Promise<LiveMetrics> {
+      const res = await apiRequest<RawLiveMetrics>(`/api/v1/apps/${enc(appId)}/metrics/live`, {
         noStore: true,
       });
+      return normalizeLiveMetrics(res);
     },
 
-    getMetricsSummary(appId: string, window: MetricsWindow = '1h'): Promise<MetricsSummary> {
+    async getMetricsSummary(
+      appId: string,
+      window: MetricsWindow = '1h',
+    ): Promise<MetricsSummary> {
       const q = buildQuery({ window });
-      return apiRequest<MetricsSummary>(`/api/v1/apps/${enc(appId)}/metrics/summary${q}`);
+      const res = await apiRequest<RawMetricsSummary>(
+        `/api/v1/apps/${enc(appId)}/metrics/summary${q}`,
+      );
+      return normalizeMetricsSummary(res);
     },
 
     async listActiveAlerts(): Promise<ActiveAlert[]> {
@@ -738,8 +913,9 @@ export const api = {
       });
     },
 
-    getWizardSchemas(): Promise<WizardSchemasResponse> {
-      return apiRequest<WizardSchemasResponse>('/api/v1/wizard/schemas');
+    async getWizardSchemas(): Promise<WizardSchemasResponse> {
+      const res = await apiRequest<RawWizardSchemasResponse>('/api/v1/wizard/schemas');
+      return normalizeWizardSchemasResponse(res);
     },
 
     buildLogStreamUrl(

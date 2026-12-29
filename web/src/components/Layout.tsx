@@ -41,9 +41,9 @@ const WORKLOAD_NAV: NavItem[] = [
 ];
 
 const ADMIN_NAV: NavItem[] = [
-  { id: 'tenancy', label: 'Zones & RBAC', path: '/admin/tenancy', icon: Shield },
-  { id: 'runtimes', label: 'Runtimes', path: '/admin/runtimes', icon: Cpu },
-  { id: 'nodes', label: 'Nodes', path: '/admin/nodes', icon: HardDrive },
+  { id: 'tenancy', label: 'Zones & RBAC', path: '/tenancy', icon: Shield },
+  { id: 'runtimes', label: 'Runtimes', path: '/runtimes', icon: Cpu },
+  { id: 'nodes', label: 'Nodes', path: '/nodes', icon: HardDrive },
 ];
 
 export interface LayoutProps {
