@@ -7,6 +7,7 @@ import (
 
 	"github.com/hosting-panel/hosting-panel/internal/agent/nginx"
 	"github.com/hosting-panel/hosting-panel/internal/agent/systemd"
+	"github.com/hosting-panel/hosting-panel/internal/modules/runtimes/providers/php"
 )
 
 func TestSystemdUnitMatchesGolden(t *testing.T) {
@@ -370,4 +371,162 @@ func TestNginxExtendedFieldsRejectInjection(t *testing.T) {
 	if _, err := mgr.RenderSite(badRate); err == nil {
 		t.Error("expected RenderSite to reject negative RateLimitRPS")
 	}
+}
+
+func TestPHPFPMMatchesGolden(t *testing.T) {
+	spec := php.FPMPoolSpec{
+		ShortID:         "a1b2c3",
+		PHPVersion:      "8.3",
+		User:            "app_a1b2c3",
+		Group:           "app_a1b2c3",
+		ListenSocket:    "/run/php-fpm/php8.3-app_a1b2c3.sock",
+		ListenOwner:     "app_a1b2c3",
+		ListenGroup:     "www-data",
+		ListenMode:      "0660",
+		MemoryMaxMB:     512,
+		PerWorkerMB:     48,
+		MaxRequests:     500,
+		OpenBasedir:     []string{"/srv/apps/app_a1b2c3/current", "/srv/apps/app_a1b2c3/shared", "/srv/apps/app_a1b2c3/shared/tmp/uploads", "/srv/apps/app_a1b2c3/shared/tmp/sessions"},
+		UploadTmpDir:    "/srv/apps/app_a1b2c3/shared/tmp/uploads",
+		SessionSavePath: "/srv/apps/app_a1b2c3/shared/tmp/sessions",
+		ErrorLogPath:    "/srv/apps/app_a1b2c3/logs/php-fpm.log",
+		Extensions:      []string{"redis", "pdo_pgsql", "mbstring", "opcache", "bcmath"},
+	}
+
+	got, err := php.RenderFPMPool(spec)
+	if err != nil {
+		t.Fatalf("RenderFPMPool failed: %v", err)
+	}
+
+	wantBytes, err := os.ReadFile("php_fpm_pool.golden")
+	if err != nil {
+		t.Fatalf("read php_fpm_pool.golden: %v", err)
+	}
+	want := string(wantBytes)
+	if got != want {
+		t.Fatalf("php-fpm pool does not match golden:\n--- GOT ---\n%s\n--- WANT ---\n%s", got, want)
+	}
+
+	// Verify Rocky 9 socket group variant renders cleanly with listen.group = nginx.
+	rockySpec := spec
+	rockySpec.ListenGroup = "nginx"
+	rockyGot, err := php.RenderFPMPool(rockySpec)
+	if err != nil {
+		t.Fatalf("RenderFPMPool(rocky) failed: %v", err)
+	}
+	if !strings.Contains(rockyGot, "listen.group = nginx\n") {
+		t.Errorf("expected listen.group = nginx in Rocky 9 FPM pool:\n%s", rockyGot)
+	}
+}
+
+func TestPHPFPMRejectsInjection(t *testing.T) {
+	baseSpec := php.FPMPoolSpec{
+		ShortID:         "a1b2c3",
+		PHPVersion:      "8.3",
+		User:            "app_a1b2c3",
+		Group:           "app_a1b2c3",
+		ListenSocket:    "/run/php-fpm/php8.3-app_a1b2c3.sock",
+		ListenOwner:     "app_a1b2c3",
+		ListenGroup:     "www-data",
+		ListenMode:      "0660",
+		MemoryMaxMB:     512,
+		PerWorkerMB:     48,
+		OpenBasedir:     []string{"/srv/apps/app_a1b2c3/current", "/srv/apps/app_a1b2c3/shared"},
+		UploadTmpDir:    "/srv/apps/app_a1b2c3/shared/tmp/uploads",
+		SessionSavePath: "/srv/apps/app_a1b2c3/shared/tmp/sessions",
+		ErrorLogPath:    "/srv/apps/app_a1b2c3/logs/php-fpm.log",
+		Extensions:      []string{"mbstring", "pdo_pgsql"},
+	}
+
+	maliciousPayloads := []string{
+		"evil\nuser = root",
+		"evil\r\nlisten.mode = 0777",
+		"evil;user=root",
+		"evil} [root]",
+		"../etc/shadow",
+		"$(whoami)",
+		"evil\x00null",
+		"evil[injected]",
+	}
+
+	for _, payload := range maliciousPayloads {
+		badOpenBasedir := baseSpec
+		badOpenBasedir.OpenBasedir = []string{"/srv/apps/" + payload}
+		if _, err := php.RenderFPMPool(badOpenBasedir); err == nil {
+			t.Errorf("expected RenderFPMPool to reject malicious open_basedir %q", payload)
+		}
+
+		badExt := baseSpec
+		badExt.Extensions = []string{"mbstring", payload}
+		if _, err := php.RenderFPMPool(badExt); err == nil {
+			t.Errorf("expected RenderFPMPool to reject malicious extension %q", payload)
+		}
+
+		badUpload := baseSpec
+		badUpload.UploadTmpDir = "/srv/apps/" + payload
+		if _, err := php.RenderFPMPool(badUpload); err == nil {
+			t.Errorf("expected RenderFPMPool to reject malicious upload_tmp_dir %q", payload)
+		}
+
+		badSession := baseSpec
+		badSession.SessionSavePath = "/srv/apps/" + payload
+		if _, err := php.RenderFPMPool(badSession); err == nil {
+			t.Errorf("expected RenderFPMPool to reject malicious session.save_path %q", payload)
+		}
+
+		badSocket := baseSpec
+		badSocket.ListenSocket = "/run/php-fpm/" + payload
+		if _, err := php.RenderFPMPool(badSocket); err == nil {
+			t.Errorf("expected RenderFPMPool to reject malicious listen socket %q", payload)
+		}
+
+		badShortID := baseSpec
+		badShortID.ShortID = payload
+		if _, err := php.RenderFPMPool(badShortID); err == nil {
+			t.Errorf("expected RenderFPMPool to reject malicious short_id %q", payload)
+		}
+	}
+}
+
+func FuzzPHPFPMRejectsInjection(f *testing.F) {
+	seeds := []string{
+		"evil\nuser = root",
+		"evil\r\nlisten = 0.0.0.0:9000",
+		"evil;comment",
+		"evil} [pwn]",
+		"../etc/passwd",
+		"$(id)",
+		"foo\x00bar",
+		"/srv/apps/ok:/etc",
+	}
+	for _, s := range seeds {
+		f.Add(s)
+	}
+
+	f.Fuzz(func(t *testing.T, input string) {
+		hasBad := strings.ContainsAny(input, ";\n\r\x00\"'{}$`\\[]()=:") || strings.Contains(input, "..")
+		if !hasBad {
+			return
+		}
+		spec := php.FPMPoolSpec{
+			ShortID:         "a1b2c3",
+			PHPVersion:      "8.3",
+			ListenGroup:     "www-data",
+			MemoryMaxMB:     512,
+			OpenBasedir:     []string{"/srv/apps/" + input},
+			UploadTmpDir:    "/srv/apps/app_a1b2c3/shared/tmp/uploads",
+			SessionSavePath: "/srv/apps/app_a1b2c3/shared/tmp/sessions",
+			Extensions:      []string{"mbstring"},
+		}
+		if _, err := php.RenderFPMPool(spec); err == nil {
+			t.Fatalf("RenderFPMPool accepted injection open_basedir %q", input)
+		}
+
+		extSpec := spec
+		extSpec.OpenBasedir = []string{"/srv/apps/app_a1b2c3/current"}
+		extSpec.Extensions = []string{input}
+		if _, err := php.RenderFPMPool(extSpec); err == nil {
+			t.Fatalf("RenderFPMPool accepted injection extension %q", input)
+		}
+	})
 }
