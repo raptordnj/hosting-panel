@@ -1,0 +1,389 @@
+{
+  "schema_version": "1.0",
+  "updated_at": "2026-12-29T00:00:00Z",
+  "policy": {
+    "host_verified_suites": [
+      "unit",
+      "architecture-boundaries",
+      "provider-conformance",
+      "golden-snapshots",
+      "real-os-host-integration",
+      "godog-bdd",
+      "playwright-e2e"
+    ],
+    "promotion_requirement": "All 15 production-readiness gates (1..15) must pass with 0 flaky retries in real multi-distro systemd/Incus VM testbed runs before promoting a cell from Experimental to Verified.",
+    "downgrade_policy": "Any nightly failure, missing gate, or flaky retry (> 0) automatically downgrades a Verified cell to Degraded until a subsequent clean 15/15 zero-retry run recovers it to Verified.",
+    "initial_status_rationale": "All 24 (runtime, distro) cells begin honestly as Experimental. Host-level Unit, Integration, Godog BDD, and Playwright E2E suites verify platform correctness on PR CI, while Verified promotion is reserved exclusively for real multi-distro nightly VM/systemd 15-gate executions."
+  },
+  "gates": [
+    {
+      "id": 1,
+      "slug": "automated-runtime-install",
+      "description": "Fresh-OS automated runtime installation with SHA-256/GPG verification and flock serialization."
+    },
+    {
+      "id": 2,
+      "slug": "multi-version-coexistence",
+      "description": "Dual-version runtime coexistence serving concurrent traffic without PATH or library collisions."
+    },
+    {
+      "id": 3,
+      "slug": "provisioning-api-and-wizard",
+      "description": "End-to-end application provisioning via Control Plane REST API and 10-step Creation Wizard."
+    },
+    {
+      "id": 4,
+      "slug": "nginx-routing-and-websocket",
+      "description": "Nginx reverse proxy, FastCGI, or static routing with WebSocket upgrades and atomic config reload."
+    },
+    {
+      "id": 5,
+      "slug": "automated-tls-and-https",
+      "description": "Automated ACME TLS certificate issuance (HTTP-01/DNS-01) and HTTPS redirect enforcement."
+    },
+    {
+      "id": 6,
+      "slug": "secrets-0640-and-log-redaction",
+      "description": "Secrets persisted with strict 0640 permissions and excluded from process argv and log streams."
+    },
+    {
+      "id": 7,
+      "slug": "reboot-persistence-sla",
+      "description": "Full OS reboot survival with automated systemd service recovery within the boot SLA."
+    },
+    {
+      "id": 8,
+      "slug": "lifecycle-and-graceful-drain",
+      "description": "Start, Stop, Restart, and Graceful Drain lifecycle controls with zero orphaned processes."
+    },
+    {
+      "id": 9,
+      "slug": "live-log-streaming",
+      "description": "Accurate live streaming of build, journald, and Nginx access/error logs."
+    },
+    {
+      "id": 10,
+      "slug": "readiness-and-liveness-probes",
+      "description": "Accurate readiness and liveness probe detection of healthy and degraded application states."
+    },
+    {
+      "id": 11,
+      "slug": "zero-downtime-deploy-and-rollback",
+      "description": "Zero-downtime blue/green deployment and auto/manual rollback under continuous HTTP load with zero 5xx."
+    },
+    {
+      "id": 12,
+      "slug": "cross-tenant-isolation",
+      "description": "Cross-tenant filesystem (0750/0640), secret, PrivateTmp, and UID/GID process isolation (EACCES/ENOENT)."
+    },
+    {
+      "id": 13,
+      "slug": "cgroups-v2-resource-limits",
+      "description": "cgroups v2 enforcement (CPUQuota, MemoryHigh, MemoryMax, TasksMax) with isolated OOM containment."
+    },
+    {
+      "id": 14,
+      "slug": "runtime-upgrade-and-safe-uninstall",
+      "description": "Runtime upgrade, reference-counted uninstall blocking while apps depend on a version, and failure recovery."
+    },
+    {
+      "id": 15,
+      "slug": "full-suite-zero-flake-pass",
+      "description": "100% pass rate across Unit, Real-OS Integration, Gherkin BDD, and Playwright E2E suites with zero retries."
+    }
+  ],
+  "cells": [
+    {
+      "runtime": "php",
+      "providers": [
+        "php"
+      ],
+      "distro": "ubuntu-22.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "php",
+      "providers": [
+        "php"
+      ],
+      "distro": "ubuntu-24.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "php",
+      "providers": [
+        "php"
+      ],
+      "distro": "debian-12",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+    },
+    {
+      "runtime": "php",
+      "providers": [
+        "php"
+      ],
+      "distro": "rocky-9",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+    },
+    {
+      "runtime": "nodejs",
+      "providers": [
+        "nodejs"
+      ],
+      "distro": "ubuntu-22.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "nodejs",
+      "providers": [
+        "nodejs"
+      ],
+      "distro": "ubuntu-24.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "nodejs",
+      "providers": [
+        "nodejs"
+      ],
+      "distro": "debian-12",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+    },
+    {
+      "runtime": "nodejs",
+      "providers": [
+        "nodejs"
+      ],
+      "distro": "rocky-9",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+    },
+    {
+      "runtime": "python",
+      "providers": [
+        "python"
+      ],
+      "distro": "ubuntu-22.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "python",
+      "providers": [
+        "python"
+      ],
+      "distro": "ubuntu-24.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "python",
+      "providers": [
+        "python"
+      ],
+      "distro": "debian-12",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+    },
+    {
+      "runtime": "python",
+      "providers": [
+        "python"
+      ],
+      "distro": "rocky-9",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+    },
+    {
+      "runtime": "go",
+      "providers": [
+        "go"
+      ],
+      "distro": "ubuntu-22.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "go",
+      "providers": [
+        "go"
+      ],
+      "distro": "ubuntu-24.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "go",
+      "providers": [
+        "go"
+      ],
+      "distro": "debian-12",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+    },
+    {
+      "runtime": "go",
+      "providers": [
+        "go"
+      ],
+      "distro": "rocky-9",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+    },
+    {
+      "runtime": "dotnet",
+      "providers": [
+        "dotnet"
+      ],
+      "distro": "ubuntu-22.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "dotnet",
+      "providers": [
+        "dotnet"
+      ],
+      "distro": "ubuntu-24.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "dotnet",
+      "providers": [
+        "dotnet"
+      ],
+      "distro": "debian-12",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+    },
+    {
+      "runtime": "dotnet",
+      "providers": [
+        "dotnet"
+      ],
+      "distro": "rocky-9",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+    },
+    {
+      "runtime": "static-proxy",
+      "providers": [
+        "static",
+        "proxy"
+      ],
+      "distro": "ubuntu-22.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "static-proxy",
+      "providers": [
+        "static",
+        "proxy"
+      ],
+      "distro": "ubuntu-24.04",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+    },
+    {
+      "runtime": "static-proxy",
+      "providers": [
+        "static",
+        "proxy"
+      ],
+      "distro": "debian-12",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+    },
+    {
+      "runtime": "static-proxy",
+      "providers": [
+        "static",
+        "proxy"
+      ],
+      "distro": "rocky-9",
+      "status": "Experimental",
+      "gates_passed": 0,
+      "total_gates": 15,
+      "flaky_retries": 0,
+      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+    }
+  ]
+}

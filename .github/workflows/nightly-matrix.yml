@@ -1,0 +1,270 @@
+name: Nightly 15-Gate Compatibility Matrix
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      distro:
+        description: "Target Tier-1 distro filter (or 'all')"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - ubuntu-22.04
+          - ubuntu-24.04
+          - debian-12
+          - rocky-9
+      runtime:
+        description: "Target runtime group filter (or 'all')"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - php
+          - nodejs
+          - python
+          - go
+          - dotnet
+          - static-proxy
+      backend:
+        description: "Multi-distro execution backend"
+        required: false
+        default: "docker-systemd"
+        type: choice
+        options:
+          - docker-systemd
+          - incus-vm
+      commit_manifest:
+        description: "Commit updated docs/compatibility-matrix.json back to branch"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-matrix-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Validate Initial Compatibility Manifest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build gate-runner and validate manifest
+        run: |
+          set -euo pipefail
+          go build -o bin/gate-runner ./cmd/gate-runner
+          ./bin/gate-runner validate --manifest docs/compatibility-matrix.json
+
+  matrix:
+    name: "15-Gate Matrix (${{ matrix.runtime }} / ${{ matrix.distro }})"
+    needs: [preflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        distro:
+          - ubuntu-22.04
+          - ubuntu-24.04
+          - debian-12
+          - rocky-9
+        runtime:
+          - php
+          - nodejs
+          - python
+          - go
+          - dotnet
+          - static-proxy
+    steps:
+      - name: Check manual filter
+        id: filter
+        env:
+          INPUT_DISTRO: ${{ inputs.distro || 'all' }}
+          INPUT_RUNTIME: ${{ inputs.runtime || 'all' }}
+          TARGET_DISTRO: ${{ matrix.distro }}
+          TARGET_RUNTIME: ${{ matrix.runtime }}
+        run: |
+          set -euo pipefail
+          SHOULD_RUN="true"
+          if [ "${INPUT_DISTRO}" != "all" ] && [ "${INPUT_DISTRO}" != "${TARGET_DISTRO}" ]; then
+            SHOULD_RUN="false"
+          fi
+          if [ "${INPUT_RUNTIME}" != "all" ] && [ "${INPUT_RUNTIME}" != "${TARGET_RUNTIME}" ]; then
+            SHOULD_RUN="false"
+          fi
+          echo "run=${SHOULD_RUN}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        if: steps.filter.outputs.run == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build gate-runner
+        if: steps.filter.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p bin reports
+          go build -o bin/gate-runner ./cmd/gate-runner
+
+      - name: Run real multi-distro testbed and evaluate 15 gates
+        id: run_cell
+        if: steps.filter.outputs.run == 'true'
+        env:
+          TARGET_DISTRO: ${{ matrix.distro }}
+          TARGET_RUNTIME: ${{ matrix.runtime }}
+          MATRIX_BACKEND: ${{ inputs.backend || 'docker-systemd' }}
+          RUN_ID: ${{ github.run_id }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          REPORT_FILE="reports/${TARGET_RUNTIME}__${TARGET_DISTRO}.report.json"
+          FAILURE_FILE="reports/${TARGET_RUNTIME}__${TARGET_DISTRO}.failure.json"
+          TESTBED_EXIT=0
+
+          export TARGET_DISTRO TARGET_RUNTIME
+          export GATE_REPORT_OUT="${REPORT_FILE}"
+          export GATE_RUN_ID="${RUN_ID}"
+          export GATE_COMMIT_SHA="${COMMIT_SHA}"
+
+          if [ "${MATRIX_BACKEND}" = "incus-vm" ]; then
+            export REALOS_VM_TARGET=1
+            bash tests/testbed/scripts/run-incus-matrix.sh --distros "${TARGET_DISTRO}" || TESTBED_EXIT=$?
+          else
+            bash tests/testbed/scripts/run-docker-matrix.sh --distros "${TARGET_DISTRO}" || TESTBED_EXIT=$?
+          fi
+
+          EVAL_EXIT=0
+          if [ "${TESTBED_EXIT}" -eq 0 ] && [ -s "${REPORT_FILE}" ]; then
+            ./bin/gate-runner evaluate \
+              --manifest docs/compatibility-matrix.json \
+              --report "${REPORT_FILE}" \
+              --write \
+              --strict || EVAL_EXIT=$?
+            if [ "${EVAL_EXIT}" -ne 0 ]; then
+              exit 1
+            fi
+          else
+            rm -f "${REPORT_FILE}"
+            REASON="Nightly ${MATRIX_BACKEND} 15-gate run failed (testbed_exit=${TESTBED_EXIT}, run_id=${RUN_ID}, commit=${COMMIT_SHA})"
+            ./bin/gate-runner downgrade \
+              --manifest docs/compatibility-matrix.json \
+              --runtime "${TARGET_RUNTIME}" \
+              --distro "${TARGET_DISTRO}" \
+              --reason "${REASON}" \
+              --write
+            jq -n \
+              --arg runtime "${TARGET_RUNTIME}" \
+              --arg distro "${TARGET_DISTRO}" \
+              --arg reason "${REASON}" \
+              '{runtime: $runtime, distro: $distro, reason: $reason}' > "${FAILURE_FILE}"
+            exit 1
+          fi
+
+      - name: Upload cell report or downgrade marker
+        if: always() && steps.filter.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cell-result-${{ matrix.runtime }}-${{ matrix.distro }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  update-manifest:
+    name: Update Compatibility Manifest & Summary
+    needs: [matrix]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build gate-runner
+        run: |
+          set -euo pipefail
+          mkdir -p bin collected-reports
+          go build -o bin/gate-runner ./cmd/gate-runner
+
+      - name: Download all matrix cell results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: cell-result-*
+          path: collected-reports
+          merge-multiple: true
+
+      - name: Apply reports and nightly failure downgrades atomically
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for report_file in collected-reports/*.report.json; do
+            echo "Evaluating ${report_file}"
+            ./bin/gate-runner evaluate \
+              --manifest docs/compatibility-matrix.json \
+              --report "${report_file}" \
+              --write
+          done
+
+          for failure_file in collected-reports/*.failure.json; do
+            echo "Applying failure downgrade from ${failure_file}"
+            RT="$(jq -r '.runtime' "${failure_file}")"
+            DISTRO="$(jq -r '.distro' "${failure_file}")"
+            REASON="$(jq -r '.reason' "${failure_file}")"
+            ./bin/gate-runner downgrade \
+              --manifest docs/compatibility-matrix.json \
+              --runtime "${RT}" \
+              --distro "${DISTRO}" \
+              --reason "${REASON}" \
+              --write
+          done
+
+          ./bin/gate-runner validate --manifest docs/compatibility-matrix.json
+          ./bin/gate-runner render --manifest docs/compatibility-matrix.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload updated compatibility manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: compatibility-matrix-manifest
+          path: docs/compatibility-matrix.json
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Commit updated compatibility manifest on scheduled main run
+        if: (github.event_name == 'schedule' && github.ref == 'refs/heads/main') || inputs.commit_manifest == true
+        run: |
+          set -euo pipefail
+          if git diff --quiet docs/compatibility-matrix.json; then
+            echo "No compatibility manifest changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/compatibility-matrix.json
+          git commit -m "chore(gates): update nightly 15-gate compatibility matrix [skip ci]"
+          git push origin HEAD
