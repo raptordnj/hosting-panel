@@ -293,6 +293,102 @@ func TestWorkflowFailClosedIDORAndAdminGates(t *testing.T) {
 	}
 }
 
+type globalKeyCollisionStore struct {
+	*workflows.MemoryStore
+	byGlobalKey map[string]workflows.Workflow
+}
+
+func (g *globalKeyCollisionStore) CreateOrGetByIdempotencyKey(ctx context.Context, wf workflows.Workflow) (workflows.Workflow, bool, error) {
+	if existing, ok := g.byGlobalKey[wf.IdempotencyKey]; ok {
+		return existing.Clone(), false, nil
+	}
+	saved, created, err := g.MemoryStore.CreateOrGetByIdempotencyKey(ctx, wf)
+	if err == nil && created {
+		g.byGlobalKey[wf.IdempotencyKey] = saved.Clone()
+	}
+	return saved, created, err
+}
+
+func TestCrossTenantIdempotencyKeyNeverLeaksOtherTenantWorkflow(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. MemoryStore scopes idempotency keys by (Kind, AppID, NodeID, IdempotencyKey),
+	// so two tenants using the same key get independent workflows and zero leakage.
+	svc, _, enq := setupWorkflowService()
+	sub1WF, err := svc.SubmitDeploy(ctx, "sub1-only-user", "app-sub1", workflows.DeployRequest{
+		IdempotencyKey: "shared-idem-key",
+		GitRef:         "secret-branch-sub1",
+	})
+	if err != nil {
+		t.Fatalf("sub1 SubmitDeploy: %v", err)
+	}
+	zoneWF, err := svc.SubmitDeploy(ctx, "zone-only-user", "app-zone", workflows.DeployRequest{
+		IdempotencyKey: "shared-idem-key",
+		GitRef:         "main",
+	})
+	if err != nil {
+		t.Fatalf("zone SubmitDeploy with same key: %v", err)
+	}
+	if zoneWF.ID == sub1WF.ID || zoneWF.AppID != "app-zone" || zoneWF.SubzoneID != nil {
+		t.Fatalf("cross-tenant workflow leakage! sub1=%+v zone=%+v", sub1WF, zoneWF)
+	}
+	if enq.calls.Load() != 2 {
+		t.Fatalf("expected 2 independent enqueues, got %d", enq.calls.Load())
+	}
+
+	// 2. Even if an underlying Postgres store enforces a globally-unique idempotency_key index
+	// and returns another tenant's workflow on !created, submitTx fails closed with ErrConflict (409)
+	// and never leaks the other tenant's workflow!
+	globalStore := &globalKeyCollisionStore{
+		MemoryStore: workflows.NewMemoryStore(),
+		byGlobalKey: make(map[string]workflows.Workflow),
+	}
+	enq2 := &spyEnqueuer{}
+	apps := &stubAppLookup{apps: map[string]workflows.AppScope{
+		"app-zone": {AppID: "app-zone", ZoneID: "zone-1", TargetNodeID: "node-1"},
+		"app-sub1": {AppID: "app-sub1", ZoneID: "zone-1", SubzoneID: strPtr("sub-1"), TargetNodeID: "node-1"},
+	}}
+	authz := &stubAuthz{
+		scopes: map[string]workflows.ScopeFilter{
+			"zone-only-user": {ZoneOnlyIDs: []string{"zone-1"}},
+			"sub1-only-user": {SubzoneOnly: []workflows.SubzoneRef{{ZoneID: "zone-1", SubzoneID: "sub-1"}}},
+		},
+		perms: map[string]map[string]bool{
+			"zone-only-user": {workflows.PermWorkflowsRead: true, workflows.PermWorkflowsWrite: true},
+			"sub1-only-user": {workflows.PermWorkflowsRead: true, workflows.PermWorkflowsWrite: true},
+		},
+	}
+	svcGlobal := workflows.NewService(workflows.Dependencies{
+		Store: globalStore, TxRunner: workflows.NewMemoryTxRunner(globalStore), Enqueuer: enq2, AppLookup: apps, Authorizer: authz,
+	})
+
+	if _, err := svcGlobal.SubmitDeploy(ctx, "sub1-only-user", "app-sub1", workflows.DeployRequest{
+		IdempotencyKey: "global-collision-key",
+	}); err != nil {
+		t.Fatalf("sub1 SubmitDeploy global store: %v", err)
+	}
+	leaked, err := svcGlobal.SubmitDeploy(ctx, "zone-only-user", "app-zone", workflows.DeployRequest{
+		IdempotencyKey: "global-collision-key",
+	})
+	if !errors.Is(err, workflows.ErrConflict) {
+		t.Fatalf("expected ErrConflict on global idempotency collision, got wf=%+v err=%v", leaked, err)
+	}
+	if leaked.ID != "" || leaked.AppID != "" || leaked.SubmittedBy != "" {
+		t.Fatalf("failed collision leaked workflow data: %+v", leaked)
+	}
+
+	// Verify HTTP handler maps ErrConflict -> 409 Conflict with zero workflow body leaked
+	mux := http.NewServeMux()
+	wfhttp.RegisterRoutes(mux, svcGlobal)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/apps/app-zone/deploy", bytes.NewBufferString(`{"idempotency_key":"global-collision-key"}`))
+	req = req.WithContext(httpkit.WithPrincipal(req.Context(), httpkit.Principal{UserID: "zone-only-user"}))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("HTTP collision expected 409 Conflict, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestWorkflowHTTPHandlers(t *testing.T) {
 	svc, _, enq := setupWorkflowService()
 	mux := http.NewServeMux()

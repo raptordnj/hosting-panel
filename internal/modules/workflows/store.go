@@ -60,16 +60,21 @@ func (s *MemoryStore) restore(snap wfSnapshot) {
 	s.byAppID = snap.byAppID
 }
 
+func idemCompositeKey(kind WorkflowKind, appID, nodeID, idemKey string) string {
+	return string(kind) + "\x00" + appID + "\x00" + nodeID + "\x00" + idemKey
+}
+
 func (s *MemoryStore) CreateOrGetByIdempotencyKey(_ context.Context, wf Workflow) (Workflow, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if existingID, ok := s.byIdemKey[wf.IdempotencyKey]; ok {
+	ck := idemCompositeKey(wf.Kind, wf.AppID, wf.NodeID, wf.IdempotencyKey)
+	if existingID, ok := s.byIdemKey[ck]; ok {
 		return s.byID[existingID].Clone(), false, nil
 	}
 	cp := wf.Clone()
 	s.byID[cp.ID] = cp
-	s.byIdemKey[cp.IdempotencyKey] = cp.ID
+	s.byIdemKey[ck] = cp.ID
 	if cp.AppID != "" {
 		s.byAppID[cp.AppID] = append(s.byAppID[cp.AppID], cp.ID)
 	}

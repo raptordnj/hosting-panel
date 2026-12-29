@@ -134,6 +134,40 @@ func validateEnvKey(k string) error {
 	return nil
 }
 
+func validateEnvValue(v string) error {
+	if strings.ContainsAny(v, "\n\r\x00") {
+		return fmt.Errorf("%w: secret value must not contain newline, carriage return, or NUL bytes", ErrInvalidInput)
+	}
+	return nil
+}
+
+func validateResourceLimits(r ResourceLimits) error {
+	if r.CPUMillicores < 0 || r.MemoryMB < 0 || r.DiskGB < 0 || r.TasksMax < 0 {
+		return fmt.Errorf("%w: resource limits must be non-negative", ErrInvalidInput)
+	}
+	return nil
+}
+
+func validateUpdateStatus(st AppStatus) error {
+	switch st {
+	case AppStatusActive, AppStatusPaused, AppStatusStopped, AppStatusProvisioning:
+		return nil
+	default:
+		return fmt.Errorf("%w: invalid or disallowed app status %q", ErrInvalidInput, st)
+	}
+}
+
+func sameOptionalString(a, b *string) bool {
+	var sa, sb string
+	if a != nil {
+		sa = *a
+	}
+	if b != nil {
+		sb = *b
+	}
+	return sa == sb
+}
+
 func validateDBEngineType(t DBEngineType) error {
 	switch t {
 	case DBEnginePostgres, DBEngineMySQL, DBEngineRedis, DBEngineValkey:
@@ -200,6 +234,9 @@ func (s *Service) CreateApp(ctx context.Context, userID string, req CreateAppReq
 	if err := validatePort(req.Port); err != nil {
 		return AppSpec{}, err
 	}
+	if err := validateResourceLimits(req.Resources); err != nil {
+		return AppSpec{}, err
+	}
 	policy, err := validateMigrationPolicy(req.MigrationPolicy)
 	if err != nil {
 		return AppSpec{}, err
@@ -219,6 +256,26 @@ func (s *Service) CreateApp(ctx context.Context, userID string, req CreateAppReq
 	}
 	if !allowed {
 		return AppSpec{}, ErrForbidden
+	}
+
+	var stagingOfAppID *string
+	if req.StagingOfAppID != nil && strings.TrimSpace(*req.StagingOfAppID) != "" {
+		parentID := strings.TrimSpace(*req.StagingOfAppID)
+		parentApp, err := s.store.GetApp(ctx, parentID)
+		if err != nil {
+			return AppSpec{}, err
+		}
+		callerScope, err := s.authz.AllowedScope(ctx, userID)
+		if err != nil {
+			return AppSpec{}, err
+		}
+		if !callerScope.Allows(parentApp.ZoneID, parentApp.SubzoneID) {
+			return AppSpec{}, ErrNotFound
+		}
+		if parentApp.ZoneID != req.ZoneID || !sameOptionalString(parentApp.SubzoneID, subzoneID) {
+			return AppSpec{}, fmt.Errorf("%w: staging app must belong to the same zone and subzone as parent app", ErrInvalidInput)
+		}
+		stagingOfAppID = &parentID
 	}
 
 	var primaryDomain string
@@ -258,7 +315,7 @@ func (s *Service) CreateApp(ctx context.Context, userID string, req CreateAppReq
 		PrimaryDomain:   primaryDomain,
 		Domains:         domains,
 		Resources:       req.Resources,
-		StagingOfAppID:  req.StagingOfAppID,
+		StagingOfAppID:  stagingOfAppID,
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}.Clone()
@@ -356,6 +413,9 @@ func (s *Service) UpdateApp(ctx context.Context, userID, appID string, req Updat
 		updated.MigrationPolicy = p
 	}
 	if req.Status != nil {
+		if err := validateUpdateStatus(*req.Status); err != nil {
+			return AppSpec{}, err
+		}
 		updated.Status = *req.Status
 	}
 	if req.Port != nil {
@@ -387,6 +447,9 @@ func (s *Service) UpdateApp(ctx context.Context, userID, appID string, req Updat
 		updated.Domains = normalized
 	}
 	if req.Resources != nil {
+		if err := validateResourceLimits(*req.Resources); err != nil {
+			return AppSpec{}, err
+		}
 		updated.Resources = *req.Resources
 	}
 
@@ -394,6 +457,21 @@ func (s *Service) UpdateApp(ctx context.Context, userID, appID string, req Updat
 		for _, d := range updated.AllDomains() {
 			if err := s.quota.VerifyDomainAllowed(ctx, updated.ZoneID, updated.SubzoneID, d); err != nil {
 				return AppSpec{}, fmt.Errorf("%w: %v", ErrForbidden, err)
+			}
+		}
+	}
+	if s.quota != nil && req.Resources != nil {
+		deltaCPU := max(0, updated.Resources.CPUMillicores-existing.Resources.CPUMillicores)
+		deltaMem := max(0, updated.Resources.MemoryMB-existing.Resources.MemoryMB)
+		deltaDisk := max(0, updated.Resources.DiskGB-existing.Resources.DiskGB)
+		if deltaCPU > 0 || deltaMem > 0 || deltaDisk > 0 {
+			if err := s.quota.CheckQuotaHeadroom(ctx, updated.ZoneID, updated.SubzoneID, QuotaRequest{
+				Apps:          0,
+				CPUMillicores: deltaCPU,
+				MemoryMB:      deltaMem,
+				DiskGB:        deltaDisk,
+			}); err != nil {
+				return AppSpec{}, fmt.Errorf("%w: %v", ErrQuotaExceeded, err)
 			}
 		}
 	}
@@ -488,6 +566,9 @@ func (s *Service) SetSecrets(ctx context.Context, userID, appID string, kv map[s
 	records := make([]SecretRecord, 0, len(kv))
 	for k, v := range kv {
 		if err := validateEnvKey(k); err != nil {
+			return err
+		}
+		if err := validateEnvValue(v); err != nil {
 			return err
 		}
 		ct, err := s.encryptor.Encrypt([]byte(v))
@@ -618,12 +699,17 @@ func (s *Service) RegisterDBEngine(ctx context.Context, userID string, req Regis
 }
 
 // ListDBEngines lists registered managed DB/cache engines (credentials always masked).
+// Fails closed if caller holds zero authorized scopes.
 func (s *Service) ListDBEngines(ctx context.Context, userID string) ([]DBEngine, error) {
 	if s.authz == nil {
 		return nil, ErrForbidden
 	}
-	if _, err := s.authz.AllowedScope(ctx, userID); err != nil {
+	scope, err := s.authz.AllowedScope(ctx, userID)
+	if err != nil {
 		return nil, err
+	}
+	if scope.IsEmpty() {
+		return nil, ErrForbidden
 	}
 	return s.store.ListDBEngines(ctx)
 }

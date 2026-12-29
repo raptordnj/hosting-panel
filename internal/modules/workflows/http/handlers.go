@@ -44,6 +44,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "access denied")
 	case errors.Is(err, workflows.ErrInvalidInput):
 		httpkit.WriteProblem(w, http.StatusBadRequest, "Bad Request", err.Error())
+	case errors.Is(err, workflows.ErrConflict):
+		httpkit.WriteProblem(w, http.StatusConflict, "Conflict", "idempotency key conflict")
 	case errors.Is(err, workflows.ErrEnqueueFailed):
 		httpkit.WriteProblem(w, http.StatusServiceUnavailable, "Service Unavailable", "workflow persisted but queue dispatch failed")
 	default:

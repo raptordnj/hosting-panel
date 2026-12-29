@@ -377,12 +377,17 @@ func TestSecretsEncryptedAtRestMaskedByDefaultAndNeverCached(t *testing.T) {
 		t.Fatalf("CreateApp: %v", err)
 	}
 
-	// Reject malformed/injected env keys
+	// Reject malformed/injected env keys and secret values (\n, \r, \x00)
 	if err := svc.SetSecrets(ctx, "admin", app.ID, map[string]string{"BAD;KEY": "v"}); !errors.Is(err, applications.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for invalid env key, got %v", err)
 	}
 	if err := svc.SetSecrets(ctx, "admin", app.ID, map[string]string{"A\nB": "v"}); !errors.Is(err, applications.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for newline env key, got %v", err)
+	}
+	for _, badVal := range []string{"line1\nINJECTED=1", "line1\rINJECTED=1", "val\x00nul"} {
+		if err := svc.SetSecrets(ctx, "admin", app.ID, map[string]string{"GOOD_KEY": badVal}); !errors.Is(err, applications.ErrInvalidInput) {
+			t.Fatalf("secret value %q: expected ErrInvalidInput, got %v", badVal, err)
+		}
 	}
 
 	if err := svc.SetSecrets(ctx, "admin", app.ID, map[string]string{
@@ -471,6 +476,134 @@ func TestValidationRejectsInjectionPayloadsAndInvalidPorts(t *testing.T) {
 		if !errors.Is(err, applications.ErrInvalidInput) {
 			t.Fatalf("port %d: expected ErrInvalidInput, got %v", badPort, err)
 		}
+	}
+
+	// Negative resource limits rejected on CreateApp
+	_, err := svc.CreateApp(ctx, "admin", applications.CreateAppRequest{
+		Name: "Neg Mem", Slug: "neg-mem", ZoneID: "zone-1",
+		ProviderID: "go", Port: 12000, PrimaryDomain: "neg.acme.com",
+		Resources: applications.ResourceLimits{MemoryMB: -128},
+	})
+	if !errors.Is(err, applications.ErrInvalidInput) {
+		t.Fatalf("negative MemoryMB: expected ErrInvalidInput, got %v", err)
+	}
+}
+
+func TestAuthzAndValidationGuardrails(t *testing.T) {
+	ctx := context.Background()
+	store := applications.NewMemoryStore()
+	quota := &stubQuotaChecker{}
+	authz := newStubAuthorizer()
+	authz.grant("admin", applications.ScopeFilter{All: true}, append(allAppPerms(), applications.PermDBEngineManage)...)
+	authz.grant("zone1-only", applications.ScopeFilter{ZoneOnlyIDs: []string{"zone-1"}}, allAppPerms()...)
+	authz.grant("sub1-only", applications.ScopeFilter{
+		SubzoneOnly: []applications.SubzoneRef{{ZoneID: "zone-1", SubzoneID: "sub-1"}},
+	}, allAppPerms()...)
+	// zero-scope user has no entry in authz
+
+	svc := applications.NewService(applications.Dependencies{
+		Store:      store,
+		Authorizer: authz,
+		Quota:      quota,
+		Encryptor:  mustEncryptor(t),
+	})
+
+	// 1. ListDBEngines fails closed with ErrForbidden for zero-scope caller
+	if _, err := svc.RegisterDBEngine(ctx, "admin", applications.RegisterDBEngineRequest{
+		Name: "pg-main", EngineType: applications.DBEnginePostgres, AdminDSN: "postgres://u:p@127.0.0.1/db",
+	}); err != nil {
+		t.Fatalf("RegisterDBEngine: %v", err)
+	}
+	if _, err := svc.ListDBEngines(ctx, "unscoped-user"); !errors.Is(err, applications.ErrForbidden) {
+		t.Fatalf("ListDBEngines for zero-scope user: expected ErrForbidden, got %v", err)
+	}
+	if engines, err := svc.ListDBEngines(ctx, "zone1-only"); err != nil || len(engines) != 1 {
+		t.Fatalf("ListDBEngines for scoped user: got %+v, err=%v", engines, err)
+	}
+
+	// 2. UpdateApp rejects AppStatusDeleted and unknown status (cannot bypass PermAppsDelete or orphan domains)
+	app, err := svc.CreateApp(ctx, "zone1-only", applications.CreateAppRequest{
+		Name: "App 1", Slug: "app-1", ZoneID: "zone-1",
+		ProviderID: "go", Port: 12500, PrimaryDomain: "a1.acme.com",
+		Resources: applications.ResourceLimits{CPUMillicores: 500, MemoryMB: 256, DiskGB: 5},
+	})
+	if err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+	if _, err := svc.UpdateApp(ctx, "zone1-only", app.ID, applications.UpdateAppRequest{
+		Status: ptrStatus(applications.AppStatusDeleted),
+	}); !errors.Is(err, applications.ErrInvalidInput) {
+		t.Fatalf("UpdateApp(deleted): expected ErrInvalidInput, got %v", err)
+	}
+	if _, err := svc.UpdateApp(ctx, "zone1-only", app.ID, applications.UpdateAppRequest{
+		Status: ptrStatus(applications.AppStatus("bogus")),
+	}); !errors.Is(err, applications.ErrInvalidInput) {
+		t.Fatalf("UpdateApp(bogus): expected ErrInvalidInput, got %v", err)
+	}
+	// Domain must still resolve (not orphaned)
+	if r, err := svc.ResolveByDomain(ctx, "a1.acme.com"); err != nil || r.AppID != app.ID {
+		t.Fatalf("domain should remain intact after rejected status update: %+v, err=%v", r, err)
+	}
+
+	// 3. UpdateApp rejects negative ResourceLimits and enforces positive quota deltas
+	negRes := applications.ResourceLimits{CPUMillicores: -10, MemoryMB: 256, DiskGB: 5}
+	if _, err := svc.UpdateApp(ctx, "zone1-only", app.ID, applications.UpdateAppRequest{
+		Resources: &negRes,
+	}); !errors.Is(err, applications.ErrInvalidInput) {
+		t.Fatalf("UpdateApp(negative resources): expected ErrInvalidInput, got %v", err)
+	}
+	quota.quotaErr = errors.New("insufficient memory")
+	quota.quotaCalls.Store(0)
+	bumpRes := applications.ResourceLimits{CPUMillicores: 500, MemoryMB: 1024, DiskGB: 5}
+	if _, err := svc.UpdateApp(ctx, "zone1-only", app.ID, applications.UpdateAppRequest{
+		Resources: &bumpRes,
+	}); !errors.Is(err, applications.ErrQuotaExceeded) {
+		t.Fatalf("UpdateApp(positive memory delta): expected ErrQuotaExceeded, got %v", err)
+	}
+	if quota.quotaCalls.Load() != 1 {
+		t.Fatalf("expected quota checker invoked for positive delta, got %d calls", quota.quotaCalls.Load())
+	}
+	// Shrinking resources does not require additional quota headroom
+	shrinkRes := applications.ResourceLimits{CPUMillicores: 250, MemoryMB: 128, DiskGB: 5}
+	if _, err := svc.UpdateApp(ctx, "zone1-only", app.ID, applications.UpdateAppRequest{
+		Resources: &shrinkRes,
+	}); err != nil {
+		t.Fatalf("UpdateApp(shrinking resources) should succeed without headroom error: %v", err)
+	}
+	quota.quotaErr = nil
+
+	// 4. StagingOfAppID validation: cross-scope parent -> ErrNotFound, cross-subzone parent -> ErrInvalidInput, same scope -> OK
+	sub1Parent, err := svc.CreateApp(ctx, "sub1-only", applications.CreateAppRequest{
+		Name: "Sub1 Parent", Slug: "sub1-parent", ZoneID: "zone-1", SubzoneID: strPtr("sub-1"),
+		ProviderID: "go", Port: 12501, PrimaryDomain: "p.s1.acme.com",
+	})
+	if err != nil {
+		t.Fatalf("CreateApp sub1Parent: %v", err)
+	}
+	// zone1-only cannot reference out-of-scope sub1Parent -> ErrNotFound
+	if _, err := svc.CreateApp(ctx, "zone1-only", applications.CreateAppRequest{
+		Name: "Bad Staging", Slug: "bad-stg", ZoneID: "zone-1",
+		ProviderID: "go", Port: 12502, PrimaryDomain: "stg.acme.com",
+		StagingOfAppID: strPtr(sub1Parent.ID),
+	}); !errors.Is(err, applications.ErrNotFound) {
+		t.Fatalf("cross-scope StagingOfAppID: expected ErrNotFound, got %v", err)
+	}
+	// admin has access to both scopes, but staging in direct zone referencing sub-1 parent -> ErrInvalidInput
+	if _, err := svc.CreateApp(ctx, "admin", applications.CreateAppRequest{
+		Name: "Cross Scope Staging", Slug: "cross-stg", ZoneID: "zone-1",
+		ProviderID: "go", Port: 12503, PrimaryDomain: "xstg.acme.com",
+		StagingOfAppID: strPtr(sub1Parent.ID),
+	}); !errors.Is(err, applications.ErrInvalidInput) {
+		t.Fatalf("cross-subzone StagingOfAppID: expected ErrInvalidInput, got %v", err)
+	}
+	// Same scope staging clone succeeds
+	stg, err := svc.CreateApp(ctx, "sub1-only", applications.CreateAppRequest{
+		Name: "Sub1 Staging", Slug: "sub1-stg", ZoneID: "zone-1", SubzoneID: strPtr("sub-1"),
+		ProviderID: "go", Port: 12504, PrimaryDomain: "stg.s1.acme.com",
+		StagingOfAppID: strPtr(sub1Parent.ID),
+	})
+	if err != nil || stg.StagingOfAppID == nil || *stg.StagingOfAppID != sub1Parent.ID {
+		t.Fatalf("same-scope StagingOfAppID should succeed, got %+v err=%v", stg, err)
 	}
 }
 

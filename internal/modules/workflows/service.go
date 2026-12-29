@@ -105,6 +105,25 @@ func (s *Service) resolveAuthorizedApp(ctx context.Context, userID, appID, perm 
 	return appScope, nil
 }
 
+func sameSubzone(a, b *string) bool {
+	var sa, sb string
+	if a != nil {
+		sa = *a
+	}
+	if b != nil {
+		sb = *b
+	}
+	return sa == sb
+}
+
+func workflowMatchesTarget(saved, req Workflow) bool {
+	return saved.Kind == req.Kind &&
+		saved.AppID == req.AppID &&
+		saved.NodeID == req.NodeID &&
+		saved.ZoneID == req.ZoneID &&
+		sameSubzone(saved.SubzoneID, req.SubzoneID)
+}
+
 func (s *Service) submitTx(ctx context.Context, wf Workflow) (Workflow, error) {
 	var result Workflow
 	err := s.txRunner.RunInTx(ctx, func(ctx context.Context, tx TxHooks) error {
@@ -112,11 +131,17 @@ func (s *Service) submitTx(ctx context.Context, wf Workflow) (Workflow, error) {
 		if err != nil {
 			return err
 		}
-		result = saved.Clone()
 		if !created {
+			// Fail closed against cross-tenant or cross-target idempotency key collisions
+			// (e.g. a globally-unique Postgres idempotency_key index): never leak another scope's workflow.
+			if !workflowMatchesTarget(saved, wf) {
+				return ErrConflict
+			}
+			result = saved.Clone()
 			// Idempotent replay: already persisted & scheduled; do not re-enqueue.
 			return nil
 		}
+		result = saved.Clone()
 		if s.enqueuer == nil {
 			return nil
 		}

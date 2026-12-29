@@ -12,6 +12,7 @@ var (
 	ErrNotFound      = errors.New("workflows: not found")
 	ErrForbidden     = errors.New("workflows: forbidden")
 	ErrInvalidInput  = errors.New("workflows: invalid input")
+	ErrConflict      = errors.New("workflows: conflict")
 	ErrEnqueueFailed = errors.New("workflows: post-commit enqueue failed")
 )
 

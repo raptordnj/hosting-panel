@@ -117,6 +117,11 @@ func (f ScopeFilter) Clone() ScopeFilter {
 	return out
 }
 
+// IsEmpty reports whether the caller has zero authorized scopes.
+func (f ScopeFilter) IsEmpty() bool {
+	return !f.All && len(f.ZoneCascadeIDs) == 0 && len(f.ZoneOnlyIDs) == 0 && len(f.SubzoneOnly) == 0
+}
+
 // Allows reports whether the caller's scope grants visibility to (zoneID, subzoneID).
 func (f ScopeFilter) Allows(zoneID string, subzoneID *string) bool {
 	if f.All {
