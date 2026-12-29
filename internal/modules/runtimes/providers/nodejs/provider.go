@@ -998,7 +998,7 @@ func (p *Provider) BuildApplication(ctx context.Context, app runtimes.AppContext
 			}
 			installCmd = append([]string(nil), app.Spec.InstallCommand...)
 		} else {
-			installCmd = defaultInstallCommand(pm, corepackMgr, runtimeBinDir, hasPackageLock)
+			installCmd = defaultInstallCommand(engine, pm, corepackMgr, runtimeBinDir, hasPackageLock)
 		}
 		if logs != nil {
 			_ = logs.WriteLog("stdout", []byte(fmt.Sprintf("installing dependencies via %s in %s\n", pm, installWorkDir)))
@@ -1022,9 +1022,9 @@ func (p *Provider) BuildApplication(ctx context.Context, app runtimes.AppContext
 			buildCmd = append([]string(nil), app.Spec.BuildCommand...)
 		case monorepoTool != "":
 			buildWorkDir = releaseDir
-			buildCmd = monorepoBuildCommand(monorepoTool, pm, corepackMgr, runtimeBinDir, app.Spec)
+			buildCmd = monorepoBuildCommand(engine, monorepoTool, pm, corepackMgr, runtimeBinDir, app.Spec)
 		default:
-			buildCmd = pkgRunCommand(pm, corepackMgr, runtimeBinDir, "build")
+			buildCmd = pkgRunCommand(engine, pm, corepackMgr, runtimeBinDir, "build")
 		}
 		if logs != nil {
 			_ = logs.WriteLog("stdout", []byte(fmt.Sprintf("building %s application in %s\n", fwDisplay(fw), buildWorkDir)))
@@ -1140,12 +1140,18 @@ func (p *Provider) ProvisionService(_ context.Context, app runtimes.AppContext, 
 	}
 
 	ver := resolveRuntimeVersion(app.Spec, engine)
+	if strings.TrimSpace(app.Spec.RuntimeVersion) == "" {
+		if metaVer := strings.TrimSpace(release.Artifact.Metadata["runtime_version"]); metaVer != "" {
+			ver = metaVer
+		}
+	}
 	if err := common.ValidateSafeVersion(ver); err != nil {
 		return runtimes.ServiceUnitSpec{}, err
 	}
 	runtimeBinDir := runtimeBinDirFor(engine, ver)
 	runtimeBin := runtimeBinaryFor(engine, ver)
 
+	nextJSSSR := isNextJSSSR(app.Spec)
 	var baseCmd []string
 	switch {
 	case len(app.Spec.StartCommand) > 0:
@@ -1153,6 +1159,14 @@ func (p *Provider) ProvisionService(_ context.Context, app runtimes.AppContext, 
 			return runtimes.ServiceUnitSpec{}, err
 		}
 		baseCmd = append([]string(nil), app.Spec.StartCommand...)
+	case nextJSSSR:
+		// Always derive Next.js SSR start command from active app.Spec.Port so
+		// Blue/Green alternate-port cutovers bind the active port rather than a
+		// stale build-time `-p` port baked into BuildArtifact.EntryPoint.
+		baseCmd, err = resolveStartCommand(app.Spec, runtimeBin)
+		if err != nil {
+			return runtimes.ServiceUnitSpec{}, err
+		}
 	case len(release.Artifact.EntryPoint) > 0:
 		if err := common.ValidateArgv("entry_point", release.Artifact.EntryPoint); err != nil {
 			return runtimes.ServiceUnitSpec{}, err
@@ -1193,7 +1207,7 @@ func (p *Provider) ProvisionService(_ context.Context, app runtimes.AppContext, 
 				return runtimes.ServiceUnitSpec{}, err
 			}
 			execStart = []string{
-				"env",
+				"/usr/bin/env",
 				"PM2_HOME=" + pm2Home,
 				pm2RuntimeBin,
 				"start",
@@ -1202,7 +1216,7 @@ func (p *Provider) ProvisionService(_ context.Context, app runtimes.AppContext, 
 		} else {
 			killTimeoutMS := strconv.Itoa(timeoutStop * 1000)
 			execStart = []string{
-				"env",
+				"/usr/bin/env",
 				"PM2_HOME=" + pm2Home,
 				pm2RuntimeBin,
 				"start",
@@ -1229,7 +1243,7 @@ func (p *Provider) ProvisionService(_ context.Context, app runtimes.AppContext, 
 		}
 
 		execReload = []string{
-			"env",
+			"/usr/bin/env",
 			"PM2_HOME=" + pm2Home,
 			pm2Bin,
 			"reload",
@@ -1736,28 +1750,47 @@ func detectPackageManager(ctx context.Context, node runtimes.NodeClient, spec ru
 	return pm, corepackMgr, hasPackageLock, nil
 }
 
-func defaultInstallCommand(pm, corepackMgr, runtimeBinDir string, hasPackageLock bool) []string {
+func resolvePMBinary(engine, runtimeBinDir, binName string) string {
+	switch binName {
+	case "bun":
+		if engine == "bun" {
+			return filepath.Join(runtimeBinDir, "bun")
+		}
+		return "bun"
+	case "npm", "npx", "corepack":
+		if engine == "node" {
+			return filepath.Join(runtimeBinDir, binName)
+		}
+		return binName
+	default:
+		return binName
+	}
+}
+
+func defaultInstallCommand(engine, pm, corepackMgr, runtimeBinDir string, hasPackageLock bool) []string {
 	switch pm {
 	case "pnpm":
 		return []string{"pnpm", "install", "--frozen-lockfile"}
 	case "yarn":
 		return []string{"yarn", "install", "--immutable"}
 	case "corepack":
+		cpBin := resolvePMBinary(engine, runtimeBinDir, "corepack")
 		if corepackMgr == "yarn" {
-			return []string{filepath.Join(runtimeBinDir, "corepack"), "yarn", "install", "--immutable"}
+			return []string{cpBin, "yarn", "install", "--immutable"}
 		}
-		return []string{filepath.Join(runtimeBinDir, "corepack"), "pnpm", "install", "--frozen-lockfile"}
+		return []string{cpBin, "pnpm", "install", "--frozen-lockfile"}
 	case "bun":
-		return []string{filepath.Join(runtimeBinDir, "bun"), "install", "--frozen-lockfile"}
+		return []string{resolvePMBinary(engine, runtimeBinDir, "bun"), "install", "--frozen-lockfile"}
 	default:
+		npmBin := resolvePMBinary(engine, runtimeBinDir, "npm")
 		if hasPackageLock {
-			return []string{filepath.Join(runtimeBinDir, "npm"), "ci", "--no-audit", "--no-fund"}
+			return []string{npmBin, "ci", "--no-audit", "--no-fund"}
 		}
-		return []string{filepath.Join(runtimeBinDir, "npm"), "install", "--no-audit", "--no-fund"}
+		return []string{npmBin, "install", "--no-audit", "--no-fund"}
 	}
 }
 
-func pkgRunCommand(pm, corepackMgr, runtimeBinDir, script string) []string {
+func pkgRunCommand(engine, pm, corepackMgr, runtimeBinDir, script string) []string {
 	switch pm {
 	case "pnpm":
 		return []string{"pnpm", "run", script}
@@ -1768,15 +1801,15 @@ func pkgRunCommand(pm, corepackMgr, runtimeBinDir, script string) []string {
 		if mgr == "" {
 			mgr = "pnpm"
 		}
-		return []string{filepath.Join(runtimeBinDir, "corepack"), mgr, "run", script}
+		return []string{resolvePMBinary(engine, runtimeBinDir, "corepack"), mgr, "run", script}
 	case "bun":
-		return []string{filepath.Join(runtimeBinDir, "bun"), "run", script}
+		return []string{resolvePMBinary(engine, runtimeBinDir, "bun"), "run", script}
 	default:
-		return []string{filepath.Join(runtimeBinDir, "npm"), "run", script}
+		return []string{resolvePMBinary(engine, runtimeBinDir, "npm"), "run", script}
 	}
 }
 
-func pkgExecPrefix(pm, corepackMgr, runtimeBinDir string) []string {
+func pkgExecPrefix(engine, pm, corepackMgr, runtimeBinDir string) []string {
 	switch pm {
 	case "pnpm":
 		return []string{"pnpm", "exec"}
@@ -1787,11 +1820,11 @@ func pkgExecPrefix(pm, corepackMgr, runtimeBinDir string) []string {
 		if mgr == "" {
 			mgr = "pnpm"
 		}
-		return []string{filepath.Join(runtimeBinDir, "corepack"), mgr, "exec"}
+		return []string{resolvePMBinary(engine, runtimeBinDir, "corepack"), mgr, "exec"}
 	case "bun":
-		return []string{filepath.Join(runtimeBinDir, "bun"), "x"}
+		return []string{resolvePMBinary(engine, runtimeBinDir, "bun"), "x"}
 	default:
-		return []string{filepath.Join(runtimeBinDir, "npx"), "--no-install"}
+		return []string{resolvePMBinary(engine, runtimeBinDir, "npx"), "--no-install"}
 	}
 }
 
@@ -1819,8 +1852,8 @@ func validateMonorepoFilter(filter string) error {
 	return nil
 }
 
-func monorepoBuildCommand(tool, pm, corepackMgr, runtimeBinDir string, spec runtimes.AppSpec) []string {
-	prefix := pkgExecPrefix(pm, corepackMgr, runtimeBinDir)
+func monorepoBuildCommand(engine, tool, pm, corepackMgr, runtimeBinDir string, spec runtimes.AppSpec) []string {
+	prefix := pkgExecPrefix(engine, pm, corepackMgr, runtimeBinDir)
 	filter := strings.TrimSpace(spec.Options["monorepo_filter"])
 	if tool == "nx" {
 		if filter != "" {
@@ -1837,6 +1870,20 @@ func monorepoBuildCommand(tool, pm, corepackMgr, runtimeBinDir string, spec runt
 		cmd = append(cmd, "--filter="+filter)
 	}
 	return cmd
+}
+
+func isNextJSSSR(spec runtimes.AppSpec) bool {
+	if isWorkerApp(spec) || strings.TrimSpace(spec.Options["entry_file"]) != "" {
+		return false
+	}
+	if normalizeFramework(spec.Framework) != "nextjs" {
+		return false
+	}
+	mode, err := resolveOutputMode(spec)
+	if err != nil {
+		return false
+	}
+	return mode == "" || mode == "ssr"
 }
 
 func frameworkNeedsBuild(fw string) bool {
@@ -2056,20 +2103,19 @@ func serviceUnitName(spec runtimes.AppSpec) string {
 }
 
 func sanitizeUnitToken(primary, fallback string) string {
-	candidate := strings.TrimSpace(primary)
-	if candidate == "" {
-		candidate = strings.TrimSpace(fallback)
-	}
-	var b strings.Builder
-	for _, r := range candidate {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
-			b.WriteRune(r)
+	for _, candidate := range []string{primary, fallback} {
+		var b strings.Builder
+		for _, r := range strings.TrimSpace(candidate) {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+				b.WriteRune(r)
+			}
+		}
+		token := strings.TrimLeft(b.String(), "-")
+		if token != "" {
+			return token
 		}
 	}
-	if b.Len() == 0 {
-		return "app"
-	}
-	return b.String()
+	return "app"
 }
 
 func hasMatchingVersion(installed []runtimes.InstalledVersion, requested string) bool {

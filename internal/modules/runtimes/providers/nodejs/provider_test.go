@@ -383,6 +383,19 @@ func TestNodeJSProviderPackageManagersAndLockfileDetection(t *testing.T) {
 			wantPMMeta:  "pnpm",
 			wantEngine:  "node",
 		},
+		{
+			name:           "runtime_engine=node with package_manager=bun uses bun on PATH instead of node bin dir",
+			runtimeVersion: "22.14.0",
+			opts:           map[string]string{"runtime_engine": "node", "package_manager": "bun"},
+			files: map[string]bool{
+				"/opt/runtimes/node/22.14.0/bin/node": true,
+				relDir + "/bun.lockb":                 true,
+				relDir + "/package.json":              true,
+			},
+			wantInstall: []string{"bun", "install", "--frozen-lockfile"},
+			wantPMMeta:  "bun",
+			wantEngine:  "node",
+		},
 	}
 
 	for _, tc := range cases {
@@ -692,6 +705,47 @@ func TestNodeJSProviderFrameworkPresetsAndOverrides(t *testing.T) {
 			t.Errorf("unit.ExecStart = %v, want %v", unit.ExecStart, app.Spec.StartCommand)
 		}
 	})
+
+	// Blue/Green alternate-port cutover for Next.js SSR must bind the active app.Spec.Port,
+	// not the stale build-time port baked into BuildArtifact.EntryPoint.
+	t.Run("NextJSSSRBlueGreenAlternatePort", func(t *testing.T) {
+		node := newFakeNodeClient()
+		buildApp := makeAppCtx(runtimes.AppSpec{
+			AppID:     "app_next_bg",
+			ShortID:   "nxtbg",
+			Framework: "nextjs",
+			Port:      3000,
+			Options:   map[string]string{"nextjs_mode": "ssr"},
+		}, node)
+		relDir := "/srv/apps/app_next_bg/releases/rel-2"
+
+		art, err := p.BuildApplication(ctx, buildApp, relDir, &logBuffer{})
+		if err != nil {
+			t.Fatalf("BuildApplication(next bg) error: %v", err)
+		}
+		if !slices.Equal(art.EntryPoint, []string{"/opt/runtimes/node/22.14.0/bin/node", "node_modules/.bin/next", "start", "-H", "127.0.0.1", "-p", "3000"}) {
+			t.Fatalf("unexpected build EntryPoint: %v", art.EntryPoint)
+		}
+
+		// Stage 6/7 Blue/Green invokes ProvisionService with alternate port 3001.
+		greenApp := buildApp
+		greenApp.Spec.Port = 3001
+		greenUnit, err := p.ProvisionService(ctx, greenApp, runtimes.ReleaseContext{
+			ReleaseID:  "rel-2",
+			ReleaseDir: relDir,
+			Artifact:   art,
+		})
+		if err != nil {
+			t.Fatalf("ProvisionService(next green port 3001) error: %v", err)
+		}
+		if greenUnit.Port != 3001 {
+			t.Errorf("greenUnit.Port = %d, want 3001", greenUnit.Port)
+		}
+		wantGreenExec := []string{"/opt/runtimes/node/22.14.0/bin/node", "node_modules/.bin/next", "start", "-H", "127.0.0.1", "-p", "3001"}
+		if !slices.Equal(greenUnit.ExecStart, wantGreenExec) {
+			t.Errorf("greenUnit.ExecStart = %v, want %v", greenUnit.ExecStart, wantGreenExec)
+		}
+	})
 }
 
 func TestNodeJSProviderMonorepoWorkingDir(t *testing.T) {
@@ -886,6 +940,13 @@ func TestNodeJSProviderNativeSystemdAndIsolatedPM2(t *testing.T) {
 		t.Errorf("TimeoutStopSec = %d, want 45", pm2Unit.TimeoutStopSec)
 	}
 
+	if len(pm2Unit.ExecStart) == 0 || pm2Unit.ExecStart[0] != "/usr/bin/env" {
+		t.Errorf("pm2 ExecStart[0] must be absolute /usr/bin/env for systemd, got %v", pm2Unit.ExecStart)
+	}
+	if len(pm2Unit.ExecReload) == 0 || pm2Unit.ExecReload[0] != "/usr/bin/env" {
+		t.Errorf("pm2 ExecReload[0] must be absolute /usr/bin/env for systemd, got %v", pm2Unit.ExecReload)
+	}
+
 	execJoined := strings.Join(pm2Unit.ExecStart, " ")
 	if !strings.Contains(execJoined, "PM2_HOME="+wantPM2Home) {
 		t.Errorf("pm2 ExecStart must enforce PM2_HOME=%s, got %v", wantPM2Home, pm2Unit.ExecStart)
@@ -898,6 +959,25 @@ func TestNodeJSProviderNativeSystemdAndIsolatedPM2(t *testing.T) {
 	}
 	if len(pm2Unit.ExecReload) == 0 || !strings.Contains(strings.Join(pm2Unit.ExecReload, " "), "PM2_HOME="+wantPM2Home) {
 		t.Errorf("expected pm2 ExecReload with isolated PM2_HOME, got %v", pm2Unit.ExecReload)
+	}
+
+	// Leading dashes in Spec.Name (e.g. "--all") must never pass as flags to pm2-runtime or pm2 reload.
+	flagNameApp := pm2App
+	flagNameApp.Spec.Name = "--all"
+	flagNameUnit, err := p.ProvisionService(ctx, flagNameApp, runtimes.ReleaseContext{
+		ReleaseID:  "rel-1",
+		ReleaseDir: "/srv/apps/app_pm2_42/releases/rel-1",
+	})
+	if err != nil {
+		t.Fatalf("ProvisionService(pm2 --all name) error: %v", err)
+	}
+	for i := 0; i < len(flagNameUnit.ExecStart)-1; i++ {
+		if flagNameUnit.ExecStart[i] == "--name" && strings.HasPrefix(flagNameUnit.ExecStart[i+1], "-") {
+			t.Errorf("pm2-runtime --name received leading-dash flag token %q: %v", flagNameUnit.ExecStart[i+1], flagNameUnit.ExecStart)
+		}
+	}
+	if last := flagNameUnit.ExecReload[len(flagNameUnit.ExecReload)-1]; strings.HasPrefix(last, "-") {
+		t.Errorf("pm2 reload received leading-dash flag token %q: %v", last, flagNameUnit.ExecReload)
 	}
 
 	// Custom AppDir overrides default /srv/apps/<app_id> for PM2_HOME derivation.
@@ -926,7 +1006,7 @@ func TestNodeJSProviderNativeSystemdAndIsolatedPM2(t *testing.T) {
 		t.Fatalf("ProvisionService(pm2 ecosystem) error: %v", err)
 	}
 	wantEcoExec := []string{
-		"env",
+		"/usr/bin/env",
 		"PM2_HOME=/srv/apps/app_pm2_42/.pm2",
 		"/opt/runtimes/node/22.14.0/bin/pm2-runtime",
 		"start",
