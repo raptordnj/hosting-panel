@@ -1,0 +1,31 @@
+; Managed by hosting-panel (pool: app_a1b2c3, php: 8.3) - DO NOT EDIT MANUALLY
+[app_a1b2c3]
+user = app_a1b2c3
+group = app_a1b2c3
+
+listen = /run/php-fpm/php8.3-app_a1b2c3.sock
+listen.owner = app_a1b2c3
+listen.group = www-data
+listen.mode = 0660
+
+pm = dynamic
+pm.max_children = 9
+pm.start_servers = 4
+pm.min_spare_servers = 2
+pm.max_spare_servers = 6
+pm.max_requests = 500
+
+clear_env = yes
+catch_workers_output = yes
+decorate_workers_output = no
+
+env[PHP_VERSION] = 8.3
+env[PHP_EXTENSIONS] = bcmath,mbstring,opcache,pdo_pgsql,redis
+
+php_admin_flag[expose_php] = off
+php_admin_flag[log_errors] = on
+php_admin_flag[opcache.enable] = on
+php_admin_value[error_log] = /srv/apps/app_a1b2c3/logs/php-fpm.log
+php_admin_value[open_basedir] = /srv/apps/app_a1b2c3/current:/srv/apps/app_a1b2c3/shared:/srv/apps/app_a1b2c3/shared/tmp/uploads:/srv/apps/app_a1b2c3/shared/tmp/sessions
+php_admin_value[session.save_path] = /srv/apps/app_a1b2c3/shared/tmp/sessions
+php_admin_value[upload_tmp_dir] = /srv/apps/app_a1b2c3/shared/tmp/uploads
