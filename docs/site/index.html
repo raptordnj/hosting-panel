@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hosting Panel — Universal Multi-Runtime Application Hosting Platform</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1020;
+      --card: #121a30;
+      --border: #253252;
+      --text: #e6edf8;
+      --muted: #98a8c7;
+      --accent: #38bdf8;
+      --accent-2: #22c55e;
+      --code-bg: #070b16;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top, #132042 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+    .wrap {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 4rem 1.5rem 5rem;
+    }
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.75rem;
+      border-radius: 999px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent);
+      font-size: 0.85rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+    h1 {
+      font-size: clamp(2rem, 4vw, 3rem);
+      line-height: 1.15;
+      margin: 1rem 0 0.75rem;
+      letter-spacing: -0.02em;
+    }
+    p.lead {
+      color: var(--muted);
+      font-size: 1.1rem;
+      max-width: 720px;
+      margin: 0 0 2rem;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+    .card h2 {
+      margin: 0 0 0.75rem;
+      font-size: 1.15rem;
+    }
+    .cmd-box {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem 1rem;
+      overflow-x: auto;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.92rem;
+      color: #e2f1ff;
+      white-space: nowrap;
+      flex: 1;
+    }
+    button.copy {
+      background: var(--accent);
+      color: #061224;
+      border: 0;
+      border-radius: 8px;
+      padding: 0.45rem 0.9rem;
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    button.copy:hover { filter: brightness(1.1); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 1rem;
+      margin-top: 1.5rem;
+    }
+    .mini {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem 1.1rem;
+    }
+    .mini strong { display: block; margin-bottom: 0.25rem; color: #fff; }
+    .mini span { color: var(--muted); font-size: 0.92rem; }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .links { display: flex; gap: 1.25rem; flex-wrap: wrap; margin-top: 1.5rem; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <span class="badge">Open Source &bull; Linux amd64 / arm64 &bull; Ubuntu 22.04/24.04 &bull; Debian 12 &bull; Rocky 9</span>
+    <h1>Universal Multi-Runtime Hosting Panel</h1>
+    <p class="lead">
+      Production-grade hosting control plane for PHP, Node.js, Python, Go, ASP.NET Core, Static SPAs, and Reverse Proxies —
+      featuring zero-downtime Blue/Green deploys, systemd &amp; cgroups v2 tenant isolation, 4-scope composable RBAC, and isolated dual cache/queue architecture.
+    </p>
+
+    <section class="card">
+      <h2>Quick Install (One-Line)</h2>
+      <div class="cmd-box">
+        <code id="cmd-primary">curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash</code>
+        <button class="copy" onclick="copyCmd('cmd-primary', this)">Copy</button>
+      </div>
+      <p style="color: var(--muted); font-size: 0.9rem; margin: 0.85rem 0 0;">
+        Direct GitHub mirror:
+        <a href="https://raw.githubusercontent.com/raptordnj/hosting-panel/main/install.sh">raw.githubusercontent.com/raptordnj/hosting-panel/main/install.sh</a>
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>Custom Domain, Port &amp; Admin Email</h2>
+      <div class="cmd-box">
+        <code id="cmd-custom">curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo PANEL_DOMAIN=panel.example.com PANEL_PORT=8443 ADMIN_EMAIL=admin@example.com bash</code>
+        <button class="copy" onclick="copyCmd('cmd-custom', this)">Copy</button>
+      </div>
+    </section>
+
+    <div class="grid">
+      <div class="mini">
+        <strong>7 Native Runtimes</strong>
+        <span>PHP-FPM, Node.js/Bun, Python WSGI/ASGI, Go, ASP.NET Core, Static SPA, Reverse Proxy.</span>
+      </div>
+      <div class="mini">
+        <strong>Zero-Downtime Cutover</strong>
+        <span>9-stage checkpointed saga, Blue/Green port handoff, atomic symlinks &amp; instant rollback.</span>
+      </div>
+      <div class="mini">
+        <strong>Hardened by Default</strong>
+        <span>Per-app Linux UID/GID, cgroups v2 limits, 0640 secrets, SELinux Enforcing on Rocky 9.</span>
+      </div>
+    </div>
+
+    <div class="links">
+      <a href="https://github.com/raptordnj/hosting-panel">GitHub Repository &rarr;</a>
+      <a href="https://github.com/raptordnj/hosting-panel/releases">Releases &amp; SHA256SUMS &rarr;</a>
+      <a href="https://raptordnj.github.io/hosting-panel/install.sh">View install.sh &rarr;</a>
+      <a href="https://raptordnj.github.io/hosting-panel/uninstall.sh">View uninstall.sh &rarr;</a>
+    </div>
+  </main>
+
+  <script>
+    function copyCmd(id, btn) {
+      const text = document.getElementById(id).textContent;
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+      });
+    }
+  </script>
+</body>
+</html>
