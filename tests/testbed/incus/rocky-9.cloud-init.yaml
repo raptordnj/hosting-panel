@@ -1,0 +1,46 @@
+#cloud-config
+hostname: testbed-rocky-9
+manage_etc_hosts: true
+package_update: true
+package_upgrade: false
+
+packages:
+  - nginx
+  - ca-certificates
+  - curl
+  - git
+  - acl
+  - openssl
+  - gnupg2
+  - tar
+  - gzip
+  - policycoreutils
+  - policycoreutils-python-utils
+  - libselinux-utils
+
+write_files:
+  - path: /etc/tmpfiles.d/hosting-panel.conf
+    permissions: "0644"
+    owner: root:root
+    content: |
+      d /run/hosting-panel 0750 root root -
+      d /run/hosting-panel/locks 0750 root root -
+  - path: /etc/nginx/conf.d/00-platform-managed.conf
+    permissions: "0644"
+    owner: root:root
+    content: |
+      include /etc/nginx/conf.d/platform-managed/*.conf;
+
+runcmd:
+  - ["install", "-d", "-m", "0755", "/srv/apps", "/opt/runtimes", "/etc/nginx/conf.d/platform-managed"]
+  - ["install", "-d", "-m", "0750", "/etc/platform/secrets", "/var/lib/hosting-panel/nginx-staging"]
+  - ["systemd-tmpfiles", "--create", "/etc/tmpfiles.d/hosting-panel.conf"]
+  # Keep SELinux strictly in Enforcing mode and grant only the required httpd booleans and labels.
+  - ["setsebool", "-P", "httpd_can_network_connect", "1"]
+  - ["setsebool", "-P", "httpd_read_user_content", "1"]
+  - ["sh", "-c", "semanage fcontext -a -t httpd_sys_content_t '/srv/apps(/.*)?' || semanage fcontext -m -t httpd_sys_content_t '/srv/apps(/.*)?'"]
+  - ["sh", "-c", "semanage fcontext -a -t httpd_config_t '/etc/nginx/conf.d/platform-managed(/.*)?' || semanage fcontext -m -t httpd_config_t '/etc/nginx/conf.d/platform-managed(/.*)?'"]
+  - ["restorecon", "-RF", "/srv/apps", "/etc/nginx/conf.d/platform-managed"]
+  - ["sh", "-c", "test \"$(getenforce)\" = \"Enforcing\""]
+  - ["nginx", "-t"]
+  - ["systemctl", "enable", "--now", "nginx.service"]
