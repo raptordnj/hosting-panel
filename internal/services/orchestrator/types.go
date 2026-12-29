@@ -1,0 +1,481 @@
+package orchestrator
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
+)
+
+// WorkflowType identifies the durable operational workflow kind.
+type WorkflowType string
+
+const (
+	WorkflowDeployApp          WorkflowType = "DEPLOY_APP"
+	WorkflowRollbackApp        WorkflowType = "ROLLBACK_APP"
+	WorkflowInstallRuntime     WorkflowType = "INSTALL_RUNTIME"
+	WorkflowUpgradeRuntime     WorkflowType = "UPGRADE_RUNTIME"
+	WorkflowUninstallRuntime   WorkflowType = "UNINSTALL_RUNTIME"
+	WorkflowReconcileNodeDrift WorkflowType = "RECONCILE_NODE_DRIFT"
+)
+
+// WorkflowStatus represents the durable lifecycle state of a workflow.
+type WorkflowStatus string
+
+const (
+	StatusPending      WorkflowStatus = "PENDING"
+	StatusRunning      WorkflowStatus = "RUNNING"
+	StatusSucceeded    WorkflowStatus = "SUCCEEDED"
+	StatusFailed       WorkflowStatus = "FAILED"
+	StatusRolledBack   WorkflowStatus = "ROLLED_BACK"
+	StatusDeadLettered WorkflowStatus = "DEAD_LETTERED"
+)
+
+// IsTerminal reports whether the workflow has reached a final state.
+func (s WorkflowStatus) IsTerminal() bool {
+	switch s {
+	case StatusSucceeded, StatusFailed, StatusRolledBack, StatusDeadLettered:
+		return true
+	default:
+		return false
+	}
+}
+
+// StageName identifies a checkpointed saga stage.
+type StageName string
+
+const (
+	// 9-Stage Transactional Deployment Saga stages (Design Doc §8.1).
+	StageLockValidate    StageName = "LOCK_VALIDATE"
+	StagePrepareRelease  StageName = "PREPARE_RELEASE"
+	StageAcquireArtifact StageName = "ACQUIRE_ARTIFACT"
+	StageBuild           StageName = "BUILD"
+	StageStageSecrets    StageName = "STAGE_SECRETS"
+	StageProvisionStage  StageName = "PROVISION_STAGE"
+	StageBootProbe       StageName = "BOOT_PROBE"
+	StageAtomicCutover   StageName = "ATOMIC_CUTOVER"
+	StagePostDeployPrune StageName = "POST_DEPLOY_PRUNE"
+
+	// Manual ROLLBACK_APP workflow stages.
+	StageRollbackValidate  StageName = "ROLLBACK_VALIDATE"
+	StageRollbackSecrets   StageName = "ROLLBACK_SECRETS"
+	StageRollbackProvision StageName = "ROLLBACK_PROVISION"
+	StageRollbackCutover   StageName = "ROLLBACK_CUTOVER"
+	StageRollbackFinalize  StageName = "ROLLBACK_FINALIZE"
+)
+
+// DeploymentStages defines the canonical execution order of the 9-stage deployment saga.
+var DeploymentStages = []StageName{
+	StageLockValidate,
+	StagePrepareRelease,
+	StageAcquireArtifact,
+	StageBuild,
+	StageStageSecrets,
+	StageProvisionStage,
+	StageBootProbe,
+	StageAtomicCutover,
+	StagePostDeployPrune,
+}
+
+// RollbackStages defines the canonical execution order of a manual rollback workflow.
+var RollbackStages = []StageName{
+	StageRollbackValidate,
+	StageRollbackSecrets,
+	StageRollbackProvision,
+	StageRollbackCutover,
+	StageRollbackFinalize,
+}
+
+// StageIndex returns the 0-based index of a deployment stage, or -1 if unknown.
+func StageIndex(stage StageName) int {
+	for i, s := range DeploymentStages {
+		if s == stage {
+			return i
+		}
+	}
+	return -1
+}
+
+// StepStatus represents the durable state of a single checkpointed workflow step.
+type StepStatus string
+
+const (
+	StepPending    StepStatus = "PENDING"
+	StepRunning    StepStatus = "RUNNING"
+	StepSucceeded  StepStatus = "SUCCEEDED"
+	StepFailed     StepStatus = "FAILED"
+	StepRolledBack StepStatus = "ROLLED_BACK"
+)
+
+// Sentinel errors returned by the orchestrator.
+var (
+	ErrWorkflowNotFound        = errors.New("orchestrator: workflow not found")
+	ErrLeaseConflict           = errors.New("orchestrator: workflow lease owned by another orchestrator")
+	ErrLockHeld                = errors.New("orchestrator: distributed lock already held")
+	ErrCircuitOpen             = errors.New("orchestrator: node circuit breaker open")
+	ErrValidation              = errors.New("orchestrator: validation failed")
+	ErrReleaseNotFound         = errors.New("orchestrator: release not found")
+	ErrWorkflowExhausted       = errors.New("orchestrator: workflow attempts exhausted")
+	ErrPanicRecovered          = errors.New("orchestrator: panic recovered during workflow execution")
+	ErrDuplicateIdempotencyKey = errors.New("orchestrator: duplicate idempotency key")
+)
+
+// Workflow models a durable record in orchestrator_workflows.
+type Workflow struct {
+	ID             string         `json:"id"`
+	WorkflowType   WorkflowType   `json:"workflow_type"`
+	AppID          string         `json:"app_id"`
+	NodeID         string         `json:"node_id"`
+	BuildNodeID    string         `json:"build_node_id"`
+	IdempotencyKey string         `json:"idempotency_key"`
+	Status         WorkflowStatus `json:"status"`
+	CurrentStage   StageName      `json:"current_stage"`
+	Attempt        int            `json:"attempt"`
+	MaxAttempts    int            `json:"max_attempts"`
+	LeaseOwner     string         `json:"lease_owner"`
+	LeaseExpiresAt time.Time      `json:"lease_expires_at"`
+	PayloadJSON    []byte         `json:"payload_json"`
+	LastError      string         `json:"last_error"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+}
+
+// Clone returns a defensive deep copy of Workflow.
+func (w Workflow) Clone() Workflow {
+	if w.PayloadJSON != nil {
+		cp := make([]byte, len(w.PayloadJSON))
+		copy(cp, w.PayloadJSON)
+		w.PayloadJSON = cp
+	}
+	return w
+}
+
+// WorkflowStep models a durable per-stage checkpoint in orchestrator_workflow_steps.
+type WorkflowStep struct {
+	WorkflowID   string     `json:"workflow_id"`
+	StageName    StageName  `json:"stage_name"`
+	Status       StepStatus `json:"status"`
+	Attempt      int        `json:"attempt"`
+	OutputJSON   []byte     `json:"output_json"`
+	ErrorMessage string     `json:"error_message"`
+	StartedAt    time.Time  `json:"started_at"`
+	FinishedAt   time.Time  `json:"finished_at"`
+}
+
+// Clone returns a defensive deep copy of WorkflowStep.
+func (s WorkflowStep) Clone() WorkflowStep {
+	if s.OutputJSON != nil {
+		cp := make([]byte, len(s.OutputJSON))
+		copy(cp, s.OutputJSON)
+		s.OutputJSON = cp
+	}
+	return s
+}
+
+// DeadLetterRecord models a durable record in orchestrator_dead_letters.
+type DeadLetterRecord struct {
+	ID             string       `json:"id"`
+	WorkflowID     string       `json:"workflow_id"`
+	WorkflowType   WorkflowType `json:"workflow_type"`
+	AppID          string       `json:"app_id"`
+	LastStage      StageName    `json:"last_stage"`
+	Attempt        int          `json:"attempt"`
+	Reason         string       `json:"reason"`
+	PayloadJSON    []byte       `json:"payload_json"`
+	DeadLetteredAt time.Time    `json:"dead_lettered_at"`
+}
+
+// Clone returns a defensive deep copy of DeadLetterRecord.
+func (d DeadLetterRecord) Clone() DeadLetterRecord {
+	if d.PayloadJSON != nil {
+		cp := make([]byte, len(d.PayloadJSON))
+		copy(cp, d.PayloadJSON)
+		d.PayloadJSON = cp
+	}
+	return d
+}
+
+// ReleaseRecord stores immutable metadata and the pinned environment snapshot for a release.
+type ReleaseRecord struct {
+	ReleaseID       string            `json:"release_id"`
+	AppID           string            `json:"app_id"`
+	NodeID          string            `json:"node_id"`
+	ReleaseDir      string            `json:"release_dir"`
+	UnitName        string            `json:"unit_name"`
+	NginxConfigPath string            `json:"nginx_config_path"`
+	Port            int32             `json:"port"`
+	CommitSHA       string            `json:"commit_sha"`
+	ArtifactSHA256  string            `json:"artifact_sha256"`
+	BlobKey         string            `json:"blob_key"`
+	EnvSnapshot     map[string]string `json:"env_snapshot"`
+	Active          bool              `json:"active"`
+	CreatedAt       time.Time         `json:"created_at"`
+}
+
+// Clone returns a defensive deep copy of ReleaseRecord.
+func (r ReleaseRecord) Clone() ReleaseRecord {
+	if r.EnvSnapshot != nil {
+		envCopy := make(map[string]string, len(r.EnvSnapshot))
+		for k, v := range r.EnvSnapshot {
+			envCopy[k] = v
+		}
+		r.EnvSnapshot = envCopy
+	}
+	return r
+}
+
+// CgroupConfig defines cgroups v2 limits applied to build and runtime units.
+type CgroupConfig struct {
+	CPUQuotaPercent int32  `json:"cpu_quota_percent"`
+	MemoryHighMB    int64  `json:"memory_high_mb"`
+	MemoryMaxMB     int64  `json:"memory_max_mb"`
+	TasksMax        int32  `json:"tasks_max"`
+	OOMPolicy       string `json:"oom_policy"`
+}
+
+func (c CgroupConfig) toProto() *agentv1.CgroupLimits {
+	cpu := c.CPUQuotaPercent
+	if cpu <= 0 {
+		cpu = 100
+	}
+	memMax := c.MemoryMaxMB
+	if memMax <= 0 {
+		memMax = 512
+	}
+	memHigh := c.MemoryHighMB
+	if memHigh <= 0 || memHigh > memMax {
+		memHigh = (memMax * 85) / 100
+		if memHigh <= 0 {
+			memHigh = memMax
+		}
+	}
+	tasks := c.TasksMax
+	if tasks <= 0 {
+		tasks = 128
+	}
+	oom := c.OOMPolicy
+	if oom == "" {
+		oom = "kill"
+	}
+	return &agentv1.CgroupLimits{
+		CpuQuotaPercent: cpu,
+		MemoryHighMb:    memHigh,
+		MemoryMaxMb:     memMax,
+		TasksMax:        tasks,
+		OomPolicy:       oom,
+	}
+}
+
+// ProbeConfig defines the readiness probe parameters for Stage 7 / rollback cutover.
+type ProbeConfig struct {
+	ProbeType             agentv1.ProbeType `json:"probe_type"`
+	URL                   string            `json:"url"`
+	Host                  string            `json:"host"`
+	Port                  int32             `json:"port"`
+	Path                  string            `json:"path"`
+	ExpectedStatusCode    int32             `json:"expected_status_code"`
+	ExpectedBodySubstring string            `json:"expected_body_substring"`
+	Command               []string          `json:"command"`
+	TimeoutMS             int32             `json:"timeout_ms"`
+	Headers               map[string]string `json:"headers"`
+}
+
+// DeployPayload is the serialized command payload for DEPLOY_APP workflows.
+type DeployPayload struct {
+	AppID                 string                    `json:"app_id"`
+	ShortID               string                    `json:"short_id"`
+	ReleaseID             string                    `json:"release_id"`
+	TargetNodeID          string                    `json:"target_node_id"`
+	BuildNodeID           string                    `json:"build_node_id"`
+	ProviderID            string                    `json:"provider_id"`
+	RuntimeVersion        string                    `json:"runtime_version"`
+	SourceType            agentv1.ReleaseSourceType `json:"source_type"`
+	GitURL                string                    `json:"git_url"`
+	GitRef                string                    `json:"git_ref"`
+	GitCommitSHA          string                    `json:"git_commit_sha"`
+	ArtifactPath          string                    `json:"artifact_path"`
+	ExpectedSHA256        string                    `json:"expected_sha256"`
+	InlineArtifact        []byte                    `json:"inline_artifact,omitempty"`
+	BlobKey               string                    `json:"blob_key"`
+	SkipBuild             bool                      `json:"skip_build"`
+	BuildCommand          []string                  `json:"build_command"`
+	BuildEnv              map[string]string         `json:"build_env"`
+	BuildTimeoutSec       int32                     `json:"build_timeout_sec"`
+	WorkingDir            string                    `json:"working_dir"`
+	Env                   map[string]string         `json:"env"`
+	ExecStart             []string                  `json:"exec_start"`
+	ExecReload            []string                  `json:"exec_reload"`
+	ServiceType           string                    `json:"service_type"`
+	Port                  int32                     `json:"port"`
+	AlternatePort         int32                     `json:"alternate_port"`
+	CgroupLimits          CgroupConfig              `json:"cgroup_limits"`
+	Domains               []string                  `json:"domains"`
+	UpstreamKind          agentv1.UpstreamKind      `json:"upstream_kind"`
+	UnixSocketPath        string                    `json:"unix_socket_path"`
+	TLSEnabled            bool                      `json:"tls_enabled"`
+	TLSCertPath           string                    `json:"tls_cert_path"`
+	TLSKeyPath            string                    `json:"tls_key_path"`
+	ForceHTTPS            bool                      `json:"force_https"`
+	HSTSEnabled           bool                      `json:"hsts_enabled"`
+	WebSocketEnabled      bool                      `json:"websocket_enabled"`
+	GRPCEnabled           bool                      `json:"grpc_enabled"`
+	StaticRoot            string                    `json:"static_root"`
+	SPAFallback           bool                      `json:"spa_fallback"`
+	ReadinessProbe        ProbeConfig               `json:"readiness_probe"`
+	DrainTimeoutSec       int32                     `json:"drain_timeout_sec"`
+	RetentionCount        int                       `json:"retention_count"`
+	QuotaDiskFreeMinBytes int64                     `json:"quota_disk_free_min_bytes"`
+}
+
+// RollbackPayload is the serialized command payload for ROLLBACK_APP workflows.
+type RollbackPayload struct {
+	AppID           string               `json:"app_id"`
+	ShortID         string               `json:"short_id"`
+	TargetNodeID    string               `json:"target_node_id"`
+	TargetReleaseID string               `json:"target_release_id"`
+	Domains         []string             `json:"domains"`
+	UpstreamKind    agentv1.UpstreamKind `json:"upstream_kind"`
+	ExecStart       []string             `json:"exec_start"`
+	ExecReload      []string             `json:"exec_reload"`
+	ServiceType     string               `json:"service_type"`
+	CgroupLimits    CgroupConfig         `json:"cgroup_limits"`
+	ReadinessProbe  ProbeConfig          `json:"readiness_probe"`
+	DrainTimeoutSec int32                `json:"drain_timeout_sec"`
+	TLSEnabled      bool                 `json:"tls_enabled"`
+	TLSCertPath     string               `json:"tls_cert_path"`
+	TLSKeyPath      string               `json:"tls_key_path"`
+	ForceHTTPS      bool                 `json:"force_https"`
+	HSTSEnabled     bool                 `json:"hsts_enabled"`
+}
+
+var (
+	validIDPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
+	validEnvKeyPattern = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
+	validDomainPattern = regexp.MustCompile(`^(\*\.)?[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$`)
+)
+
+func validateSafeIdentifier(field, val string) error {
+	if !validIDPattern.MatchString(val) || strings.Contains(val, "..") {
+		return fmt.Errorf("%w: invalid %s %q", ErrValidation, field, val)
+	}
+	return nil
+}
+
+func validateEnvMap(env map[string]string) error {
+	for k, v := range env {
+		if !validEnvKeyPattern.MatchString(k) {
+			return fmt.Errorf("%w: invalid env key %q", ErrValidation, k)
+		}
+		if strings.ContainsAny(v, "\n\r\x00") {
+			return fmt.Errorf("%w: invalid control char in env value for %q", ErrValidation, k)
+		}
+	}
+	return nil
+}
+
+func validateDomains(domains []string) error {
+	for _, d := range domains {
+		if strings.ContainsAny(d, "\n\r;\x00 \"'") || strings.Contains(d, "..") || !validDomainPattern.MatchString(d) {
+			return fmt.Errorf("%w: invalid domain %q", ErrValidation, d)
+		}
+	}
+	return nil
+}
+
+// Validate enforces fail-closed validation on DeployPayload before host RPCs execute.
+func (p DeployPayload) Validate() error {
+	if err := validateSafeIdentifier("app_id", p.AppID); err != nil {
+		return err
+	}
+	if err := validateSafeIdentifier("short_id", p.ShortID); err != nil {
+		return err
+	}
+	if err := validateSafeIdentifier("release_id", p.ReleaseID); err != nil {
+		return err
+	}
+	if strings.TrimSpace(p.TargetNodeID) == "" {
+		return fmt.Errorf("%w: target_node_id is required", ErrValidation)
+	}
+	if p.CgroupLimits.MemoryMaxMB < 0 {
+		return fmt.Errorf("%w: memory_max_mb must be non-negative", ErrValidation)
+	}
+	if err := validateEnvMap(p.Env); err != nil {
+		return err
+	}
+	if err := validateEnvMap(p.BuildEnv); err != nil {
+		return err
+	}
+	if err := validateDomains(p.Domains); err != nil {
+		return err
+	}
+	kind := p.UpstreamKind
+	if kind == agentv1.UpstreamKind_UPSTREAM_KIND_UNSPECIFIED {
+		kind = agentv1.UpstreamKind_UPSTREAM_KIND_HTTP
+	}
+	if kind == agentv1.UpstreamKind_UPSTREAM_KIND_HTTP {
+		if p.Port < 10000 || p.Port > 60000 {
+			return fmt.Errorf("%w: managed port %d out of allowed range [10000, 60000]", ErrValidation, p.Port)
+		}
+		if p.AlternatePort != 0 && (p.AlternatePort < 10000 || p.AlternatePort > 60000) {
+			return fmt.Errorf("%w: alternate port %d out of allowed range [10000, 60000]", ErrValidation, p.AlternatePort)
+		}
+		if len(p.Domains) == 0 {
+			return fmt.Errorf("%w: at least one domain is required for HTTP deployments", ErrValidation)
+		}
+	}
+	if strings.Contains(p.WorkingDir, "..") || strings.ContainsAny(p.WorkingDir, "\n\r\x00") {
+		return fmt.Errorf("%w: invalid working_dir %q", ErrValidation, p.WorkingDir)
+	}
+	return nil
+}
+
+// Validate enforces fail-closed validation on RollbackPayload.
+func (p RollbackPayload) Validate() error {
+	if err := validateSafeIdentifier("app_id", p.AppID); err != nil {
+		return err
+	}
+	if err := validateSafeIdentifier("short_id", p.ShortID); err != nil {
+		return err
+	}
+	if err := validateSafeIdentifier("target_release_id", p.TargetReleaseID); err != nil {
+		return err
+	}
+	if strings.TrimSpace(p.TargetNodeID) == "" {
+		return fmt.Errorf("%w: target_node_id is required", ErrValidation)
+	}
+	if err := validateDomains(p.Domains); err != nil {
+		return err
+	}
+	return nil
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+func defaultHardeningOptions(appID string) *agentv1.HardeningOptions {
+	return &agentv1.HardeningOptions{
+		NoNewPrivileges:       true,
+		PrivateTmp:            true,
+		ProtectSystem:         "strict",
+		ProtectHome:           true,
+		ProtectKernelTunables: true,
+		ProtectControlGroups:  true,
+		RestrictSuidSgid:      true,
+		CapabilityBoundingSet: "",
+		ReadWritePaths: []string{
+			fmt.Sprintf("/srv/apps/%s/shared", appID),
+			fmt.Sprintf("/srv/apps/%s/logs", appID),
+		},
+	}
+}
