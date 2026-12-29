@@ -2,7 +2,9 @@ package workflows_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -116,5 +118,50 @@ func TestDeployRequestExtendedFieldsAndReadinessProbeDecoding(t *testing.T) {
 	}
 	if enq.calls.Load() != 1 {
 		t.Fatalf("expected 1 enqueued workflow, got %d", enq.calls.Load())
+	}
+}
+
+func TestSubmitDeployRejectsHostPathsAndTraversalInArtifactBlobID(t *testing.T) {
+	ctx := context.Background()
+	svc, _, enq := setupWorkflowService()
+	mux := http.NewServeMux()
+	wfhttp.RegisterRoutes(mux, svc)
+
+	malicious := []string{
+		"/etc/platform/secrets/app_b.env",
+		"/etc/shadow",
+		"../escape",
+		"releases/../etc/passwd",
+		"releases/app//bad",
+		" /etc/passwd",
+	}
+
+	for i, badBlobID := range malicious {
+		idemKey := "bad-blob-" + string(rune('a'+i))
+
+		// Direct service call must fail closed with ErrInvalidInput.
+		if _, err := svc.SubmitDeploy(ctx, "sub1-only-user", "app-sub1", workflows.DeployRequest{
+			IdempotencyKey: idemKey,
+			ArtifactBlobID: badBlobID,
+		}); !errors.Is(err, workflows.ErrInvalidInput) {
+			t.Fatalf("SubmitDeploy(%q): expected ErrInvalidInput, got %v", badBlobID, err)
+		}
+
+		// HTTP POST /api/v1/apps/{id}/deploy must return 400 Bad Request.
+		body, _ := json.Marshal(map[string]any{
+			"idempotency_key":  idemKey + "-http",
+			"artifact_blob_id": badBlobID,
+		})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/apps/app-sub1/deploy", bytes.NewReader(body))
+		req = req.WithContext(httpkit.WithPrincipal(req.Context(), httpkit.Principal{UserID: "sub1-only-user"}))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("HTTP deploy(%q): expected 400 Bad Request, got %d: %s", badBlobID, rec.Code, rec.Body.String())
+		}
+	}
+
+	if enq.calls.Load() != 0 {
+		t.Fatalf("rejected malicious artifact_blob_id requests must never enqueue, got %d calls", enq.calls.Load())
 	}
 }

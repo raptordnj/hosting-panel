@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -497,5 +498,98 @@ func TestDynamicReadWritePathsDerivedFromTargetAppDirOnResumeAndFallback(t *test
 	}
 	if len(gotPaths) != 2 || gotPaths[0] != "/srv/apps/app_fallbackroot/shared" || gotPaths[1] != "/srv/apps/app_fallbackroot/logs" {
 		t.Fatalf("expected fallback /srv/apps paths, got %v", gotPaths)
+	}
+}
+
+func TestDeployPayloadRejectsHostPathTraversalAndEmptyBlob(t *testing.T) {
+	ctx := context.Background()
+	h := newTestHarness(t)
+	agent := h.dialer.RegisterNode("node-sec-1")
+
+	// 1. Cross-tenant / host-file read attempts via artifact_blob_id MUST fail closed with ErrValidation
+	// before any node-agent RPC is called.
+	maliciousCases := []struct {
+		name   string
+		blobID string
+	}{
+		{"host_secrets_file", "/etc/platform/secrets/app_b.env"},
+		{"host_shadow_file", "/etc/shadow"},
+		{"path_traversal", "../escape"},
+		{"nested_traversal", "releases/../secrets/app_b.env"},
+	}
+
+	for _, tc := range maliciousCases {
+		t.Run(tc.name, func(t *testing.T) {
+			envBytes, err := json.Marshal(map[string]any{
+				"_v":           1,
+				"zone_id":      "zone-1",
+				"submitted_by": "usr-tenant-a",
+				"payload": map[string]any{
+					"idempotency_key":  "idem-" + tc.name,
+					"release_id":       "v1",
+					"artifact_blob_id": tc.blobID,
+					"artifact_type":    "blob",
+					"port":             18100,
+					"domains":          []string{"a.acme.test"},
+				},
+			})
+			if err != nil {
+				t.Fatalf("marshal envelope: %v", err)
+			}
+
+			res, err := h.orch.SubmitAndRun(ctx, orchestrator.Workflow{
+				ID:           "wf-sec-" + tc.name,
+				WorkflowType: orchestrator.WorkflowDeployApp,
+				AppID:        "app_tenant_a",
+				NodeID:       "node-sec-1",
+				PayloadJSON:  envBytes,
+			})
+			if !errors.Is(err, orchestrator.ErrValidation) {
+				t.Fatalf("artifact_blob_id=%q: expected ErrValidation, got status=%s err=%v", tc.blobID, res.Status, err)
+			}
+			if res.Status != orchestrator.StatusFailed {
+				t.Fatalf("artifact_blob_id=%q: expected FAILED, got %s", tc.blobID, res.Status)
+			}
+		})
+	}
+
+	if agent.CountCalls("StageRelease") != 0 || agent.CountCalls("EnsureAppUser") != 0 {
+		t.Fatalf("malicious artifact_blob_id must never reach node-agent RPCs (StageRelease=%d EnsureAppUser=%d)",
+			agent.CountCalls("StageRelease"), agent.CountCalls("EnsureAppUser"))
+	}
+
+	// 2. Empty (0-byte) blob with binary_name MUST fail closed in Stage 3 with ErrValidation
+	// so node-agent never falls through from empty InlineArtifact to os.ReadFile(ArtifactPath).
+	if _, err := h.blobs.Put(ctx, "releases/empty/zero.bin", bytes.NewReader(nil)); err != nil {
+		t.Fatalf("blobs.Put empty: %v", err)
+	}
+	emptyBlobEnv, _ := json.Marshal(map[string]any{
+		"_v":           1,
+		"zone_id":      "zone-1",
+		"submitted_by": "usr-tenant-a",
+		"payload": map[string]any{
+			"idempotency_key":  "idem-empty-blob",
+			"short_id":         "tenant_a",
+			"release_id":       "v1",
+			"artifact_blob_id": "releases/empty/zero.bin",
+			"artifact_type":    "binary",
+			"binary_name":      "app",
+			"port":             18100,
+			"domains":          []string{"a.acme.test"},
+			"exec_start":       []string{"/usr/bin/env", "./app"},
+		},
+	})
+	res, err := h.orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID:           "wf-sec-empty-blob",
+		WorkflowType: orchestrator.WorkflowDeployApp,
+		AppID:        "app_tenant_a",
+		NodeID:       "node-sec-1",
+		PayloadJSON:  emptyBlobEnv,
+	})
+	if !errors.Is(err, orchestrator.ErrValidation) {
+		t.Fatalf("empty blob: expected ErrValidation, got status=%s err=%v", res.Status, err)
+	}
+	if agent.CountCalls("StageRelease") != 0 {
+		t.Fatalf("empty blob must never invoke StageRelease, got %d calls", agent.CountCalls("StageRelease"))
 	}
 }

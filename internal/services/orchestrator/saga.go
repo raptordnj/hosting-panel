@@ -495,6 +495,9 @@ func (o *Orchestrator) stage3AcquireArtifact(ctx context.Context, state *deployS
 		if readErr != nil {
 			return nil, 1, fmt.Errorf("read source blob %q: %w", p.BlobKey, readErr)
 		}
+		if len(data) == 0 {
+			return nil, 1, fmt.Errorf("%w: source blob %q is empty", ErrValidation, p.BlobKey)
+		}
 		if expectedSHA != "" {
 			if err := crypto.VerifySHA256(bytes.NewReader(data), expectedSHA); err != nil {
 				return nil, 1, MarkNonRetryable(err)

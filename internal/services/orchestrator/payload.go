@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
+	"github.com/hosting-panel/hosting-panel/internal/platform/storage"
 )
 
 type storedPayloadEnvelope struct {
@@ -98,15 +99,12 @@ func decodeDeployPayload(wf Workflow) (DeployPayload, error) {
 	if payload.GitCommitSHA == "" && strings.TrimSpace(aliases.CommitSHA) != "" {
 		payload.GitCommitSHA = strings.TrimSpace(aliases.CommitSHA)
 	}
-	if blobID := strings.TrimSpace(aliases.ArtifactBlobID); blobID != "" {
-		if strings.HasPrefix(blobID, "/") {
-			if payload.ArtifactPath == "" {
-				payload.ArtifactPath = blobID
-			}
-		} else {
-			if payload.BlobKey == "" {
-				payload.BlobKey = blobID
-			}
+	if aliases.ArtifactBlobID != "" {
+		if err := storage.ValidateKey(aliases.ArtifactBlobID); err != nil {
+			return DeployPayload{}, fmt.Errorf("%w: invalid artifact_blob_id %q: %v", ErrValidation, aliases.ArtifactBlobID, err)
+		}
+		if payload.BlobKey == "" {
+			payload.BlobKey = aliases.ArtifactBlobID
 		}
 	}
 	if payload.ExpectedSHA256 == "" && strings.TrimSpace(aliases.ArtifactSHA256) != "" {
@@ -138,6 +136,11 @@ func decodeDeployPayload(wf Workflow) (DeployPayload, error) {
 }
 
 func finalizeDeployPayload(p DeployPayload) (DeployPayload, error) {
+	if p.BlobKey != "" {
+		if err := storage.ValidateKey(p.BlobKey); err != nil {
+			return DeployPayload{}, fmt.Errorf("%w: invalid blob_key %q: %v", ErrValidation, p.BlobKey, err)
+		}
+	}
 	if bin := strings.TrimSpace(p.BinaryName); bin != "" {
 		if bin == "." || bin == ".." || strings.Contains(bin, "..") ||
 			strings.ContainsAny(bin, "/\\\x00\n\r \t;\"'`$|&<>") ||
