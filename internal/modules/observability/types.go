@@ -693,6 +693,12 @@ type AppScopeLookup interface {
 	ListAppIDsByScope(ctx context.Context, scope ScopeFilter) ([]string, error)
 }
 
+// ActiveReleaseLookup optionally resolves the live active release ID for an application so
+// process controls, metrics, and log streams target app-<appId>-<releaseId>.service.
+type ActiveReleaseLookup interface {
+	GetActiveReleaseID(ctx context.Context, appID string) (string, bool, error)
+}
+
 // NodeAgentPort is the narrow RPC port to the privileged Node Agent for live process controls,
 // live cgroup metrics, and live log streaming.
 type NodeAgentPort interface {

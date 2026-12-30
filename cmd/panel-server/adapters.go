@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -47,12 +48,14 @@ var (
 	_ applications.QuotaChecker    = (*appQuotaAdapter)(nil)
 	_ applications.NodeLookup      = (*appNodeLookupAdapter)(nil)
 	_ applications.RuntimeCatalog  = (*appRuntimeCatalogAdapter)(nil)
+	_ applications.NginxDecommissioner = (*appNginxDecommissionerAdapter)(nil)
 	_ workflows.Authorizer         = (*workflowsAuthorizerAdapter)(nil)
 	_ workflows.AppLookup          = (*workflowAppLookupAdapter)(nil)
 	_ workflows.ReleaseLookup      = (*workflowReleaseLookupAdapter)(nil)
-	_ observability.Authorizer     = (*obsAuthorizerAdapter)(nil)
-	_ observability.AppScopeLookup = (*obsAppScopeLookupAdapter)(nil)
-	_ observability.NodeAgentPort  = (*obsNodeAgentAdapter)(nil)
+	_ observability.Authorizer          = (*obsAuthorizerAdapter)(nil)
+	_ observability.AppScopeLookup      = (*obsAppScopeLookupAdapter)(nil)
+	_ observability.ActiveReleaseLookup = (*obsActiveReleaseLookupAdapter)(nil)
+	_ observability.NodeAgentPort       = (*obsNodeAgentAdapter)(nil)
 	_ observability.WorkflowReader = (*obsWorkflowReaderAdapter)(nil)
 
 	// Wave 2 modular monolith consumer ports.
@@ -565,6 +568,59 @@ func (a *appRuntimeCatalogAdapter) IsVersionInstalled(ctx context.Context, nodeI
 	return false, nil
 }
 
+var managedAppIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{1,63}$`)
+
+type appNginxDecommissionerAdapter struct {
+	nodes  *nodes.Service
+	dialer nodes.AgentDialer
+}
+
+func newAppNginxDecommissionerAdapter(nodesSvc *nodes.Service, dialer nodes.AgentDialer) *appNginxDecommissionerAdapter {
+	return &appNginxDecommissionerAdapter{
+		nodes:  nodesSvc,
+		dialer: dialer,
+	}
+}
+
+func (a *appNginxDecommissionerAdapter) RemoveAppVhost(ctx context.Context, nodeID, appID string) error {
+	if a == nil || a.nodes == nil || a.dialer == nil || strings.TrimSpace(nodeID) == "" {
+		return nil
+	}
+	id := strings.TrimSpace(appID)
+	if !managedAppIDRe.MatchString(id) || strings.Contains(id, "..") {
+		return fmt.Errorf("%w: invalid app_id %q for nginx vhost cleanup", applications.ErrInvalidInput, appID)
+	}
+	nodeInfo, err := a.nodes.GetNode(ctx, nodeID)
+	if err != nil {
+		return err
+	}
+	client, closeConn, err := a.dialer.Dial(ctx, nodeInfo)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = closeConn() }()
+
+	confPath := "/etc/nginx/conf.d/platform-managed/" + id + ".conf"
+	cmds := [][]string{
+		{"rm", "-f", "--", confPath},
+		{"nginx", "-t"},
+		{"nginx", "-s", "reload"},
+	}
+	for _, argv := range cmds {
+		resp, err := client.RunHostRuntimeCommand(ctx, &agentv1.RunHostRuntimeCommandRequest{
+			Command:        argv,
+			TimeoutSeconds: 15,
+		})
+		if err != nil {
+			return err
+		}
+		if resp.GetExitCode() != 0 {
+			return fmt.Errorf("nginx vhost cleanup %v failed (exit %d): %s", argv, resp.GetExitCode(), strings.TrimSpace(resp.GetStderr()))
+		}
+	}
+	return nil
+}
+
 // --- workflows module adapters ---
 
 type workflowsAuthorizerAdapter struct {
@@ -955,6 +1011,25 @@ func (a *obsAppScopeLookupAdapter) ListAppIDsByScope(ctx context.Context, scope 
 		ids = append(ids, app.ID)
 	}
 	return ids, nil
+}
+
+type obsActiveReleaseLookupAdapter struct {
+	releases activeReleaseReader
+}
+
+func newObsActiveReleaseLookupAdapter(releases activeReleaseReader) *obsActiveReleaseLookupAdapter {
+	return &obsActiveReleaseLookupAdapter{releases: releases}
+}
+
+func (a *obsActiveReleaseLookupAdapter) GetActiveReleaseID(ctx context.Context, appID string) (string, bool, error) {
+	if a == nil || a.releases == nil {
+		return "", false, nil
+	}
+	rec, ok, err := a.releases.GetActiveRelease(ctx, appID)
+	if err != nil || !ok {
+		return "", ok, err
+	}
+	return rec.ReleaseID, true, nil
 }
 
 type obsNodeAgentAdapter struct {
@@ -2130,7 +2205,7 @@ func (a *backupsAppScopeLookupAdapter) GetAppScope(ctx context.Context, appID st
 		ZoneID:    app.ZoneID,
 		SubzoneID: cloneOptionalString(app.SubzoneID),
 		NodeID:    app.TargetNodeID,
-		AppDir:    "/srv/apps/" + app.ID,
+		AppDir:    "",
 	}, nil
 }
 

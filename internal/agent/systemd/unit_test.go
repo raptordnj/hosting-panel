@@ -167,3 +167,41 @@ func TestClassifyStateCrashLoopBackoff(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderUnitEmitsPortAfterEnvironmentFileWhenSet(t *testing.T) {
+	backend := systemd.NewNativeBackend(t.TempDir(), &fakeRunner{})
+
+	spec := sampleUnitSpec()
+	spec.Port = 10002
+	rendered, err := backend.RenderUnit(spec)
+	if err != nil {
+		t.Fatalf("RenderUnit with Port=10002 failed: %v", err)
+	}
+	envFileIdx := strings.Index(rendered, "EnvironmentFile=/etc/platform/secrets/app_a1b2c3.env\n")
+	portEnvIdx := strings.Index(rendered, "Environment=PORT=10002\n")
+	if envFileIdx < 0 || portEnvIdx < 0 {
+		t.Fatalf("expected both EnvironmentFile and Environment=PORT=10002 in rendered unit:\n%s", rendered)
+	}
+	if portEnvIdx < envFileIdx {
+		t.Fatalf("expected Environment=PORT=10002 after EnvironmentFile so blue/green alternate port overrides stale env:\n%s", rendered)
+	}
+
+	// Port=0 must omit Environment=PORT= to preserve golden snapshot parity.
+	zeroSpec := sampleUnitSpec()
+	zeroRendered, err := backend.RenderUnit(zeroSpec)
+	if err != nil {
+		t.Fatalf("RenderUnit with Port=0 failed: %v", err)
+	}
+	if strings.Contains(zeroRendered, "Environment=PORT=") {
+		t.Fatalf("did not expect Environment=PORT= when Port=0:\n%s", zeroRendered)
+	}
+
+	// Invalid ports must fail closed.
+	for _, badPort := range []int{-1, 65536, 99999} {
+		badSpec := sampleUnitSpec()
+		badSpec.Port = badPort
+		if _, err := backend.RenderUnit(badSpec); err == nil {
+			t.Errorf("expected RenderUnit to reject invalid Port=%d", badPort)
+		}
+	}
+}

@@ -20,6 +20,7 @@ type Dependencies struct {
 	Store              Store
 	Authorizer         Authorizer
 	AppLookup          AppScopeLookup
+	ActiveReleases     ActiveReleaseLookup
 	Agent              NodeAgentPort
 	Workflows          WorkflowReader
 	MetricsCache       MetricsSummaryCache
@@ -37,6 +38,7 @@ type Service struct {
 	store              Store
 	authz              Authorizer
 	appLookup          AppScopeLookup
+	activeReleases     ActiveReleaseLookup
 	agent              NodeAgentPort
 	workflows          WorkflowReader
 	metricsCache       MetricsSummaryCache
@@ -65,6 +67,7 @@ func NewService(deps Dependencies) *Service {
 		store:              deps.Store,
 		authz:              deps.Authorizer,
 		appLookup:          deps.AppLookup,
+		activeReleases:     deps.ActiveReleases,
 		agent:              deps.Agent,
 		workflows:          deps.Workflows,
 		metricsCache:       deps.MetricsCache,
@@ -189,11 +192,26 @@ func mapProtoProcessStatus(st agentv1.ProcessStatus) string {
 	}
 }
 
-func processStatusFromProto(app AppScope, action string, resp *agentv1.ManageProcessResponse) ProcessStatus {
+func (s *Service) resolveUnitName(ctx context.Context, app AppScope) string {
+	if s.activeReleases != nil {
+		if relID, ok, err := s.activeReleases.GetActiveReleaseID(ctx, app.AppID); err == nil && ok {
+			rel := strings.TrimSpace(relID)
+			if rel != "" && !strings.Contains(rel, "..") && !strings.ContainsAny(rel, `/\`) && !hasControlChars(rel) {
+				return fmt.Sprintf("app-%s-%s.service", app.AppID, rel)
+			}
+		}
+	}
+	return app.EffectiveUnitName()
+}
+
+func processStatusFromProto(app AppScope, unitName, action string, resp *agentv1.ManageProcessResponse) ProcessStatus {
+	if strings.TrimSpace(unitName) == "" {
+		unitName = app.EffectiveUnitName()
+	}
 	out := ProcessStatus{
 		AppID:    app.AppID,
 		NodeID:   app.NodeID,
-		UnitName: app.EffectiveUnitName(),
+		UnitName: unitName,
 		Action:   action,
 		Status:   "UNKNOWN",
 	}
@@ -228,15 +246,16 @@ func (s *Service) GetProcessStatus(ctx context.Context, userID, appID string) (P
 		return ProcessStatus{}, fmt.Errorf("%w: node agent unavailable for app %q", ErrUnavailable, app.AppID)
 	}
 
+	unitName := s.resolveUnitName(ctx, app)
 	resp, err := s.agent.ManageProcess(ctx, app.NodeID, &agentv1.ManageProcessRequest{
 		AppId:    app.AppID,
-		UnitName: app.EffectiveUnitName(),
+		UnitName: unitName,
 		Action:   agentv1.ProcessAction_PROCESS_ACTION_STATUS,
 	})
 	if err != nil {
 		return ProcessStatus{}, err
 	}
-	return processStatusFromProto(app, "", resp), nil
+	return processStatusFromProto(app, unitName, "", resp), nil
 }
 
 // ControlProcess invokes an allowlisted process lifecycle action on the target node agent.
@@ -255,15 +274,16 @@ func (s *Service) ControlProcess(ctx context.Context, userID, appID string, acti
 		return ProcessStatus{}, fmt.Errorf("%w: node agent unavailable for app %q", ErrUnavailable, app.AppID)
 	}
 
+	unitName := s.resolveUnitName(ctx, app)
 	resp, err := s.agent.ManageProcess(ctx, app.NodeID, &agentv1.ManageProcessRequest{
 		AppId:    app.AppID,
-		UnitName: app.EffectiveUnitName(),
+		UnitName: unitName,
 		Action:   protoAction,
 	})
 	if err != nil {
 		return ProcessStatus{}, err
 	}
-	return processStatusFromProto(app, string(action), resp), nil
+	return processStatusFromProto(app, unitName, string(action), resp), nil
 }
 
 // --- 2. Unified Live Log & Deployment SSE Streaming (strict no-store) ---
@@ -337,7 +357,7 @@ func (s *Service) OpenLogStream(ctx context.Context, userID, appID string, req L
 		nodeID: app.NodeID,
 		req: &agentv1.StreamLogsRequest{
 			AppId:       app.AppID,
-			UnitName:    app.EffectiveUnitName(),
+			UnitName:    s.resolveUnitName(ctx, app),
 			Source:      protoSource,
 			TailLines:   req.TailLines,
 			Follow:      req.Follow,
@@ -528,7 +548,7 @@ func (s *Service) GetMetricsSummary(ctx context.Context, userID, appID string, w
 		if s.agent != nil && strings.TrimSpace(app.NodeID) != "" {
 			if live, liveErr := s.agent.GetMetrics(ctx, app.NodeID, &agentv1.GetMetricsRequest{
 				AppId:    app.AppID,
-				UnitName: app.EffectiveUnitName(),
+				UnitName: s.resolveUnitName(ctx, app),
 			}); liveErr == nil && live != nil {
 				found = true
 				summary.AppID = app.AppID
@@ -591,9 +611,10 @@ func (s *Service) GetLiveMetrics(ctx context.Context, userID, appID string) (Liv
 		return LiveMetrics{}, fmt.Errorf("%w: node agent unavailable for app %q", ErrUnavailable, app.AppID)
 	}
 
+	unitName := s.resolveUnitName(ctx, app)
 	resp, err := s.agent.GetMetrics(ctx, app.NodeID, &agentv1.GetMetricsRequest{
 		AppId:    app.AppID,
-		UnitName: app.EffectiveUnitName(),
+		UnitName: unitName,
 	})
 	if err != nil {
 		return LiveMetrics{}, err
@@ -611,7 +632,7 @@ func (s *Service) GetLiveMetrics(ctx context.Context, userID, appID string) (Liv
 	return LiveMetrics{
 		AppID:              app.AppID,
 		NodeID:             app.NodeID,
-		UnitName:           app.EffectiveUnitName(),
+		UnitName:           unitName,
 		CPUUsageUsec:       resp.GetCpuUsageUsec(),
 		CPUUserUsec:        resp.GetCpuUserUsec(),
 		CPUSystemUsec:      resp.GetCpuSystemUsec(),

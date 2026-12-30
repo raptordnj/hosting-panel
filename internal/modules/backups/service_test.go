@@ -457,3 +457,88 @@ func TestPolicyCachingSnapshotsRestoreAndRBAC404IDOR(t *testing.T) {
 		t.Fatalf("DeleteSnapshot: %v", err)
 	}
 }
+
+func TestLocalSnapshotDelegatesAppDirWhenEmptyAndMatchesAllowedDestPath(t *testing.T) {
+	kek := make([]byte, 32)
+	_, _ = rand.Read(kek)
+	enc, err := crypto.NewEncryptor(kek)
+	if err != nil {
+		t.Fatalf("NewEncryptor: %v", err)
+	}
+	backupKey := make([]byte, 32)
+	_, _ = rand.Read(backupKey)
+
+	apps := stubApps{
+		"app_local": {
+			AppID:  "app_local",
+			ZoneID: "zone-1",
+			NodeID: "node-1",
+			AppDir: "", // Must be forwarded empty so node-agent resolves filepath.Join(AppsRoot, appID).
+			UID:    2010,
+			GID:    2010,
+		},
+	}
+	authz := &stubAuthorizer{
+		scopes: map[string]backups.ScopeFilter{"admin": {All: true}},
+		perms: map[string]map[string]bool{
+			"admin": {
+				backups.PermAppsRead:            true,
+				backups.PermAppsWrite:           true,
+				backups.PermBackupTargetsManage: true,
+			},
+		},
+	}
+	mem := backups.NewMemoryStore()
+	cache := backups.NewMemoryBackupCache(30*time.Second, 30*time.Second)
+	agent := &recordingNodeAgent{}
+	svc := backups.NewService(backups.Dependencies{
+		Store:               mem,
+		Authorizer:          authz,
+		Apps:                apps,
+		NodeAgent:           agent,
+		Cache:               cache,
+		TxRunner:            backups.NewMemoryTxRunner(mem, cache),
+		Encryptor:           enc,
+		BackupEncryptionKey: backupKey,
+	})
+
+	ctx := context.Background()
+	localBase := "/var/lib/hosting-panel/backups"
+	tgt, err := svc.CreateTarget(ctx, "admin", backups.CreateTargetRequest{
+		Name:      "local-default",
+		Kind:      backups.TargetKindLocal,
+		Config:    backups.TargetConfig{LocalPath: localBase},
+		IsDefault: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateTarget: %v", err)
+	}
+
+	snap, err := svc.CreateSnapshot(ctx, "admin", "app_local", backups.TriggerBackupRequest{
+		TargetID: tgt.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateSnapshot: %v", err)
+	}
+	if len(agent.createCalls) != 1 {
+		t.Fatalf("expected 1 CreateAppBackup call, got %d", len(agent.createCalls))
+	}
+	createReq := agent.createCalls[0]
+	if createReq.GetAppDir() != "" {
+		t.Fatalf("CreateAppBackupRequest.AppDir = %q, want empty string so node-agent uses its AppsRoot", createReq.GetAppDir())
+	}
+	wantDest := localBase + "/app_local/" + snap.ID + ".tar.gz.enc"
+	if createReq.GetLocalDestPath() != wantDest {
+		t.Fatalf("CreateAppBackupRequest.LocalDestPath = %q, want %q", createReq.GetLocalDestPath(), wantDest)
+	}
+
+	if _, err := svc.RestoreSnapshot(ctx, "admin", "app_local", snap.ID, backups.RestoreBackupRequest{}); err != nil {
+		t.Fatalf("RestoreSnapshot: %v", err)
+	}
+	if len(agent.restoreCalls) != 1 {
+		t.Fatalf("expected 1 RestoreAppBackup call, got %d", len(agent.restoreCalls))
+	}
+	if agent.restoreCalls[0].GetTargetAppDir() != "" {
+		t.Fatalf("RestoreAppBackupRequest.TargetAppDir = %q, want empty string so node-agent uses its AppsRoot", agent.restoreCalls[0].GetTargetAppDir())
+	}
+}

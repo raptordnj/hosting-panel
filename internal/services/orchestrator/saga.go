@@ -973,30 +973,18 @@ func (o *Orchestrator) stage6ProvisionStage(ctx context.Context, state *deploySa
 	return out, attempts, err
 }
 
-func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
-	p := state.Payload
-	unitName := state.StagedUnitName
-	if unitName == "" {
-		unitName = unitNameForRelease(p.AppID, p.ReleaseID)
-		state.StagedUnitName = unitName
-	}
-
-	attempts, err := o.callNodeWithRetry(ctx, state.TargetNodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
-		_, err := client.ManageProcess(rpcCtx, &agentv1.ManageProcessRequest{
-			AppId:    p.AppID,
-			UnitName: unitName,
-			Action:   agentv1.ProcessAction_PROCESS_ACTION_START,
-		})
-		return err
-	})
-	if err != nil {
-		return nil, attempts, err
-	}
-
-	probe := p.ReadinessProbe
+func (o *Orchestrator) pollReadinessProbe(
+	ctx context.Context,
+	nodeID string,
+	appID string,
+	defaultPort int32,
+	probe ProbeConfig,
+	maxAttempts int,
+	errPrefix string,
+) (*agentv1.RunHealthProbeResponse, int, error) {
 	probePort := probe.Port
 	if probePort == 0 && probe.URL == "" {
-		probePort = state.TargetPort
+		probePort = defaultPort
 	}
 	probeType := probe.ProbeType
 	if probeType == agentv1.ProbeType_PROBE_TYPE_UNSPECIFIED {
@@ -1007,7 +995,6 @@ func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaSta
 		probeHost = "127.0.0.1"
 	}
 
-	var probeResp *agentv1.RunHealthProbeResponse
 	const startupGraceMinMS int32 = 5000
 	const startupGraceMaxMS int32 = 60000
 	const startupPollInterval = 500 * time.Millisecond
@@ -1026,11 +1013,12 @@ func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaSta
 		}
 	}
 
+	attempts := 0
 	for {
 		var latestResp *agentv1.RunHealthProbeResponse
-		probeAttempts, probeErr := o.callNodeWithRetry(ctx, state.TargetNodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
+		probeAttempts, probeErr := o.callNodeWithRetry(ctx, nodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
 			r, err := client.RunHealthProbe(rpcCtx, &agentv1.RunHealthProbeRequest{
-				AppId:                 p.AppID,
+				AppId:                 appID,
 				ProbeType:             probeType,
 				Url:                   probe.URL,
 				Host:                  probeHost,
@@ -1053,7 +1041,7 @@ func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaSta
 				if graceEnabled && r.GetStatusCode() == 0 && o.clock.Now().Before(deadline) {
 					return nil
 				}
-				return MarkNonRetryable(fmt.Errorf("readiness probe unhealthy (status=%d): %s", r.GetStatusCode(), r.GetMessage()))
+				return MarkNonRetryable(fmt.Errorf("%s (status=%d): %s", errPrefix, r.GetStatusCode(), r.GetMessage()))
 			}
 			return nil
 		})
@@ -1064,8 +1052,7 @@ func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaSta
 			return nil, attempts, probeErr
 		}
 		if latestResp != nil && latestResp.GetHealthy() {
-			probeResp = latestResp
-			break
+			return latestResp, attempts, nil
 		}
 		if !graceEnabled || !o.clock.Now().Before(deadline) {
 			status := int32(0)
@@ -1074,7 +1061,7 @@ func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaSta
 				status = latestResp.GetStatusCode()
 				msg = latestResp.GetMessage()
 			}
-			return nil, attempts, MarkNonRetryable(fmt.Errorf("readiness probe unhealthy (status=%d): %s", status, msg))
+			return nil, attempts, MarkNonRetryable(fmt.Errorf("%s (status=%d): %s", errPrefix, status, msg))
 		}
 		timer := time.NewTimer(startupPollInterval)
 		select {
@@ -1083,6 +1070,35 @@ func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaSta
 			return nil, attempts, ctx.Err()
 		case <-timer.C:
 		}
+	}
+}
+
+func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
+	p := state.Payload
+	unitName := state.StagedUnitName
+	if unitName == "" {
+		unitName = unitNameForRelease(p.AppID, p.ReleaseID)
+		state.StagedUnitName = unitName
+	}
+
+	attempts, err := o.callNodeWithRetry(ctx, state.TargetNodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
+		_, err := client.ManageProcess(rpcCtx, &agentv1.ManageProcessRequest{
+			AppId:    p.AppID,
+			UnitName: unitName,
+			Action:   agentv1.ProcessAction_PROCESS_ACTION_START,
+		})
+		return err
+	})
+	if err != nil {
+		return nil, attempts, err
+	}
+
+	probeResp, probeAttempts, probeErr := o.pollReadinessProbe(ctx, state.TargetNodeID, p.AppID, state.TargetPort, p.ReadinessProbe, maxAttempts, "readiness probe unhealthy")
+	if probeAttempts > attempts {
+		attempts = probeAttempts
+	}
+	if probeErr != nil {
+		return nil, attempts, probeErr
 	}
 
 	out, err := json.Marshal(stage7Output{
@@ -1641,48 +1657,28 @@ func (o *Orchestrator) runRollbackWorkflow(
 		if drainSec <= 0 {
 			drainSec = 15
 		}
-		probe := payload.ReadinessProbe
-		probeType := probe.ProbeType
-		if probeType == agentv1.ProbeType_PROBE_TYPE_UNSPECIFIED {
-			probeType = agentv1.ProbeType_PROBE_TYPE_HTTP
-		}
-		probeHost := probe.Host
-		if probeHost == "" {
-			probeHost = "127.0.0.1"
-		}
-		probePort := probe.Port
-		if probePort == 0 && probe.URL == "" {
-			probePort = targetRel.Port
-		}
-
 		attempts, err := o.callNodeWithRetry(execCtx, payload.TargetNodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
-			if _, err := client.ManageProcess(rpcCtx, &agentv1.ManageProcessRequest{
+			_, err := client.ManageProcess(rpcCtx, &agentv1.ManageProcessRequest{
 				AppId:    payload.AppID,
 				UnitName: targetUnit,
 				Action:   agentv1.ProcessAction_PROCESS_ACTION_START,
-			}); err != nil {
-				return err
-			}
-			pr, err := client.RunHealthProbe(rpcCtx, &agentv1.RunHealthProbeRequest{
-				AppId:                 payload.AppID,
-				ProbeType:             probeType,
-				Url:                   probe.URL,
-				Host:                  probeHost,
-				Port:                  probePort,
-				Path:                  probe.Path,
-				ExpectedStatusCode:    probe.ExpectedStatusCode,
-				ExpectedBodySubstring: probe.ExpectedBodySubstring,
-				Command:               probe.Command,
-				TimeoutMs:             probe.TimeoutMS,
-				Headers:               probe.Headers,
 			})
-			if err != nil {
-				return err
-			}
-			if !pr.GetHealthy() {
-				return MarkNonRetryable(fmt.Errorf("rollback readiness probe unhealthy: %s", pr.GetMessage()))
-			}
-			_, err = client.AtomicCutover(rpcCtx, &agentv1.AtomicCutoverRequest{
+			return err
+		})
+		if err != nil {
+			return nil, attempts, err
+		}
+
+		_, probeAttempts, probeErr := o.pollReadinessProbe(execCtx, payload.TargetNodeID, payload.AppID, targetRel.Port, payload.ReadinessProbe, maxAttempts, "rollback readiness probe unhealthy")
+		if probeAttempts > attempts {
+			attempts = probeAttempts
+		}
+		if probeErr != nil {
+			return nil, attempts, probeErr
+		}
+
+		cutAttempts, cutErr := o.callNodeWithRetry(execCtx, payload.TargetNodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
+			_, err := client.AtomicCutover(rpcCtx, &agentv1.AtomicCutoverRequest{
 				AppId:            payload.AppID,
 				ReleaseId:        targetRel.ReleaseID,
 				TargetReleaseDir: targetRel.ReleaseDir,
@@ -1694,8 +1690,11 @@ func (o *Orchestrator) runRollbackWorkflow(
 			})
 			return err
 		})
-		if err != nil {
-			return nil, attempts, err
+		if cutAttempts > attempts {
+			attempts = cutAttempts
+		}
+		if cutErr != nil {
+			return nil, attempts, cutErr
 		}
 		b, _ := json.Marshal(map[string]any{"active_release_id": targetRel.ReleaseID})
 		return b, attempts, nil

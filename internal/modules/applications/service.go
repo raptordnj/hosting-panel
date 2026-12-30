@@ -25,24 +25,26 @@ type Dependencies struct {
 	Store      AppStore
 	Authorizer Authorizer
 	Quota      QuotaChecker
-	Nodes      NodeLookup
-	Runtimes   RuntimeCatalog
-	Cache      AppCache
-	TxRunner   TxRunner
-	Encryptor  *crypto.Encryptor
+	Nodes               NodeLookup
+	Runtimes            RuntimeCatalog
+	Cache               AppCache
+	TxRunner            TxRunner
+	Encryptor           *crypto.Encryptor
+	NginxDecommissioner NginxDecommissioner
 }
 
 // Service implements scoped application lifecycle, encrypted secrets, managed DB attachments,
 // 10-step wizard preflight, and runtime reference counting.
 type Service struct {
-	store     AppStore
-	authz     Authorizer
-	quota     QuotaChecker
-	nodes     NodeLookup
-	runtimes  RuntimeCatalog
-	cache     AppCache
-	txRunner  TxRunner
-	encryptor *crypto.Encryptor
+	store               AppStore
+	authz               Authorizer
+	quota               QuotaChecker
+	nodes               NodeLookup
+	runtimes            RuntimeCatalog
+	cache               AppCache
+	txRunner            TxRunner
+	encryptor           *crypto.Encryptor
+	nginxDecommissioner NginxDecommissioner
 }
 
 // NewService constructs an applications Service.
@@ -52,14 +54,15 @@ func NewService(deps Dependencies) *Service {
 		txRunner = directTxRunner{evictor: deps.Cache}
 	}
 	return &Service{
-		store:     deps.Store,
-		authz:     deps.Authorizer,
-		quota:     deps.Quota,
-		nodes:     deps.Nodes,
-		runtimes:  deps.Runtimes,
-		cache:     deps.Cache,
-		txRunner:  txRunner,
-		encryptor: deps.Encryptor,
+		store:               deps.Store,
+		authz:               deps.Authorizer,
+		quota:               deps.Quota,
+		nodes:               deps.Nodes,
+		runtimes:            deps.Runtimes,
+		cache:               deps.Cache,
+		txRunner:            txRunner,
+		encryptor:           deps.Encryptor,
+		nginxDecommissioner: deps.NginxDecommissioner,
 	}
 }
 
@@ -501,6 +504,7 @@ func (s *Service) UpdateApp(ctx context.Context, userID, appID string, req Updat
 }
 
 // DeleteApp removes an app within caller's scope and evicts spec + domain cache keys post-commit.
+// If an optional NginxDecommissioner is configured, it cleans up the managed vhost best-effort post-commit.
 func (s *Service) DeleteApp(ctx context.Context, userID, appID string) error {
 	existing, err := s.store.GetApp(ctx, appID)
 	if err != nil {
@@ -509,7 +513,7 @@ func (s *Service) DeleteApp(ctx context.Context, userID, appID string) error {
 	if err := s.requireAppScopeAndPerm(ctx, userID, PermAppsDelete, existing); err != nil {
 		return err
 	}
-	return s.txRunner.RunInTx(ctx, func(ctx context.Context, tx TxContext) error {
+	err = s.txRunner.RunInTx(ctx, func(ctx context.Context, tx TxContext) error {
 		if err := s.store.DeleteApp(ctx, appID); err != nil {
 			return err
 		}
@@ -520,6 +524,13 @@ func (s *Service) DeleteApp(ctx context.Context, userID, appID string) error {
 		tx.DeferEvict(evictKeys, []string{CacheTagApp(appID)})
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	if s.nginxDecommissioner != nil && strings.TrimSpace(existing.TargetNodeID) != "" {
+		_ = s.nginxDecommissioner.RemoveAppVhost(ctx, existing.TargetNodeID, appID)
+	}
+	return nil
 }
 
 // ResolveByDomain resolves an FQDN to its immutable DomainRouting record using apps:domain:v1:{fqdn}.

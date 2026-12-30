@@ -1319,3 +1319,123 @@ func TestCloneToStagingEnforcesScopeIsolationQuotaAndPostCommitEviction(t *testi
 		t.Fatalf("HTTP cloned app missing StagingOfAppID=%q: %+v", prodApp.ID, clonedHTTP)
 	}
 }
+
+type spyNginxDecommissioner struct {
+	mu    sync.Mutex
+	calls []struct {
+		nodeID string
+		appID  string
+	}
+	err        error
+	onCallHook func()
+}
+
+func (s *spyNginxDecommissioner) RemoveAppVhost(_ context.Context, nodeID, appID string) error {
+	if s.onCallHook != nil {
+		s.onCallHook()
+	}
+	s.mu.Lock()
+	s.calls = append(s.calls, struct {
+		nodeID string
+		appID  string
+	}{nodeID: nodeID, appID: appID})
+	err := s.err
+	s.mu.Unlock()
+	return err
+}
+
+func TestDeleteAppInvokesOptionalNginxDecommissionerPostCommit(t *testing.T) {
+	ctx := context.Background()
+	store := &spyStore{MemoryStore: applications.NewMemoryStore()}
+	cache := newSpyCache(time.Minute, 15*time.Second)
+	txRunner := applications.NewMemoryTxRunner(store, cache)
+	authz := newStubAuthorizer()
+	authz.grant("admin", applications.ScopeFilter{All: true}, allAppPerms()...)
+
+	var appPresentDuringCleanup bool
+	decomm := &spyNginxDecommissioner{
+		onCallHook: func() {
+			_, err := store.GetApp(ctx, "app_check")
+			appPresentDuringCleanup = err == nil
+		},
+	}
+
+	svc := applications.NewService(applications.Dependencies{
+		Store:               store,
+		Authorizer:          authz,
+		Quota:               &stubQuotaChecker{},
+		Cache:               cache,
+		TxRunner:            txRunner,
+		Encryptor:           mustEncryptor(t),
+		NginxDecommissioner: decomm,
+	})
+
+	// 1. Delete invokes RemoveAppVhost strictly after DB commit.
+	app1, err := svc.CreateApp(ctx, "admin", applications.CreateAppRequest{
+		Name: "Decomm App", Slug: "decomm-app", ZoneID: "zone-1",
+		TargetNodeID: "node-1", ProviderID: "go", Port: 15000, PrimaryDomain: "decomm.acme.com",
+	})
+	if err != nil {
+		t.Fatalf("CreateApp: %v", err)
+	}
+	decomm.onCallHook = func() {
+		_, err := store.GetApp(ctx, app1.ID)
+		appPresentDuringCleanup = err == nil
+	}
+	if err := svc.DeleteApp(ctx, "admin", app1.ID); err != nil {
+		t.Fatalf("DeleteApp: %v", err)
+	}
+	if appPresentDuringCleanup {
+		t.Fatalf("expected app to be deleted from DB before RemoveAppVhost ran")
+	}
+	if len(decomm.calls) != 1 || decomm.calls[0].nodeID != "node-1" || decomm.calls[0].appID != app1.ID {
+		t.Fatalf("unexpected RemoveAppVhost calls: %+v", decomm.calls)
+	}
+
+	// 2. Node unavailable during cleanup is non-fatal (DB delete stays committed).
+	app2, err := svc.CreateApp(ctx, "admin", applications.CreateAppRequest{
+		Name: "Decomm Offline", Slug: "decomm-offline", ZoneID: "zone-1",
+		TargetNodeID: "node-offline", ProviderID: "go", Port: 15001, PrimaryDomain: "offline.acme.com",
+	})
+	if err != nil {
+		t.Fatalf("CreateApp 2: %v", err)
+	}
+	decomm.calls = nil
+	decomm.onCallHook = nil
+	decomm.err = errors.New("node unavailable")
+	if err := svc.DeleteApp(ctx, "admin", app2.ID); err != nil {
+		t.Fatalf("DeleteApp should ignore decommission failure, got %v", err)
+	}
+	if len(decomm.calls) != 1 || decomm.calls[0].appID != app2.ID {
+		t.Fatalf("expected RemoveAppVhost called once on offline node, got %+v", decomm.calls)
+	}
+	if _, err := store.GetApp(ctx, app2.ID); !errors.Is(err, applications.ErrNotFound) {
+		t.Fatalf("expected app2 deleted despite node unavailable, got err=%v", err)
+	}
+
+	// 3. Rolled-back DB delete MUST NOT invoke RemoveAppVhost.
+	app3, err := svc.CreateApp(ctx, "admin", applications.CreateAppRequest{
+		Name: "Decomm Rollback", Slug: "decomm-rb", ZoneID: "zone-1",
+		TargetNodeID: "node-1", ProviderID: "go", Port: 15002, PrimaryDomain: "rb.acme.com",
+	})
+	if err != nil {
+		t.Fatalf("CreateApp 3: %v", err)
+	}
+	decomm.calls = nil
+	decomm.err = nil
+	svcRB := applications.NewService(applications.Dependencies{
+		Store:               store,
+		Authorizer:          authz,
+		Quota:               &stubQuotaChecker{},
+		Cache:               cache,
+		TxRunner:            &failingTxRunner{inner: txRunner, failAfter: true},
+		Encryptor:           mustEncryptor(t),
+		NginxDecommissioner: decomm,
+	})
+	if err := svcRB.DeleteApp(ctx, "admin", app3.ID); err == nil {
+		t.Fatal("expected error from rolled-back DeleteApp")
+	}
+	if len(decomm.calls) != 0 {
+		t.Fatalf("RemoveAppVhost must NOT be called when DB delete rolls back, got %+v", decomm.calls)
+	}
+}

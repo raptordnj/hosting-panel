@@ -434,6 +434,12 @@ type RuntimeCatalog interface {
 	IsVersionInstalled(ctx context.Context, nodeID, providerID, version string) (bool, error)
 }
 
+// NginxDecommissioner optionally removes an application's managed Nginx vhost config
+// after the application record is deleted from PostgreSQL.
+type NginxDecommissioner interface {
+	RemoveAppVhost(ctx context.Context, nodeID, appID string) error
+}
+
 // AppCache provides two-tier immutable caching with negative caching and single-flight
 // protection for apps:spec:v1:{appId} and apps:domain:v1:{fqdn}.
 type AppCache interface {

@@ -827,9 +827,19 @@ func (a *hostAdapter) AtomicCutover(ctx context.Context, req *agentv1.AtomicCuto
 				restoreNginx()
 				return nil, mapPrimitiveErr(err)
 			}
+			if err := a.systemd.Manage(ctx, req.GetNewUnitName(), "enable"); err != nil {
+				restoreCurrent()
+				restoreNginx()
+				return nil, mapPrimitiveErr(err)
+			}
 		}
 		if req.GetPreviousUnitName() != "" && req.GetPreviousUnitName() != req.GetNewUnitName() {
 			if err := a.systemd.Manage(ctx, req.GetPreviousUnitName(), "stop"); err != nil {
+				restoreCurrent()
+				restoreNginx()
+				return nil, mapPrimitiveErr(err)
+			}
+			if err := a.systemd.Manage(ctx, req.GetPreviousUnitName(), "disable"); err != nil {
 				restoreCurrent()
 				restoreNginx()
 				return nil, mapPrimitiveErr(err)
@@ -1028,6 +1038,7 @@ func (a *systemdAdapter) ApplyServiceUnit(ctx context.Context, req *agentv1.Appl
 		Group:                 req.GetGroupName(),
 		WorkingDirectory:      req.GetWorkingDir(),
 		EnvironmentFile:       envFile,
+		Port:                  int(req.GetPort()),
 		ServiceType:           req.GetServiceType(),
 		ExecStart:             req.GetExecStart(),
 		ExecReload:            req.GetExecReload(),

@@ -31,6 +31,7 @@ type UnitSpec struct {
 	Group                 string
 	WorkingDirectory      string
 	EnvironmentFile       string
+	Port                  int
 	ServiceType           string
 	ExecStart             []string
 	ExecReload            []string
@@ -68,6 +69,9 @@ func normalizeAndValidateUnitSpec(spec UnitSpec) (UnitSpec, error) {
 	}
 	if err := validateAbsoluteNoControl(spec.EnvironmentFile, "environment_file"); err != nil {
 		return spec, err
+	}
+	if spec.Port < 0 || spec.Port > 65535 {
+		return spec, fmt.Errorf("%w: invalid port %d (must be 0..65535)", ErrInvalidUnitSpec, spec.Port)
 	}
 	if len(spec.ExecStart) == 0 {
 		return spec, fmt.Errorf("%w: exec_start is required", ErrInvalidUnitSpec)
@@ -211,6 +215,9 @@ func renderUnit(spec UnitSpec) (string, error) {
 	b.WriteString("Group=" + s.Group + "\n")
 	b.WriteString("WorkingDirectory=" + s.WorkingDirectory + "\n")
 	b.WriteString("EnvironmentFile=" + s.EnvironmentFile + "\n")
+	if s.Port > 0 {
+		b.WriteString("Environment=PORT=" + strconv.Itoa(s.Port) + "\n")
+	}
 	b.WriteString("ExecStart=" + formatExecArgs(s.ExecStart) + "\n")
 	if len(s.ExecReload) > 0 {
 		b.WriteString("ExecReload=" + formatExecArgs(s.ExecReload) + "\n")

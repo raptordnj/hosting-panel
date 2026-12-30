@@ -720,7 +720,7 @@ func (s *Service) CreateSnapshot(ctx context.Context, userID, appID string, req 
 	resp, rpcErr := s.nodeAgent.CreateAppBackup(ctx, app.NodeID, &agentv1.CreateAppBackupRequest{
 		AppId:            appID,
 		SnapshotId:       snapID,
-		AppDir:           app.EffectiveAppDir(),
+		AppDir:           app.AppDir,
 		IncludeFiles:     includeFiles,
 		IncludeDatabases: includeDBs,
 		Databases:        dbSpecs,
@@ -835,7 +835,7 @@ func (s *Service) RestoreSnapshot(ctx context.Context, userID, appID, snapshotID
 		SnapshotId:       snap.ID,
 		StoragePath:      snap.StoragePath,
 		S3Target:         s3Target,
-		TargetAppDir:     app.EffectiveAppDir(),
+		TargetAppDir:     app.AppDir,
 		RestoreFiles:     restoreFiles,
 		RestoreDatabases: restoreDBs,
 		Databases:        dbSpecs,

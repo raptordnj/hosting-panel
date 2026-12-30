@@ -746,3 +746,84 @@ func TestWizardSchemasAllSevenRuntimesL1CachedAndImmutable(t *testing.T) {
 		t.Fatalf("expected wizard catalog L1 cache loader called once, got %d", wizardCache.LoadCount())
 	}
 }
+
+type stubActiveReleases struct {
+	releases map[string]string
+	err      error
+}
+
+func (r *stubActiveReleases) GetActiveReleaseID(_ context.Context, appID string) (string, bool, error) {
+	if r.err != nil {
+		return "", false, r.err
+	}
+	rel, ok := r.releases[appID]
+	return rel, ok, nil
+}
+
+func TestProcessControlsResolveActiveReleaseUnit(t *testing.T) {
+	ctx := context.Background()
+	fullPerms := map[string]bool{
+		observability.PermAppsRead:      true,
+		observability.PermAppsLifecycle: true,
+		observability.PermLogsRead:      true,
+	}
+	authz := &stubAuthorizer{
+		scopes: map[string]observability.ScopeFilter{"admin": {All: true}},
+		perms:  map[string]map[string]bool{"admin": fullPerms},
+	}
+	apps := &stubAppLookup{
+		apps: map[string]observability.AppScope{
+			"app_live":  {AppID: "app_live", ZoneID: "zone-1", NodeID: "node-1"}, // UnitName intentionally empty
+			"app_plain": {AppID: "app_plain", ZoneID: "zone-1", NodeID: "node-1"},
+			"app_bad":   {AppID: "app_bad", ZoneID: "zone-1", NodeID: "node-1"},
+		},
+	}
+	activeRels := &stubActiveReleases{
+		releases: map[string]string{
+			"app_live": "rel_42",
+			"app_bad":  "../escape",
+		},
+	}
+	agent := &stubNodeAgent{}
+	svc := observability.NewService(observability.Dependencies{
+		Store:          observability.NewMemoryStore(),
+		Authorizer:     authz,
+		AppLookup:      apps,
+		ActiveReleases: activeRels,
+		Agent:          agent,
+	})
+
+	// 1. Active release exists -> targets app-<appId>-<releaseId>.service.
+	st, err := svc.GetProcessStatus(ctx, "admin", "app_live")
+	if err != nil {
+		t.Fatalf("GetProcessStatus(app_live): %v", err)
+	}
+	if st.UnitName != "app-app_live-rel_42.service" {
+		t.Fatalf("GetProcessStatus unit = %q, want app-app_live-rel_42.service", st.UnitName)
+	}
+	ctrl, err := svc.ControlProcess(ctx, "admin", "app_live", observability.ActionRestart)
+	if err != nil {
+		t.Fatalf("ControlProcess(app_live): %v", err)
+	}
+	if ctrl.UnitName != "app-app_live-rel_42.service" {
+		t.Fatalf("ControlProcess unit = %q, want app-app_live-rel_42.service", ctrl.UnitName)
+	}
+
+	// 2. No active release -> falls back cleanly to app-<appId>.service.
+	stPlain, err := svc.GetProcessStatus(ctx, "admin", "app_plain")
+	if err != nil {
+		t.Fatalf("GetProcessStatus(app_plain): %v", err)
+	}
+	if stPlain.UnitName != "app-app_plain.service" {
+		t.Fatalf("GetProcessStatus fallback unit = %q, want app-app_plain.service", stPlain.UnitName)
+	}
+
+	// 3. Unsafe active release ID -> fails closed to fallback app-<appId>.service.
+	stBad, err := svc.GetProcessStatus(ctx, "admin", "app_bad")
+	if err != nil {
+		t.Fatalf("GetProcessStatus(app_bad): %v", err)
+	}
+	if stBad.UnitName != "app-app_bad.service" {
+		t.Fatalf("GetProcessStatus unsafe release fallback unit = %q, want app-app_bad.service", stBad.UnitName)
+	}
+}

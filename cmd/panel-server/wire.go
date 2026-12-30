@@ -256,9 +256,10 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		Quota:      newAppQuotaAdapter(tenancySvc, tenancyRepo, appsStore),
 		Nodes:      newAppNodeLookupAdapter(nodesSvc, tenancyRepo),
 		Runtimes:   newAppRuntimeCatalogAdapter(runtimesSvc),
-		Cache:      appsCache,
-		TxRunner:   appsTxRunner,
-		Encryptor:  encryptor,
+		Cache:               appsCache,
+		TxRunner:            appsTxRunner,
+		Encryptor:           encryptor,
+		NginxDecommissioner: newAppNginxDecommissionerAdapter(nodesSvc, agentDialer),
 	})
 	// Complete mutual interface binding synchronously before returning App.
 	usageCounter.svc = appsSvc
@@ -289,8 +290,9 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 	obsSvc := observability.NewService(observability.Dependencies{
 		Store:        obsStore,
 		Authorizer:   newObsAuthorizerAdapter(tenancyAuthz),
-		AppLookup:    newObsAppScopeLookupAdapter(appsSvc, appsStore, appsCache),
-		Agent:        newObsNodeAgentAdapter(nodesSvc, agentDialer),
+		AppLookup:      newObsAppScopeLookupAdapter(appsSvc, appsStore, appsCache),
+		ActiveReleases: newObsActiveReleaseLookupAdapter(orchStore),
+		Agent:          newObsNodeAgentAdapter(nodesSvc, agentDialer),
 		Workflows:    newObsWorkflowReaderAdapter(orchStore, workflowsStore),
 		MetricsCache: obsMetricsCache,
 		WizardCache:  obsWizardCache,
