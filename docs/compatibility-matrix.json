@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "updated_at": "2026-12-29T00:00:00Z",
+  "updated_at": "2026-12-30T09:09:46.166823637Z",
   "policy": {
     "host_verified_suites": [
       "unit",
@@ -103,7 +103,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.102810747Z"
     },
     {
       "runtime": "php",
@@ -115,7 +116,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.110041016Z"
     },
     {
       "runtime": "php",
@@ -127,7 +129,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.08858272Z"
     },
     {
       "runtime": "php",
@@ -139,7 +142,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.095604131Z"
     },
     {
       "runtime": "nodejs",
@@ -151,7 +155,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.07432453Z"
     },
     {
       "runtime": "nodejs",
@@ -163,7 +168,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.081544651Z"
     },
     {
       "runtime": "nodejs",
@@ -175,7 +181,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.060169552Z"
     },
     {
       "runtime": "nodejs",
@@ -187,7 +194,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.067238338Z"
     },
     {
       "runtime": "python",
@@ -199,7 +207,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.131403834Z"
     },
     {
       "runtime": "python",
@@ -211,7 +220,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.138463189Z"
     },
     {
       "runtime": "python",
@@ -223,7 +233,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.117159612Z"
     },
     {
       "runtime": "python",
@@ -235,7 +246,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.12440781Z"
     },
     {
       "runtime": "go",
@@ -247,7 +259,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.045784523Z"
     },
     {
       "runtime": "go",
@@ -259,7 +272,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.053162688Z"
     },
     {
       "runtime": "go",
@@ -271,7 +285,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.03118284Z"
     },
     {
       "runtime": "go",
@@ -283,7 +298,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.038264427Z"
     },
     {
       "runtime": "dotnet",
@@ -295,7 +311,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.016877639Z"
     },
     {
       "runtime": "dotnet",
@@ -307,7 +324,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.024126691Z"
     },
     {
       "runtime": "dotnet",
@@ -319,7 +337,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:45.994593639Z"
     },
     {
       "runtime": "dotnet",
@@ -331,7 +350,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.009557111Z"
     },
     {
       "runtime": "static-proxy",
@@ -344,7 +364,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 22.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.159755831Z"
     },
     {
       "runtime": "static-proxy",
@@ -357,7 +378,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Ubuntu 24.04 LTS for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.166823637Z"
     },
     {
       "runtime": "static-proxy",
@@ -370,7 +392,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Debian 12 for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.145837108Z"
     },
     {
       "runtime": "static-proxy",
@@ -383,7 +406,8 @@
       "gates_passed": 0,
       "total_gates": 15,
       "flaky_retries": 0,
-      "status_reason": "Initial release state: host Unit/Integration/BDD/Playwright suites verified; awaiting first clean 15/15 zero-retry nightly VM/systemd run on Rocky Linux 9 (SELinux Enforcing) for Verified promotion."
+      "status_reason": "remains Experimental (nightly CI failure): Nightly docker-systemd 15-gate run failed (testbed_exit=0, run_id=52717789401, commit=0416aa94a36c1d20c486275fd5643bae8743029c)",
+      "last_evaluated_at": "2026-12-30T09:09:46.152788597Z"
     }
   ]
 }
