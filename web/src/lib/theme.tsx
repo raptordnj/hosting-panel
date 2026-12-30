@@ -21,7 +21,7 @@ function readStoredTheme(): Theme {
   } catch {
     // Ignore storage restriction errors in sandboxed/private frames
   }
-  return 'dark';
+  return 'light';
 }
 
 function applyThemeToDocument(theme: Theme): void {
@@ -83,9 +83,9 @@ export function useTheme(): ThemeContextValue {
     // Graceful fallback when a single component is rendered in isolation in unit tests
     return {
       theme: (typeof document !== 'undefined' &&
-      document.documentElement.getAttribute('data-theme') === 'light'
-        ? 'light'
-        : 'dark') as Theme,
+      document.documentElement.getAttribute('data-theme') === 'dark'
+        ? 'dark'
+        : 'light') as Theme,
       setTheme: (next) => {
         applyThemeToDocument(next);
         try {
@@ -97,9 +97,9 @@ export function useTheme(): ThemeContextValue {
       toggleTheme: () => {
         const current =
           typeof document !== 'undefined' &&
-          document.documentElement.getAttribute('data-theme') === 'light'
-            ? 'light'
-            : 'dark';
+          document.documentElement.getAttribute('data-theme') === 'dark'
+            ? 'dark'
+            : 'light';
         const next: Theme = current === 'dark' ? 'light' : 'dark';
         applyThemeToDocument(next);
         try {

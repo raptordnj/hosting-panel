@@ -279,7 +279,7 @@ describe('computeEffectiveScope & ScopeSwitcher (4-scope fail-closed RBAC)', () 
       </QueryClientProvider>,
     );
 
-    expect(screen.getByRole('button', { name: 'Zones & RBAC' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Zones & Access' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Runtimes' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Nodes' })).toBeInTheDocument();
     unmount();
@@ -310,7 +310,7 @@ describe('computeEffectiveScope & ScopeSwitcher (4-scope fail-closed RBAC)', () 
       </QueryClientProvider>,
     );
 
-    expect(screen.queryByRole('button', { name: 'Zones & RBAC' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Zones & Access' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Runtimes' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Nodes' })).not.toBeInTheDocument();
   });

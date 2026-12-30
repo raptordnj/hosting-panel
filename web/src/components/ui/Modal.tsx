@@ -41,34 +41,40 @@ export function Modal({
       aria-label={title ?? 'Dialog'}
     >
       <div
-        className="hp-animate-fade fixed inset-0 bg-black/70 backdrop-blur-xs"
+        className="hp-animate-fade fixed inset-0 bg-black/40 backdrop-blur-[2px] dark:bg-black/65"
         onClick={onClose}
         aria-hidden="true"
       />
       <div
-        className={`hp-animate-slide-up relative z-10 w-full overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl ${maxWidthClassName}`}
+        className={`hp-animate-slide-up relative z-10 w-full overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] shadow-[var(--hp-shadow-overlay)] ${maxWidthClassName}`}
       >
         {(title || description) && (
-          <div className="flex items-start justify-between gap-4 border-b border-slate-800/90 px-5 py-4">
+          <div className="flex items-start justify-between gap-4 border-b border-[var(--hp-border)] px-6 py-4">
             <div className="min-w-0">
-              {title && <h2 className="text-base font-semibold text-slate-100">{title}</h2>}
-              {description && <p className="mt-0.5 text-xs text-slate-400">{description}</p>}
+              {title && (
+                <h2 className="text-base font-semibold text-[var(--hp-text-strong)]">{title}</h2>
+              )}
+              {description && (
+                <p className="mt-1 text-xs leading-relaxed text-[var(--hp-text-secondary)]">
+                  {description}
+                </p>
+              )}
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close modal"
-              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100"
+              className="rounded-lg p-1.5 text-[var(--hp-text-secondary)] transition-colors hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         )}
 
-        <div className="max-h-[75vh] overflow-y-auto p-5">{children}</div>
+        <div className="max-h-[75vh] overflow-y-auto p-6">{children}</div>
 
         {footer && (
-          <div className="flex items-center justify-end gap-2 border-t border-slate-800/90 bg-slate-950/40 px-5 py-3.5">
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--hp-border)] bg-[var(--hp-elevated)] px-6 py-4">
             {footer}
           </div>
         )}

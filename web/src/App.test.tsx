@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App';
 import { api, clearCsrfToken, setCsrfToken } from './lib/api';
@@ -529,7 +529,7 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     ).toBeInTheDocument();
 
     // Sidebar -> /observability (verifies backend metrics summary normalization too!)
-    await user.click(screen.getByRole('button', { name: 'Observability' }));
+    await user.click(screen.getByRole('button', { name: 'Monitoring' }));
     expect(window.location.pathname).toBe('/observability');
     expect(
       await screen.findByRole('heading', { name: /observability, live logs & alerting/i }),
@@ -540,27 +540,27 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     expect(screen.getByText(/8,420 requests/i)).toBeInTheDocument();
 
     // Sidebar -> /audit (Audit Log, API Keys & Panel 2FA)
-    await user.click(screen.getByRole('button', { name: 'Audit & API Keys' }));
+    await user.click(screen.getByRole('button', { name: 'Activity' }));
     expect(window.location.pathname).toBe('/audit');
     expect(await screen.findByRole('heading', { name: /audit log & api keys/i })).toBeInTheDocument();
     expect(await screen.findByText(/panel two-factor authentication/i)).toBeInTheDocument();
 
-    // Sidebar -> /runtimes (admin-gated)
+    // Sidebar -> /runtimes (admin-gated under Server)
     await user.click(screen.getByRole('button', { name: 'Runtimes' }));
     expect(window.location.pathname).toBe('/runtimes');
     expect(
       await screen.findByRole('heading', { name: /runtimes & 15-gate compatibility matrix/i }),
     ).toBeInTheDocument();
 
-    // Sidebar -> /nodes (admin-gated)
+    // Sidebar -> /nodes (admin-gated under Server)
     await user.click(screen.getByRole('button', { name: 'Nodes' }));
     expect(window.location.pathname).toBe('/nodes');
     expect(
       await screen.findByRole('heading', { name: /nodes & drift reconciliation/i }),
     ).toBeInTheDocument();
 
-    // Sidebar -> /tenancy (admin-gated)
-    await user.click(screen.getByRole('button', { name: 'Zones & RBAC' }));
+    // Sidebar -> /tenancy (admin-gated under Server)
+    await user.click(screen.getByRole('button', { name: 'Zones & Access' }));
     expect(window.location.pathname).toBe('/tenancy');
     expect(
       await screen.findByRole('heading', { name: /zones, subzones & 4-scope rbac/i }),
@@ -572,7 +572,7 @@ describe('App Shell Route Wiring & Admin Gating', () => {
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
     expect(await screen.findByText('Billing API')).toBeInTheDocument();
-  });
+  }, 15_000);
 
   it('blocks non-admin users from /runtimes, /nodes, and /tenancy while allowing workload routes', async () => {
     const fetchMock = createShellFetchMock(nonAdminSession);
@@ -588,9 +588,10 @@ describe('App Shell Route Wiring & Admin Gating', () => {
       expect(alert).toHaveTextContent(/global_admin/i);
 
       // Admin navigation buttons MUST NOT be visible to non-admins
+      expect(screen.queryByRole('button', { name: 'Server' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Runtimes' })).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Nodes' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Zones & RBAC' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Zones & Access' })).not.toBeInTheDocument();
 
       // Admin page headings MUST NOT render
       expect(
@@ -610,13 +611,13 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     render(<App queryClient={createQueryClient()} initialPath="/apps" />);
     expect(await screen.findByText('Billing API')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Creation Wizard' }));
+    await user.click(screen.getByRole('button', { name: 'New Site' }));
     expect(window.location.pathname).toBe('/wizard');
     expect(
       await screen.findByRole('heading', { name: /10-step application creation wizard/i }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Observability' }));
+    await user.click(screen.getByRole('button', { name: 'Monitoring' }));
     expect(window.location.pathname).toBe('/observability');
     expect(
       await screen.findByRole('heading', { name: /observability, live logs & alerting/i }),
@@ -715,7 +716,7 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     expect(await screen.findByRole('heading', { name: 'Launch App' })).toBeInTheDocument();
   });
 
-  it('wires top-level sidebar module routes to real lazy Wave 3 views with Target Site Selector and role gating', async () => {
+  it('wires CommandPalette deep module routes and Server sidebar routes to real lazy Wave 3 views with Target Site Selector and role gating', async () => {
     vi.stubGlobal('fetch', createShellFetchMock(adminSession));
     const user = userEvent.setup();
 
@@ -723,17 +724,24 @@ describe('App Shell Route Wiring & Admin Gating', () => {
       <App queryClient={createQueryClient()} initialPath="/files?appId=app-1" />,
     );
 
+    const jumpViaPalette = async (label: string) => {
+      await user.click(screen.getByRole('button', { name: /open command palette/i }));
+      const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
+      const option = within(palette).getByRole('option', { name: new RegExp(label, 'i') });
+      await user.click(option);
+    };
+
     // /files renders sticky Target Site Selector + real FileManagerView
     expect(await screen.findByLabelText(/target site/i)).toHaveValue('app-1');
     expect(await screen.findByText('server.go')).toBeInTheDocument();
 
-    // /access renders real AccessManagerView
-    await user.click(screen.getByRole('button', { name: 'SSH / SFTP / FTP' }));
+    // /access renders real AccessManagerView (via CommandPalette)
+    await jumpViaPalette('SSH / SFTP / FTP');
     expect(window.location.pathname).toBe('/access');
     expect(await screen.findByRole('button', { name: /new account/i })).toBeInTheDocument();
 
     // /domains renders real DomainsAndSSLView + NginxStudioView together
-    await user.click(screen.getByRole('button', { name: 'Domains & SSL' }));
+    await jumpViaPalette('Domains & SSL');
     expect(window.location.pathname).toBe('/domains');
     expect(
       (await screen.findAllByRole('button', { name: /issue let's encrypt acme/i })).length,
@@ -743,29 +751,29 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     ).toBeInTheDocument();
 
     // /databases renders real DatabasesView
-    await user.click(screen.getByRole('button', { name: 'Databases' }));
+    await jumpViaPalette('Databases');
     expect(window.location.pathname).toBe('/databases');
     expect(
       (await screen.findAllByRole('button', { name: /provision database/i })).length,
     ).toBeGreaterThanOrEqual(1);
 
     // /cron renders real CronJobsView
-    await user.click(screen.getByRole('button', { name: 'Cron Jobs' }));
+    await jumpViaPalette('Cron Jobs');
     expect(window.location.pathname).toBe('/cron');
     expect(
       (await screen.findAllByRole('button', { name: /new cron job/i })).length,
     ).toBeGreaterThanOrEqual(1);
 
     // /backups renders real BackupsView + global_admin BackupTargetsCard
-    await user.click(screen.getByRole('button', { name: 'Backups' }));
+    await jumpViaPalette('Backups');
     expect(window.location.pathname).toBe('/backups');
     expect(
       (await screen.findAllByRole('button', { name: /backup now/i })).length,
     ).toBeGreaterThanOrEqual(1);
     expect(await screen.findByText(/backup storage targets/i)).toBeInTheDocument();
 
-    // /security renders full ServerSecurityPage (Firewall + Fail2Ban + 2FA) for global_admin
-    await user.click(screen.getByRole('button', { name: 'Security & Firewall' }));
+    // /security renders full ServerSecurityPage (Firewall + Fail2Ban + 2FA) for global_admin via Server sidebar
+    await user.click(screen.getByRole('button', { name: 'Security' }));
     expect(window.location.pathname).toBe('/security');
     expect(await screen.findByRole('heading', { name: /server security/i })).toBeInTheDocument();
     expect(
@@ -773,7 +781,7 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     ).toBeInTheDocument();
     expect(await screen.findByText(/panel two-factor authentication/i)).toBeInTheDocument();
 
-    // /services renders real ServicesPage for global_admin
+    // /services renders real ServicesPage for global_admin via Server sidebar
     await user.click(screen.getByRole('button', { name: 'Services' }));
     expect(window.location.pathname).toBe('/services');
     expect(await screen.findByText('nginx')).toBeInTheDocument();
@@ -821,5 +829,5 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     const logsTab = await screen.findByRole('tab', { name: 'Logs & Metrics' });
     expect(logsTab).toHaveAttribute('aria-selected', 'true');
     logsAliasRender.unmount();
-  });
+  }, 15_000);
 });

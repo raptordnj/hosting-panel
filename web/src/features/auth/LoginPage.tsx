@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from 'react';
-import { Lock, Mail, Server, ShieldCheck } from 'lucide-react';
-import { api } from '../../lib/api';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { KeyRound, Lock, Mail, Server, ShieldCheck } from 'lucide-react';
+import { ApiError, api } from '../../lib/api';
 import { queryKeys, useApiMutation } from '../../lib/queryClient';
+import type { LoginRequest } from '../../lib/types';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { ThemeToggle } from '../../components/ui';
 
@@ -9,63 +10,116 @@ export interface LoginPageProps {
   onLoginSuccess?: () => void;
 }
 
+type LoginPayload = LoginRequest & { totp_code?: string };
+
+function isTwoFactorChallengeError(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 401) {
+    return false;
+  }
+  const combined = `${err.title} ${err.detail} ${err.message}`.toLowerCase();
+  return combined.includes('two-factor');
+}
+
 export function LoginPage({ onLoginSuccess }: LoginPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [showTwoFactor, setShowTwoFactor] = useState(false);
+  const [twoFactorPrompted, setTwoFactorPrompted] = useState(false);
+  const totpInputRef = useRef<HTMLInputElement | null>(null);
 
   const loginMutation = useApiMutation({
-    mutationFn: () => api.auth.login({ email: email.trim(), password }),
+    mutationFn: (payload: LoginPayload) => api.auth.login(payload),
     invalidateKeys: [queryKeys.auth.session],
     onSuccess: () => {
       onLoginSuccess?.();
     },
+    onError: (err, variables) => {
+      if (isTwoFactorChallengeError(err)) {
+        const hadCode = Boolean(variables.totp_code && variables.totp_code.trim().length > 0);
+        setShowTwoFactor(true);
+        setTwoFactorPrompted(!hadCode);
+      }
+    },
   });
+
+  useEffect(() => {
+    if (showTwoFactor) {
+      totpInputRef.current?.focus();
+    }
+  }, [showTwoFactor]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password) return;
-    loginMutation.mutate();
+    if (showTwoFactor && !totpCode.trim()) return;
+
+    const payload: LoginPayload = {
+      email: email.trim(),
+      password,
+      ...(totpCode.trim() ? { totp_code: totpCode.trim() } : {}),
+    };
+    loginMutation.mutate(payload);
   };
 
-  return (
-    <div className="hp-bg-grid relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-950 px-4 py-12">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(14,165,233,0.16),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(99,102,241,0.12),_transparent_50%)]"
-      />
+  const visibleError =
+    twoFactorPrompted && isTwoFactorChallengeError(loginMutation.error)
+      ? null
+      : loginMutation.error;
 
-      <div className="absolute right-4 top-4 z-10">
+  const canSubmit =
+    !loginMutation.isPending &&
+    Boolean(email.trim()) &&
+    Boolean(password) &&
+    (!showTwoFactor || Boolean(totpCode.trim()));
+
+  return (
+    <div className="relative flex min-h-screen items-center justify-center bg-[var(--hp-canvas)] px-4 py-12 text-[var(--hp-text)]">
+      <div className="absolute right-5 top-5 z-10">
         <ThemeToggle />
       </div>
 
-      <main className="relative w-full max-w-md space-y-6 rounded-2xl border border-slate-800/90 bg-slate-900/90 p-8 shadow-2xl backdrop-blur">
+      <main className="w-full max-w-[420px] space-y-6 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8 shadow-[var(--hp-shadow-card)] sm:p-10">
         <div className="space-y-3 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-sky-500/35 bg-gradient-to-br from-sky-500/20 to-indigo-500/15 text-sky-400 shadow-sm">
-            <Server className="h-6 w-6" aria-hidden="true" />
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent)]">
+            <Server className="h-5 w-5" aria-hidden="true" />
           </div>
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-slate-50">
+          <div className="space-y-1">
+            <h1 className="text-xl font-semibold tracking-tight text-[var(--hp-text-strong)]">
               Hosting Panel
             </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Multi-Runtime Control Plane Authentication
+            <p className="text-sm text-[var(--hp-text-secondary)]">
+              Sign in to manage your sites and servers
             </p>
           </div>
         </div>
 
-        <ErrorBanner error={loginMutation.error} title="Authentication Failed" />
+        <ErrorBanner error={visibleError} title="Authentication Failed" />
+
+        {showTwoFactor && twoFactorPrompted && (
+          <div
+            role="status"
+            className="hp-animate-slide-up flex items-start gap-2.5 rounded-xl border border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] px-3.5 py-3 text-xs leading-relaxed text-[var(--hp-accent-text)]"
+          >
+            <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hp-accent)]" aria-hidden="true" />
+            <span>
+              Two-factor authentication is enabled on this account. Enter your 6-digit authenticator
+              code or a recovery code to continue.
+            </span>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div className="space-y-1.5">
             <label
               htmlFor="login-email"
-              className="block text-xs font-medium uppercase tracking-wider text-slate-300"
+              className="block text-xs font-medium text-[var(--hp-text)]"
             >
               Email Address
             </label>
             <div className="relative">
               <Mail
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-text-muted)]"
                 aria-hidden="true"
               />
               <input
@@ -75,9 +129,16 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
                 autoComplete="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (showTwoFactor) {
+                    setShowTwoFactor(false);
+                    setTwoFactorPrompted(false);
+                    setTotpCode('');
+                  }
+                }}
                 placeholder="admin@example.com"
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950/90 py-2.5 pl-10 pr-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                className="w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] py-2.5 pl-10 pr-3.5 text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] transition-colors focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]"
               />
             </div>
           </div>
@@ -85,13 +146,13 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
           <div className="space-y-1.5">
             <label
               htmlFor="login-password"
-              className="block text-xs font-medium uppercase tracking-wider text-slate-300"
+              className="block text-xs font-medium text-[var(--hp-text)]"
             >
               Password
             </label>
             <div className="relative">
               <Lock
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500"
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-text-muted)]"
                 aria-hidden="true"
               />
               <input
@@ -103,27 +164,60 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950/90 py-2.5 pl-10 pr-3 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                className="w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] py-2.5 pl-10 pr-3.5 text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] transition-colors focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]"
               />
             </div>
           </div>
 
+          {showTwoFactor && (
+            <div className="hp-animate-slide-up space-y-1.5">
+              <label
+                htmlFor="login-totp"
+                className="block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Authenticator or Recovery Code
+              </label>
+              <div className="relative">
+                <KeyRound
+                  className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-text-muted)]"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={totpInputRef}
+                  id="login-totp"
+                  name="totp_code"
+                  type="text"
+                  autoComplete="one-time-code"
+                  required
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  placeholder="123456 or recovery code"
+                  className="hp-num w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] py-2.5 pl-10 pr-3.5 font-mono text-sm text-[var(--hp-text-strong)] placeholder:font-sans placeholder:text-[var(--hp-text-muted)] transition-colors focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]"
+                />
+              </div>
+            </div>
+          )}
+
           <button
             type="submit"
-            disabled={loginMutation.isPending || !email.trim() || !password}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-sm font-semibold text-slate-950 shadow-sm transition-colors hover:bg-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/50 disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={!canSubmit}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--hp-accent)] px-4 py-2.5 text-sm font-medium text-white shadow-[var(--hp-shadow-xs)] transition-colors hover:bg-[var(--hp-accent-hover)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-            {loginMutation.isPending ? 'Signing in…' : 'Sign In'}
+            {loginMutation.isPending
+              ? 'Signing in…'
+              : showTwoFactor
+                ? 'Verify & Sign In'
+                : 'Sign In'}
           </button>
         </form>
 
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-slate-800/80 pt-4 font-mono text-[11px] text-slate-500">
-          <span>HttpOnly sessions</span>
-          <span>·</span>
+        <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 border-t border-[var(--hp-border)] pt-4 text-[11px] text-[var(--hp-text-secondary)]">
+          <span>Encrypted sessions</span>
+          <span aria-hidden="true">·</span>
           <span>CSRF protected</span>
-          <span>·</span>
-          <span>no-store auth</span>
+          <span aria-hidden="true">·</span>
+          <span>2FA ready</span>
         </div>
       </main>
     </div>

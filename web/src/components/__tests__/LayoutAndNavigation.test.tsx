@@ -31,6 +31,17 @@ const zoneAlpha: Zone = {
   updated_at: '2026-12-29T00:00:00Z',
 };
 
+const zoneBeta: Zone = {
+  id: 'zone-beta',
+  slug: 'beta',
+  name: 'Beta Staging',
+  status: 'active',
+  allowed_domains: ['beta.example'],
+  quota: { max_apps: 10, cpu_millicores: 4000, memory_mb: 8192, disk_gb: 100 },
+  created_at: '2026-12-29T00:00:00Z',
+  updated_at: '2026-12-29T00:00:00Z',
+};
+
 const subzoneBilling: Subzone = {
   id: 'sub-billing',
   zone_id: 'zone-alpha',
@@ -99,6 +110,15 @@ const zoneOnlyBinding: RoleBinding = {
   created_at: '2026-12-29T00:00:00Z',
 };
 
+const zoneOnlyBetaBinding: RoleBinding = {
+  id: 'rb-zo-beta',
+  user_id: 'u-ops',
+  scope_type: 'zone_only',
+  zone_id: 'zone-beta',
+  role: 'operator',
+  created_at: '2026-12-29T00:00:00Z',
+};
+
 function ScopeReadout() {
   const { activeScope } = useScope();
   return <div data-testid="active-scope-json">{JSON.stringify(activeScope)}</div>;
@@ -112,7 +132,7 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
     vi.restoreAllMocks();
   });
 
-  it('Layout renders sidebar, breadcrumbs, Ctrl+K CommandPalette toggle, sidebar collapse, and sign out', async () => {
+  it('Layout renders 5-item calm sidebar, collapsible Server sub-nav, breadcrumbs, Ctrl+K CommandPalette, sidebar collapse, human role label, and sign out', async () => {
     const user = userEvent.setup();
     const onNavigate = vi.fn();
     const onNavigatePath = vi.fn();
@@ -134,7 +154,7 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
     const queryClient = createQueryClient();
 
     render(
-      <ThemeProvider initialTheme="dark">
+      <ThemeProvider initialTheme="light">
         <QueryClientProvider client={queryClient}>
           <ScopeProvider
             userId={adminSession.user_id}
@@ -146,7 +166,7 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
               session={adminSession}
               activeRoute="apps"
               breadcrumbs={[
-                { label: 'Hosting', path: '/apps' },
+                { label: 'Sites', path: '/apps' },
                 { label: 'Marketing Web' },
               ]}
               onNavigate={onNavigate}
@@ -159,26 +179,47 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
       </ThemeProvider>,
     );
 
-    // Admin sees Administration group + active route aria-current
+    // 5-item calm sidebar + New Site CTA + collapsible Server sub-nav for admins
     const primaryNav = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(primaryNav).getByRole('button', { name: 'Sites & Apps' })).toHaveAttribute(
+    expect(within(primaryNav).getByRole('button', { name: 'Overview' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Sites' })).toHaveAttribute(
       'aria-current',
       'page',
     );
-    expect(within(primaryNav).getByRole('button', { name: 'Runtimes' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'New Site' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Monitoring' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Activity' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Server' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
     expect(within(primaryNav).getByRole('button', { name: 'Nodes' })).toBeInTheDocument();
-    expect(within(primaryNav).getByRole('button', { name: 'Zones & RBAC' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Runtimes' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Services' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Security' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Zones & Access' })).toBeInTheDocument();
     expect(screen.getByText('Workspace Body')).toBeInTheDocument();
+
+    // Human-readable role label in footer
+    expect(screen.getByText('Administrator')).toBeInTheDocument();
+
+    // Collapsing & re-expanding Server group
+    await user.click(within(primaryNav).getByRole('button', { name: 'Server' }));
+    expect(within(primaryNav).queryByRole('button', { name: 'Nodes' })).not.toBeInTheDocument();
+    await user.click(within(primaryNav).getByRole('button', { name: 'Server' }));
+    expect(within(primaryNav).getByRole('button', { name: 'Nodes' })).toBeInTheDocument();
 
     // Custom breadcrumbs render and clickable ancestor calls onNavigatePath
     const breadcrumbNav = screen.getByRole('navigation', { name: 'Breadcrumb' });
     expect(within(breadcrumbNav).getByRole('heading', { name: 'Marketing Web' })).toBeInTheDocument();
-    await user.click(within(breadcrumbNav).getByRole('button', { name: 'Hosting' }));
+    await user.click(within(breadcrumbNav).getByRole('button', { name: 'Sites' }));
     expect(onNavigatePath).toHaveBeenCalledWith('/apps');
 
-    // Clicking sidebar item calls onNavigate
-    await user.click(within(primaryNav).getByRole('button', { name: 'Backups' }));
-    expect(onNavigate).toHaveBeenCalledWith('backups');
+    // Clicking sidebar items calls onNavigate
+    await user.click(within(primaryNav).getByRole('button', { name: 'New Site' }));
+    expect(onNavigate).toHaveBeenCalledWith('wizard');
+    await user.click(within(primaryNav).getByRole('button', { name: 'Monitoring' }));
+    expect(onNavigate).toHaveBeenCalledWith('observability');
 
     // Collapse & expand sidebar persists in localStorage
     await user.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
@@ -205,7 +246,7 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
     });
   });
 
-  it('Layout hides Administration nav items for non-admin scoped users', () => {
+  it('Layout hides Server admin group for non-admin scoped users and displays Team Member label', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({ items: sampleApps }));
     const queryClient = createQueryClient();
 
@@ -217,7 +258,7 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
     };
 
     render(
-      <ThemeProvider initialTheme="dark">
+      <ThemeProvider initialTheme="light">
         <QueryClientProvider client={queryClient}>
           <ScopeProvider
             userId={scopedSession.user_id}
@@ -225,11 +266,7 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
             initialZones={[zoneAlpha]}
             initialSubzones={[subzoneBilling]}
           >
-            <Layout
-              session={scopedSession}
-              activeRoute="dashboard"
-              onNavigate={vi.fn()}
-            >
+            <Layout session={scopedSession} activeRoute="dashboard" onNavigate={vi.fn()}>
               <div>Scoped View</div>
             </Layout>
           </ScopeProvider>
@@ -238,18 +275,37 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
     );
 
     const primaryNav = screen.getByRole('navigation', { name: 'Primary' });
-    expect(within(primaryNav).getByRole('button', { name: 'Sites & Apps' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Sites' })).toBeInTheDocument();
+    expect(within(primaryNav).queryByRole('button', { name: 'Server' })).not.toBeInTheDocument();
     expect(within(primaryNav).queryByRole('button', { name: 'Runtimes' })).not.toBeInTheDocument();
     expect(within(primaryNav).queryByRole('button', { name: 'Nodes' })).not.toBeInTheDocument();
-    expect(within(primaryNav).queryByRole('button', { name: 'Zones & RBAC' })).not.toBeInTheDocument();
-    expect(screen.getByText('scoped')).toBeInTheDocument();
+    expect(within(primaryNav).queryByRole('button', { name: 'Zones & Access' })).not.toBeInTheDocument();
+    expect(screen.getByText('Team Member')).toBeInTheDocument();
   });
 
-  it('ScopeSwitcher switches global/zone/subzone scopes and enforces zone_only isolation', async () => {
+  it('ScopeSwitcher auto-hides for single-zone users without subzones, switches scopes when multiple exist, and enforces zone_only isolation', async () => {
     const user = userEvent.setup();
     const queryClient = createQueryClient();
 
+    // Auto-hidden when user has <= 1 visible zone and 0 visible subzones
     const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <ScopeProvider
+          userId="u-single"
+          initialBindings={adminSession.role_bindings}
+          initialZones={[zoneAlpha]}
+          initialSubzones={[]}
+        >
+          <ScopeSwitcher />
+          <ScopeReadout />
+        </ScopeProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByLabelText('Active Scope')).not.toBeInTheDocument();
+
+    // Visible when subzones exist (admin sees Global, Zone Cascade, Subzone)
+    rerender(
       <QueryClientProvider client={queryClient}>
         <ScopeProvider
           userId="u-admin"
@@ -279,13 +335,13 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
       JSON.stringify({ kind: 'subzone', zoneId: 'zone-alpha', subzoneId: 'sub-billing' }),
     );
 
-    // Rerender with zone_only user: no All Scopes, Direct Only label, and NO child subzone leaked
+    // Rerender with multi-zone zone_only user: visible (2 zones), no All Scopes, Direct Only label, and NO child subzone leaked
     rerender(
       <QueryClientProvider client={queryClient}>
         <ScopeProvider
           userId="u-ops"
-          initialBindings={[zoneOnlyBinding]}
-          initialZones={[zoneAlpha]}
+          initialBindings={[zoneOnlyBinding, zoneOnlyBetaBinding]}
+          initialZones={[zoneAlpha, zoneBeta]}
           initialSubzones={[subzoneBilling]}
         >
           <ScopeSwitcher />
@@ -300,6 +356,9 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
     expect(screen.queryByRole('option', { name: /Billing/i })).not.toBeInTheDocument();
     expect(
       screen.getByRole('option', { name: 'Zone: Alpha Prod (Direct Only)' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('option', { name: 'Zone: Beta Staging (Direct Only)' }),
     ).toBeInTheDocument();
 
     // No assigned scopes state
@@ -324,7 +383,7 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
     const onNavigatePath = vi.fn();
 
     render(
-      <ThemeProvider initialTheme="dark">
+      <ThemeProvider initialTheme="light">
         <CommandPalette
           open
           onClose={onClose}
@@ -396,21 +455,29 @@ describe('Layout, ScopeSwitcher, CommandPalette, ErrorBanner & StatusBadge', () 
     expect(screen.getByRole('alert')).toHaveTextContent('Raw string error');
   });
 
-  it('StatusBadge renders semantic styles, custom labels, and fallback styling', () => {
+  it('StatusBadge renders human-readable labels, semantic styles, custom labels, and fallback styling', () => {
     const { rerender } = render(<StatusBadge status="active" />);
-    let badge = screen.getByText('active');
+    let badge = screen.getByText('Running').closest('span[title="active"]')!;
     expect(badge.className).toContain('text-emerald-300');
 
-    rerender(<StatusBadge status="CRASH_LOOP_BACKOFF" label="Crash Loop" />);
-    badge = screen.getByText('Crash Loop');
-    expect(badge.className).toContain('text-rose-200');
+    rerender(<StatusBadge status="stopped" />);
+    badge = screen.getByText('Stopped').closest('span[title="stopped"]')!;
+    expect(badge.className).toContain('text-slate-300');
+
+    rerender(<StatusBadge status="provisioning" />);
+    badge = screen.getByText('Deploying').closest('span[title="provisioning"]')!;
+    expect(badge.className).toContain('text-sky-300');
 
     rerender(<StatusBadge status="degraded" />);
-    badge = screen.getByText('degraded');
+    badge = screen.getByText('Attention').closest('span[title="degraded"]')!;
     expect(badge.className).toContain('text-amber-300');
 
+    rerender(<StatusBadge status="CRASH_LOOP_BACKOFF" label="Crash Loop" />);
+    badge = screen.getByText('Crash Loop').parentElement!;
+    expect(badge.className).toContain('text-rose-300');
+
     rerender(<StatusBadge status="custom_unknown_state" />);
-    badge = screen.getByText('custom_unknown_state');
+    badge = screen.getByText('custom_unknown_state').closest('span[title="custom_unknown_state"]')!;
     expect(badge.className).toContain('text-slate-300');
   });
 });

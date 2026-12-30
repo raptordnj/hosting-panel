@@ -14,17 +14,17 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-sky-500 text-slate-950 font-semibold shadow-sm hover:bg-sky-400 focus-visible:ring-sky-400/50',
+    'bg-[var(--hp-accent)] text-white font-medium shadow-[var(--hp-shadow-xs)] hover:bg-[var(--hp-accent-hover)] focus-visible:ring-[var(--hp-ring)]',
   secondary:
-    'border border-slate-700/80 bg-slate-900 text-slate-200 hover:border-slate-600 hover:bg-slate-800 hover:text-slate-50 focus-visible:ring-sky-500/40',
+    'border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] shadow-[var(--hp-shadow-xs)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)] focus-visible:ring-[var(--hp-ring)]',
   outline:
-    'border border-slate-700/70 bg-transparent text-slate-300 hover:border-slate-500 hover:bg-slate-800/60 hover:text-slate-100 focus-visible:ring-sky-500/40',
+    'border border-[var(--hp-border-strong)] bg-transparent text-[var(--hp-text)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)] focus-visible:ring-[var(--hp-ring)]',
   ghost:
-    'bg-transparent text-slate-300 hover:bg-slate-800/70 hover:text-slate-100 focus-visible:ring-sky-500/40',
+    'bg-transparent text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)] focus-visible:ring-[var(--hp-ring)]',
   danger:
-    'border border-rose-500/35 bg-rose-500/12 text-rose-300 hover:bg-rose-500/20 focus-visible:ring-rose-500/40',
+    'border border-rose-500/25 bg-rose-500/10 text-rose-300 hover:bg-rose-500/15 focus-visible:ring-rose-500/30',
   success:
-    'border border-emerald-500/35 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20 focus-visible:ring-emerald-500/40',
+    'border border-emerald-500/25 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/15 focus-visible:ring-emerald-500/30',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

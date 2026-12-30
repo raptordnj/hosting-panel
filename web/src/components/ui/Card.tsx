@@ -18,10 +18,10 @@ export function Card({
     <div
       className={`rounded-xl border transition-colors ${
         elevated
-          ? 'border-slate-700/70 bg-slate-800/70 shadow-sm'
-          : 'border-slate-800/90 bg-slate-900/75 shadow-sm'
-      } ${interactive ? 'hover:border-slate-600/80' : ''} ${
-        padded ? 'p-5' : ''
+          ? 'border-[var(--hp-border-strong)] bg-[var(--hp-elevated)] shadow-[var(--hp-shadow-xs)]'
+          : 'border-[var(--hp-border)] bg-[var(--hp-surface)] shadow-[var(--hp-shadow-card)]'
+      } ${interactive ? 'hover:border-[var(--hp-border-strong)]' : ''} ${
+        padded ? 'p-5 sm:p-6' : ''
       } ${className}`.trim()}
       {...rest}
     >
@@ -52,10 +52,12 @@ export function CardHeader({
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           {icon}
-          <h3 className="text-sm font-semibold tracking-tight text-slate-100">{title}</h3>
+          <h3 className="text-[15px] font-semibold tracking-tight text-[var(--hp-text-strong)]">
+            {title}
+          </h3>
           {badge}
         </div>
-        {description && <p className="text-xs text-slate-400">{description}</p>}
+        {description && <p className="text-xs leading-relaxed text-[var(--hp-text-secondary)]">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </div>
@@ -81,7 +83,7 @@ export function CardFooter({
 }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
-      className={`mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-3.5 ${className}`.trim()}
+      className={`mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--hp-border)] pt-4 ${className}`.trim()}
       {...rest}
     >
       {children}

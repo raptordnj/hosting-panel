@@ -67,6 +67,103 @@ describe('LoginPage & SessionGuard', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.auth.session });
   });
 
+  it('reveals Authenticator / Recovery Code input on 2FA-required 401 and submits totp_code', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            type: 'about:blank',
+            title: 'Unauthorized',
+            status: 401,
+            detail: 'two-factor authentication code required or invalid',
+          },
+          401,
+          'application/problem+json',
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            type: 'about:blank',
+            title: 'Unauthorized',
+            status: 401,
+            detail: 'two-factor authentication code required or invalid',
+          },
+          401,
+          'application/problem+json',
+        ),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          user: {
+            id: 'u-2fa',
+            email: 'totp@hosting.local',
+            display_name: 'Secured Admin',
+            status: 'active',
+            created_at: '2026-12-29T00:00:00Z',
+            updated_at: '2026-12-29T00:00:00Z',
+          },
+          session_id: 'sess-2fa',
+          csrf_token: 'csrf-from-2fa',
+          expires_at: '2026-12-30T00:00:00Z',
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const queryClient = createQueryClient();
+    const onSuccess = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <LoginPage onLoginSuccess={onSuccess} />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.queryByLabelText(/authenticator or recovery code/i)).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/email/i), 'totp@hosting.local');
+    await user.type(screen.getByLabelText(/password/i), 'super-secret-pass');
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+    // Calm 2FA prompt & TOTP input appear automatically
+    const totpInput = await screen.findByLabelText(/authenticator or recovery code/i);
+    expect(totpInput).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/two-factor authentication is enabled/i);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    // Submitting an invalid TOTP code surfaces the RFC 9457 error alert
+    await user.type(totpInput, '000000');
+    await user.click(screen.getByRole('button', { name: /verify & sign in/i }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/two-factor authentication code required or invalid/i);
+
+    // Submitting a valid TOTP code succeeds with { email, password, totp_code }
+    await user.clear(totpInput);
+    await user.type(totpInput, '482910');
+    await user.click(screen.getByRole('button', { name: /verify & sign in/i }));
+
+    await waitFor(() => {
+      expect(onSuccess).toHaveBeenCalledTimes(1);
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const [, firstInit] = fetchMock.mock.calls[0];
+    expect(JSON.parse(String(firstInit?.body))).toEqual({
+      email: 'totp@hosting.local',
+      password: 'super-secret-pass',
+    });
+
+    const [, thirdInit] = fetchMock.mock.calls[2];
+    expect(JSON.parse(String(thirdInit?.body))).toEqual({
+      email: 'totp@hosting.local',
+      password: 'super-secret-pass',
+      totp_code: '482910',
+    });
+    expect(getCsrfToken()).toBe('csrf-from-2fa');
+  });
+
   it('displays RFC 9457 Unauthorized error when credentials are rejected', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
       jsonResponse(

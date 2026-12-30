@@ -29,23 +29,7 @@ describe('ThemeProvider & useTheme', () => {
     document.documentElement.style.colorScheme = '';
   });
 
-  it('defaults to dark theme when localStorage is empty and syncs documentElement + localStorage', () => {
-    render(
-      <ThemeProvider>
-        <ThemeConsumer />
-      </ThemeProvider>,
-    );
-
-    expect(screen.getByTestId('current-theme')).toHaveTextContent('dark');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(document.documentElement.style.colorScheme).toBe('dark');
-    expect(window.localStorage.getItem('hosting-panel:theme')).toBe('dark');
-  });
-
-  it('hydrates stored light theme from localStorage on initial mount', () => {
-    window.localStorage.setItem('hosting-panel:theme', 'light');
-
+  it('defaults to light theme when localStorage is empty and syncs documentElement + localStorage', () => {
     render(
       <ThemeProvider>
         <ThemeConsumer />
@@ -56,9 +40,25 @@ describe('ThemeProvider & useTheme', () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
     expect(document.documentElement.style.colorScheme).toBe('light');
+    expect(window.localStorage.getItem('hosting-panel:theme')).toBe('light');
   });
 
-  it('falls back to dark when localStorage contains an invalid theme value', () => {
+  it('hydrates stored dark theme from localStorage on initial mount', () => {
+    window.localStorage.setItem('hosting-panel:theme', 'dark');
+
+    render(
+      <ThemeProvider>
+        <ThemeConsumer />
+      </ThemeProvider>,
+    );
+
+    expect(screen.getByTestId('current-theme')).toHaveTextContent('dark');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(document.documentElement.style.colorScheme).toBe('dark');
+  });
+
+  it('falls back to light when localStorage contains an invalid theme value', () => {
     window.localStorage.setItem('hosting-panel:theme', 'solarized');
 
     render(
@@ -67,29 +67,14 @@ describe('ThemeProvider & useTheme', () => {
       </ThemeProvider>,
     );
 
-    expect(screen.getByTestId('current-theme')).toHaveTextContent('dark');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
-    expect(document.documentElement.classList.contains('dark')).toBe(true);
-    expect(window.localStorage.getItem('hosting-panel:theme')).toBe('dark');
-  });
-
-  it('respects explicit initialTheme prop over stored localStorage value', () => {
-    window.localStorage.setItem('hosting-panel:theme', 'dark');
-
-    render(
-      <ThemeProvider initialTheme="light">
-        <ThemeConsumer />
-      </ThemeProvider>,
-    );
-
     expect(screen.getByTestId('current-theme')).toHaveTextContent('light');
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
     expect(window.localStorage.getItem('hosting-panel:theme')).toBe('light');
   });
 
-  it('toggles between dark and light, updates documentElement classes/attributes, and persists changes', async () => {
-    const user = userEvent.setup();
+  it('respects explicit initialTheme prop over stored localStorage value', () => {
+    window.localStorage.setItem('hosting-panel:theme', 'light');
 
     render(
       <ThemeProvider initialTheme="dark">
@@ -97,12 +82,20 @@ describe('ThemeProvider & useTheme', () => {
       </ThemeProvider>,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Toggle Theme' }));
-    expect(screen.getByTestId('current-theme')).toHaveTextContent('light');
-    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-    expect(document.documentElement.classList.contains('dark')).toBe(false);
-    expect(document.documentElement.style.colorScheme).toBe('light');
-    expect(window.localStorage.getItem('hosting-panel:theme')).toBe('light');
+    expect(screen.getByTestId('current-theme')).toHaveTextContent('dark');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(window.localStorage.getItem('hosting-panel:theme')).toBe('dark');
+  });
+
+  it('toggles between light and dark, updates documentElement classes/attributes, and persists changes', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ThemeProvider initialTheme="light">
+        <ThemeConsumer />
+      </ThemeProvider>,
+    );
 
     await user.click(screen.getByRole('button', { name: 'Toggle Theme' }));
     expect(screen.getByTestId('current-theme')).toHaveTextContent('dark');
@@ -111,18 +104,24 @@ describe('ThemeProvider & useTheme', () => {
     expect(document.documentElement.style.colorScheme).toBe('dark');
     expect(window.localStorage.getItem('hosting-panel:theme')).toBe('dark');
 
-    await user.click(screen.getByRole('button', { name: 'Set Light' }));
+    await user.click(screen.getByRole('button', { name: 'Toggle Theme' }));
     expect(screen.getByTestId('current-theme')).toHaveTextContent('light');
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(document.documentElement.style.colorScheme).toBe('light');
     expect(window.localStorage.getItem('hosting-panel:theme')).toBe('light');
 
     await user.click(screen.getByRole('button', { name: 'Set Dark' }));
     expect(screen.getByTestId('current-theme')).toHaveTextContent('dark');
     expect(window.localStorage.getItem('hosting-panel:theme')).toBe('dark');
+
+    await user.click(screen.getByRole('button', { name: 'Set Light' }));
+    expect(screen.getByTestId('current-theme')).toHaveTextContent('light');
+    expect(window.localStorage.getItem('hosting-panel:theme')).toBe('light');
   });
 
-  it('provides a graceful fallback when useTheme is called outside ThemeProvider', async () => {
+  it('provides a graceful light-default fallback when useTheme is called outside ThemeProvider', async () => {
     const user = userEvent.setup();
-    document.documentElement.setAttribute('data-theme', 'light');
 
     render(<ThemeConsumer />);
 

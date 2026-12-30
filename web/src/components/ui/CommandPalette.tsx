@@ -22,10 +22,10 @@ import {
   KeyRound,
   LayoutDashboard,
   Moon,
+  Plus,
   Search,
   Shield,
   ShieldCheck,
-  Sparkles,
   Sun,
   Terminal,
 } from 'lucide-react';
@@ -113,35 +113,35 @@ export function CommandPalette({
       {
         id: 'nav-dashboard',
         group: 'Navigation',
-        title: 'Executive Dashboard',
-        subtitle: '/dashboard — Cluster health, site fleet & audit feed',
-        keywords: 'home overview metrics health',
+        title: 'Overview',
+        subtitle: '/dashboard — Server health, sites & recent activity',
+        keywords: 'home dashboard overview metrics health',
         icon: LayoutDashboard,
         onSelect: () => go('/dashboard'),
       },
       {
         id: 'nav-apps',
         group: 'Navigation',
-        title: 'Sites & Apps',
-        subtitle: '/apps — Scoped application fleet',
-        keywords: 'applications websites workloads',
+        title: 'Sites',
+        subtitle: '/apps — Hosted sites and applications',
+        keywords: 'apps applications websites workloads',
         icon: Box,
         onSelect: () => go('/apps'),
       },
       {
         id: 'nav-wizard',
         group: 'Navigation',
-        title: 'Creation Wizard',
-        subtitle: '/wizard — 10-step site & runtime provisioning',
-        keywords: 'new deploy provision create app site',
-        icon: Sparkles,
+        title: 'New Site',
+        subtitle: '/wizard — Create and deploy a new site',
+        keywords: 'new deploy provision create app site wizard',
+        icon: Plus,
         onSelect: () => go('/wizard'),
       },
       {
         id: 'nav-files',
         group: 'Navigation',
         title: 'File Manager',
-        subtitle: '/files — Browse files & CodeMirror editor',
+        subtitle: '/files — Browse files & code editor',
         keywords: 'editor code directory filesystem',
         icon: FolderOpen,
         onSelect: () => go('/files'),
@@ -185,9 +185,9 @@ export function CommandPalette({
       {
         id: 'nav-observability',
         group: 'Navigation',
-        title: 'Observability',
-        subtitle: '/observability — Live SSE logs, cgroup metrics & alerts',
-        keywords: 'logs telemetry alerts monitoring',
+        title: 'Monitoring',
+        subtitle: '/observability — Live logs, resource metrics & alerts',
+        keywords: 'observability logs telemetry alerts monitoring',
         icon: Activity,
         onSelect: () => go('/observability'),
       },
@@ -195,7 +195,7 @@ export function CommandPalette({
         id: 'nav-services',
         group: 'Navigation',
         title: 'Services',
-        subtitle: '/services — systemd daemons & host units',
+        subtitle: '/services — System services & host daemons',
         keywords: 'systemd nginx php-fpm daemon restart',
         icon: Cog,
         onSelect: () => go('/services'),
@@ -204,7 +204,7 @@ export function CommandPalette({
         id: 'nav-access',
         group: 'Navigation',
         title: 'SSH / SFTP / FTP',
-        subtitle: '/access — SSH keys, SFTP jails & Web Terminal',
+        subtitle: '/access — SSH keys, SFTP accounts & Web Terminal',
         keywords: 'ssh sftp ftp terminal shell keys',
         icon: Terminal,
         onSelect: () => go('/access'),
@@ -212,18 +212,18 @@ export function CommandPalette({
       {
         id: 'nav-security',
         group: 'Navigation',
-        title: 'Security & Firewall',
-        subtitle: '/security — Firewall rules, fail2ban & hardening',
-        keywords: 'ufw firewall waf fail2ban ports',
+        title: 'Security',
+        subtitle: '/security — Firewall rules, Fail2Ban & 2FA',
+        keywords: 'ufw firewall waf fail2ban ports hardening',
         icon: ShieldCheck,
         onSelect: () => go('/security'),
       },
       {
         id: 'nav-audit',
         group: 'Navigation',
-        title: 'Audit & API Keys',
-        subtitle: '/audit — Security audit trail & personal bearer tokens',
-        keywords: 'tokens api keys logs compliance',
+        title: 'Activity',
+        subtitle: '/audit — Audit history, API keys & two-factor settings',
+        keywords: 'audit tokens api keys logs compliance history',
         icon: KeyRound,
         onSelect: () => go('/audit'),
       },
@@ -235,7 +235,7 @@ export function CommandPalette({
           id: 'nav-runtimes',
           group: 'Navigation',
           title: 'Runtimes',
-          subtitle: '/runtimes — 15-gate compatibility matrix & versions',
+          subtitle: '/runtimes — Installed versions & compatibility matrix',
           keywords: 'php nodejs python go dotnet install upgrade admin',
           badge: 'Admin',
           icon: Cpu,
@@ -245,7 +245,7 @@ export function CommandPalette({
           id: 'nav-nodes',
           group: 'Navigation',
           title: 'Nodes',
-          subtitle: '/nodes — Managed Linux hosts, mTLS & drift reports',
+          subtitle: '/nodes — Managed servers, certificates & drift checks',
           keywords: 'servers cluster hosts enrollment drift admin',
           badge: 'Admin',
           icon: HardDrive,
@@ -254,9 +254,9 @@ export function CommandPalette({
         {
           id: 'nav-tenancy',
           group: 'Navigation',
-          title: 'Zones & RBAC',
-          subtitle: '/tenancy — Zones, subzones, quotas & role bindings',
-          keywords: 'rbac permissions tenancy zones admin',
+          title: 'Zones & Access',
+          subtitle: '/tenancy — Zones, subzones, quotas & team roles',
+          keywords: 'rbac permissions tenancy zones access admin',
           badge: 'Admin',
           icon: Shield,
           onSelect: () => go('/tenancy'),
@@ -269,17 +269,17 @@ export function CommandPalette({
         id: 'action-new-app',
         group: 'Quick Actions',
         title: 'Create New Site or Application',
-        subtitle: 'Launch the 10-step provisioning wizard',
-        keywords: 'new create wizard deploy',
-        icon: Sparkles,
+        subtitle: 'Open the guided site creation flow',
+        keywords: 'new create wizard deploy site',
+        icon: Plus,
         onSelect: () => go('/wizard'),
       },
       {
         id: 'action-new-token',
         group: 'Quick Actions',
         title: 'Create Personal API Token',
-        subtitle: 'Open Audit & API Keys management',
-        keywords: 'bearer token key ci cd',
+        subtitle: 'Open Activity & API Keys management',
+        keywords: 'bearer token key ci cd audit',
         icon: KeyRound,
         onSelect: () => go('/audit'),
       },
@@ -365,15 +365,15 @@ export function CommandPalette({
       onKeyDown={handleKeyDown}
     >
       <div
-        className="hp-animate-fade fixed inset-0 bg-black/70 backdrop-blur-xs"
+        className="hp-animate-fade fixed inset-0 bg-black/40 backdrop-blur-[2px] dark:bg-black/65"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      <div className="hp-animate-slide-up relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900 shadow-2xl">
+      <div className="hp-animate-slide-up relative z-10 w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] shadow-[var(--hp-shadow-overlay)]">
         {/* Search Input */}
-        <div className="flex items-center gap-3 border-b border-slate-800 px-4 py-3">
-          <Search className="h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
+        <div className="flex items-center gap-3 border-b border-[var(--hp-border)] px-4 py-3.5">
+          <Search className="h-4 w-4 shrink-0 text-[var(--hp-accent)]" aria-hidden="true" />
           <input
             ref={inputRef}
             type="text"
@@ -381,9 +381,9 @@ export function CommandPalette({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Jump to site, route, or quick action…"
-            className="w-full bg-transparent text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
+            className="w-full bg-transparent text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:outline-none"
           />
-          <kbd className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+          <kbd className="rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--hp-text-secondary)]">
             ESC
           </kbd>
         </div>
@@ -391,7 +391,7 @@ export function CommandPalette({
         {/* Grouped Results */}
         <div className="max-h-[58vh] overflow-y-auto p-2" role="listbox" aria-label="Commands">
           {orderedFlat.length === 0 ? (
-            <div className="px-4 py-10 text-center text-xs text-slate-400">
+            <div className="px-4 py-10 text-center text-xs text-[var(--hp-text-secondary)]">
               No matching sites, routes, or actions for &ldquo;{query}&rdquo;.
             </div>
           ) : (
@@ -400,7 +400,7 @@ export function CommandPalette({
               if (itemsInGroup.length === 0) return null;
               return (
                 <div key={grp} className="mb-2 last:mb-0">
-                  <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  <div className="px-2.5 py-1.5 text-[11px] font-medium text-[var(--hp-text-secondary)]">
                     {grp}
                   </div>
                   <div className="space-y-0.5">
@@ -418,23 +418,25 @@ export function CommandPalette({
                           onClick={item.onSelect}
                           className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left transition-colors ${
                             isActive
-                              ? 'bg-sky-500/15 text-sky-200 ring-1 ring-inset ring-sky-500/30'
-                              : 'text-slate-300 hover:bg-slate-800/70'
+                              ? 'bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
+                              : 'text-[var(--hp-text)] hover:bg-[var(--hp-subtle)]'
                           }`}
                         >
                           <div className="flex min-w-0 items-center gap-2.5">
                             <Icon
                               className={`h-4 w-4 shrink-0 ${
-                                isActive ? 'text-sky-400' : 'text-slate-400'
+                                isActive
+                                  ? 'text-[var(--hp-accent)]'
+                                  : 'text-[var(--hp-text-secondary)]'
                               }`}
                               aria-hidden="true"
                             />
                             <div className="min-w-0">
-                              <div className="truncate text-xs font-medium text-slate-100">
+                              <div className="truncate text-[13px] font-medium text-[var(--hp-text-strong)]">
                                 {item.title}
                               </div>
                               {item.subtitle && (
-                                <div className="truncate font-mono text-[11px] text-slate-400">
+                                <div className="truncate text-xs text-[var(--hp-text-secondary)]">
                                   {item.subtitle}
                                 </div>
                               )}
@@ -443,13 +445,13 @@ export function CommandPalette({
 
                           <div className="flex shrink-0 items-center gap-2">
                             {item.badge && (
-                              <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                              <span className="rounded-md bg-[var(--hp-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--hp-text-secondary)]">
                                 {item.badge}
                               </span>
                             )}
                             {isActive && (
                               <CornerDownLeft
-                                className="h-3.5 w-3.5 text-sky-400"
+                                className="h-3.5 w-3.5 text-[var(--hp-accent)]"
                                 aria-hidden="true"
                               />
                             )}
@@ -465,13 +467,13 @@ export function CommandPalette({
         </div>
 
         {/* Footer Hints */}
-        <div className="flex items-center justify-between border-t border-slate-800 bg-slate-950/60 px-4 py-2 text-[11px] text-slate-500">
+        <div className="flex items-center justify-between border-t border-[var(--hp-border)] bg-[var(--hp-elevated)] px-4 py-2.5 text-[11px] text-[var(--hp-text-secondary)]">
           <div className="flex items-center gap-3">
             <span>
-              <kbd className="font-mono text-slate-300">↑↓</kbd> navigate
+              <kbd className="font-mono text-[var(--hp-text)]">↑↓</kbd> navigate
             </span>
             <span>
-              <kbd className="font-mono text-slate-300">↵</kbd> select
+              <kbd className="font-mono text-[var(--hp-text)]">↵</kbd> select
             </span>
           </div>
           <span className="font-mono">⌘K / Ctrl+K</span>

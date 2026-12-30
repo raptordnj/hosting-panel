@@ -2,31 +2,27 @@ import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
-  Archive,
   Box,
+  ChevronDown,
   ChevronRight,
-  Clock,
   Cog,
   Cpu,
-  Database,
-  FolderOpen,
-  Globe,
   HardDrive,
-  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  Plus,
+  ScrollText,
   Search,
   Server,
   Shield,
   ShieldCheck,
-  Sparkles,
-  Terminal,
   X,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { formatRoleLabel } from '../lib/formatters';
 import { queryKeys, useApiMutation } from '../lib/queryClient';
 import { matchesActiveScope, useScope } from '../lib/scope';
 import type { SessionResponse } from '../lib/types';
@@ -59,62 +55,60 @@ interface NavItem {
   icon: ComponentType<{ className?: string }>;
 }
 
-interface NavGroup {
-  id: string;
+const PRIMARY_NAV_ITEMS: ReadonlyArray<NavItem> = [
+  { id: 'dashboard', label: 'Overview', path: '/dashboard', icon: LayoutDashboard },
+  { id: 'apps', label: 'Sites', path: '/apps', icon: Box },
+  { id: 'observability', label: 'Monitoring', path: '/observability', icon: Activity },
+  { id: 'audit', label: 'Activity', path: '/audit', icon: ScrollText },
+];
+
+const SERVER_NAV_ITEMS: ReadonlyArray<NavItem> = [
+  { id: 'nodes', label: 'Nodes', path: '/nodes', icon: HardDrive },
+  { id: 'runtimes', label: 'Runtimes', path: '/runtimes', icon: Cpu },
+  { id: 'services', label: 'Services', path: '/services', icon: Cog },
+  { id: 'security', label: 'Security', path: '/security', icon: ShieldCheck },
+  { id: 'tenancy', label: 'Zones & Access', path: '/tenancy', icon: Shield },
+];
+
+const SERVER_ROUTE_IDS = new Set<RouteId>(SERVER_NAV_ITEMS.map((item) => item.id));
+const SITE_MODULE_ROUTE_IDS = new Set<RouteId>([
+  'files',
+  'databases',
+  'domains',
+  'backups',
+  'cron',
+  'access',
+]);
+
+interface RouteMeta {
+  groupLabel?: string;
+  groupPath?: string;
   label: string;
-  adminOnly?: boolean;
-  items: ReadonlyArray<NavItem>;
+  path: string;
 }
 
-export const NAV_GROUPS: ReadonlyArray<NavGroup> = [
-  {
-    id: 'overview',
-    label: 'Overview',
-    items: [
-      { id: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-    ],
-  },
-  {
-    id: 'hosting',
-    label: 'Hosting',
-    items: [
-      { id: 'apps', label: 'Sites & Apps', path: '/apps', icon: Box },
-      { id: 'wizard', label: 'Creation Wizard', path: '/wizard', icon: Sparkles },
-      { id: 'files', label: 'File Manager', path: '/files', icon: FolderOpen },
-      { id: 'databases', label: 'Databases', path: '/databases', icon: Database },
-      { id: 'domains', label: 'Domains & SSL', path: '/domains', icon: Globe },
-      { id: 'backups', label: 'Backups', path: '/backups', icon: Archive },
-    ],
-  },
-  {
-    id: 'automation',
-    label: 'Automation & Ops',
-    items: [
-      { id: 'cron', label: 'Cron Jobs', path: '/cron', icon: Clock },
-      { id: 'observability', label: 'Observability', path: '/observability', icon: Activity },
-      { id: 'services', label: 'Services', path: '/services', icon: Cog },
-    ],
-  },
-  {
-    id: 'access',
-    label: 'Access & Security',
-    items: [
-      { id: 'access', label: 'SSH / SFTP / FTP', path: '/access', icon: Terminal },
-      { id: 'security', label: 'Security & Firewall', path: '/security', icon: ShieldCheck },
-      { id: 'audit', label: 'Audit & API Keys', path: '/audit', icon: KeyRound },
-    ],
-  },
-  {
-    id: 'admin',
-    label: 'Administration',
-    adminOnly: true,
-    items: [
-      { id: 'runtimes', label: 'Runtimes', path: '/runtimes', icon: Cpu },
-      { id: 'nodes', label: 'Nodes', path: '/nodes', icon: HardDrive },
-      { id: 'tenancy', label: 'Zones & RBAC', path: '/tenancy', icon: Shield },
-    ],
-  },
-];
+const ROUTE_META: Record<RouteId, RouteMeta> = {
+  dashboard: { label: 'Overview', path: '/dashboard' },
+  apps: { label: 'Sites', path: '/apps' },
+  wizard: { groupLabel: 'Sites', groupPath: '/apps', label: 'New Site', path: '/wizard' },
+  files: { groupLabel: 'Sites', groupPath: '/apps', label: 'File Manager', path: '/files' },
+  databases: { groupLabel: 'Sites', groupPath: '/apps', label: 'Databases', path: '/databases' },
+  domains: { groupLabel: 'Sites', groupPath: '/apps', label: 'Domains & SSL', path: '/domains' },
+  backups: { groupLabel: 'Sites', groupPath: '/apps', label: 'Backups', path: '/backups' },
+  cron: { groupLabel: 'Sites', groupPath: '/apps', label: 'Cron Jobs', path: '/cron' },
+  access: { groupLabel: 'Sites', groupPath: '/apps', label: 'SSH / SFTP / FTP', path: '/access' },
+  observability: { label: 'Monitoring', path: '/observability' },
+  audit: { label: 'Activity', path: '/audit' },
+  nodes: { groupLabel: 'Server', label: 'Nodes', path: '/nodes' },
+  runtimes: { groupLabel: 'Server', label: 'Runtimes', path: '/runtimes' },
+  services: { groupLabel: 'Server', label: 'Services', path: '/services' },
+  security: { groupLabel: 'Server', label: 'Security', path: '/security' },
+  tenancy: { groupLabel: 'Server', label: 'Zones & Access', path: '/tenancy' },
+};
+
+const PATH_TO_ROUTE = new Map<string, RouteId>(
+  (Object.entries(ROUTE_META) as Array<[RouteId, RouteMeta]>).map(([id, meta]) => [meta.path, id]),
+);
 
 const SIDEBAR_COLLAPSE_KEY = 'hosting-panel:sidebar-collapsed';
 
@@ -152,9 +146,17 @@ export function Layout({
   const queryClient = useQueryClient();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(readSidebarCollapsed);
+  const [serverOpen, setServerOpen] = useState<boolean>(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  // Scoped app list for Command Palette fuzzy search (reuses shared TanStack Query cache!)
+  // Automatically expand Server section when navigating to an admin route
+  useEffect(() => {
+    if (SERVER_ROUTE_IDS.has(activeRoute)) {
+      setServerOpen(true);
+    }
+  }, [activeRoute]);
+
+  // Scoped app list for Command Palette fuzzy search (reuses shared TanStack Query cache)
   const appsQuery = useQuery({
     queryKey: queryKeys.apps.all,
     queryFn: () => api.apps.listApps(),
@@ -207,29 +209,74 @@ export function Layout({
     if (onNavigatePath) {
       onNavigatePath(path);
     } else {
-      const matched = NAV_GROUPS.flatMap((g) => g.items).find((i) => i.path === path);
-      if (matched) onNavigate(matched.id);
+      const matched = PATH_TO_ROUTE.get(path.split('?')[0] ?? path);
+      if (matched) onNavigate(matched);
     }
     setMobileMenuOpen(false);
   };
 
-  const visibleGroups = useMemo(
-    () => NAV_GROUPS.filter((g) => !g.adminOnly || effectiveScope.canViewAdminTabs),
-    [effectiveScope.canViewAdminTabs],
+  const resolvedBreadcrumbs: ReadonlyArray<BreadcrumbItem> = useMemo(() => {
+    if (breadcrumbs) return breadcrumbs;
+    const meta = ROUTE_META[activeRoute] ?? ROUTE_META.dashboard;
+    if (meta.groupLabel) {
+      return [
+        { label: meta.groupLabel, path: meta.groupPath },
+        { label: meta.label },
+      ];
+    }
+    return [{ label: meta.label }];
+  }, [activeRoute, breadcrumbs]);
+
+  const roleStatus = effectiveScope.isGlobalAdmin
+    ? 'global_admin'
+    : effectiveScope.isGlobalAuditor
+      ? 'global_auditor'
+      : 'active';
+
+  const roleLabel = formatRoleLabel(
+    effectiveScope.isGlobalAdmin
+      ? 'global_admin'
+      : effectiveScope.isGlobalAuditor
+        ? 'global_auditor'
+        : 'scoped',
   );
 
-  const activeMeta = useMemo(() => {
-    for (const grp of NAV_GROUPS) {
-      const found = grp.items.find((i) => i.id === activeRoute);
-      if (found) return { groupLabel: grp.label, item: found };
-    }
-    return { groupLabel: 'Overview', item: NAV_GROUPS[0].items[0] };
-  }, [activeRoute]);
+  const renderNavButton = (
+    item: NavItem,
+    isCompact: boolean,
+    options?: { active?: boolean; indented?: boolean },
+  ) => {
+    const Icon = item.icon;
+    const isExactActive = activeRoute === item.id;
+    const isHighlighted = options?.active ?? isExactActive;
+    const indented = Boolean(options?.indented) && !isCompact;
 
-  const resolvedBreadcrumbs: ReadonlyArray<BreadcrumbItem> = breadcrumbs ?? [
-    { label: activeMeta.groupLabel },
-    { label: activeMeta.item.label },
-  ];
+    return (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => handleSelectRoute(item.id)}
+        aria-current={isExactActive ? 'page' : undefined}
+        title={isCompact ? item.label : undefined}
+        aria-label={item.label}
+        className={`flex w-full items-center ${
+          isCompact ? 'justify-center px-2' : indented ? 'gap-2.5 pl-8 pr-3' : 'gap-2.5 px-3'
+        } rounded-lg py-2 text-[13px] font-medium transition-colors ${
+          isHighlighted
+            ? 'bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
+            : 'text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]'
+        }`}
+      >
+        <Icon
+          className={`h-4 w-4 shrink-0 ${
+            isHighlighted ? 'text-[var(--hp-accent)]' : 'text-[var(--hp-text-muted)]'
+          }`}
+          aria-hidden="true"
+        />
+        {!isCompact && <span className="truncate">{item.label}</span>}
+      </button>
+    );
+  };
 
   const renderSidebar = (isCompact: boolean) => (
     <div className="flex h-full flex-col justify-between">
@@ -238,24 +285,24 @@ export function Layout({
         <div
           className={`flex items-center ${
             isCompact ? 'justify-center px-1' : 'justify-between px-2'
-          } pb-4 pt-1`}
+          } pb-5 pt-1`}
         >
           <button
             type="button"
             onClick={() => handleSelectRoute('dashboard')}
             className="flex items-center gap-2.5 text-left focus-visible:outline-none"
-            title="Hosting Panel — Control Plane"
+            title="Hosting Panel"
           >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-500/35 bg-gradient-to-br from-sky-500/20 to-indigo-500/15 text-sky-400 shadow-xs">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--hp-accent)] text-white shadow-[var(--hp-shadow-xs)]">
               <Server className="h-4 w-4" aria-hidden="true" />
             </div>
             {!isCompact && (
               <div className="min-w-0">
-                <div className="truncate text-sm font-semibold tracking-tight text-slate-50">
+                <div className="truncate text-sm font-semibold tracking-tight text-[var(--hp-text-strong)]">
                   Hosting Panel
                 </div>
-                <div className="font-mono text-[10px] uppercase tracking-wider text-slate-400">
-                  Control Plane
+                <div className="text-[11px] text-[var(--hp-text-secondary)]">
+                  Cloud Control
                 </div>
               </div>
             )}
@@ -267,7 +314,7 @@ export function Layout({
               onClick={toggleCollapsed}
               aria-label="Collapse sidebar"
               title="Collapse sidebar"
-              className="hidden rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200 lg:inline-flex"
+              className="hidden rounded-md p-1.5 text-[var(--hp-text-secondary)] transition-colors hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)] lg:inline-flex"
             >
               <PanelLeftClose className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -281,81 +328,109 @@ export function Layout({
               onClick={toggleCollapsed}
               aria-label="Expand sidebar"
               title="Expand sidebar"
-              className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-200"
+              className="rounded-md p-1.5 text-[var(--hp-text-secondary)] transition-colors hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]"
             >
               <PanelLeftOpen className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
         )}
 
-        {/* Grouped Navigation */}
-        <nav aria-label="Primary" className="flex-1 space-y-4 overflow-y-auto pr-0.5">
-          {visibleGroups.map((group) => (
-            <div key={group.id} className="space-y-0.5">
-              {!isCompact ? (
-                <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  {group.label}
-                </div>
-              ) : (
-                <div className="mx-2 my-1.5 border-t border-slate-800/80" aria-hidden="true" />
-              )}
+        {/* Calm 5-Item Primary Navigation */}
+        <nav aria-label="Primary" className="flex-1 space-y-1 overflow-y-auto pr-0.5">
+          {/* 1. Overview */}
+          {renderNavButton(PRIMARY_NAV_ITEMS[0], isCompact)}
 
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeRoute === item.id;
-                return (
+          {/* 2. Sites + New Site CTA */}
+          <div className="space-y-1">
+            {renderNavButton(PRIMARY_NAV_ITEMS[1], isCompact, {
+              active: activeRoute === 'apps' || SITE_MODULE_ROUTE_IDS.has(activeRoute),
+            })}
+
+            <button
+              type="button"
+              onClick={() => handleSelectRoute('wizard')}
+              aria-current={activeRoute === 'wizard' ? 'page' : undefined}
+              title={isCompact ? 'New Site' : undefined}
+              aria-label="New Site"
+              className={`flex w-full items-center ${
+                isCompact ? 'justify-center px-2' : 'justify-center gap-1.5 px-3'
+              } rounded-lg border py-1.5 text-xs font-medium transition-colors ${
+                activeRoute === 'wizard'
+                  ? 'border-[var(--hp-accent)] bg-[var(--hp-accent)] text-white shadow-[var(--hp-shadow-xs)]'
+                  : 'border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)] hover:bg-[var(--hp-accent)] hover:text-white'
+              }`}
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {!isCompact && <span>New Site</span>}
+            </button>
+          </div>
+
+          {/* 3. Monitoring */}
+          {renderNavButton(PRIMARY_NAV_ITEMS[2], isCompact)}
+
+          {/* 4. Activity */}
+          {renderNavButton(PRIMARY_NAV_ITEMS[3], isCompact)}
+
+          {/* 5. Server (Admin only collapsible group) */}
+          {effectiveScope.canViewAdminTabs && (
+            <div className="pt-3">
+              {!isCompact ? (
+                <>
                   <button
-                    key={item.id}
                     type="button"
-                    onClick={() => handleSelectRoute(item.id)}
-                    aria-current={isActive ? 'page' : undefined}
-                    title={isCompact ? item.label : undefined}
-                    aria-label={item.label}
-                    className={`flex w-full items-center ${
-                      isCompact ? 'justify-center px-2' : 'gap-2.5 px-2.5'
-                    } rounded-lg py-1.5 text-[13px] font-medium transition-colors ${
-                      isActive
-                        ? 'bg-sky-500/15 text-sky-300 ring-1 ring-inset ring-sky-500/30'
-                        : 'text-slate-300 hover:bg-slate-800/70 hover:text-slate-100'
+                    onClick={() => setServerOpen((open) => !open)}
+                    aria-expanded={serverOpen}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
+                      SERVER_ROUTE_IDS.has(activeRoute) && !serverOpen
+                        ? 'bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
+                        : 'text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]'
                     }`}
                   >
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${
-                        isActive ? 'text-sky-400' : 'text-slate-400'
-                      }`}
-                      aria-hidden="true"
-                    />
-                    {!isCompact && <span className="truncate">{item.label}</span>}
+                    <span className="flex items-center gap-2.5">
+                      <Server
+                        className={`h-4 w-4 shrink-0 ${
+                          SERVER_ROUTE_IDS.has(activeRoute)
+                            ? 'text-[var(--hp-accent)]'
+                            : 'text-[var(--hp-text-muted)]'
+                        }`}
+                        aria-hidden="true"
+                      />
+                      <span>Server</span>
+                    </span>
+                    {serverOpen ? (
+                      <ChevronDown className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
+                    )}
                   </button>
-                );
-              })}
+
+                  {serverOpen && (
+                    <div className="mt-1 space-y-0.5">
+                      {SERVER_NAV_ITEMS.map((item) =>
+                        renderNavButton(item, false, { indented: true }),
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="space-y-1 border-t border-[var(--hp-border)] pt-2">
+                  {SERVER_NAV_ITEMS.map((item) => renderNavButton(item, true))}
+                </div>
+              )}
             </div>
-          ))}
+          )}
         </nav>
       </div>
 
-      {/* User & Sign Out Footer */}
-      <div className="mt-4 space-y-2.5 border-t border-slate-800/80 pt-3">
+      {/* Clean User & Sign Out Footer */}
+      <div className="mt-4 space-y-2.5 border-t border-[var(--hp-border)] pt-3.5">
         {!isCompact && (
           <div className="px-2">
-            <div className="truncate text-xs font-medium text-slate-200">{session.email}</div>
-            <div className="mt-1 flex items-center gap-1.5">
-              <StatusBadge
-                status={
-                  effectiveScope.isGlobalAdmin
-                    ? 'global_admin'
-                    : effectiveScope.isGlobalAuditor
-                      ? 'info'
-                      : 'active'
-                }
-                label={
-                  effectiveScope.isGlobalAdmin
-                    ? 'global_admin'
-                    : effectiveScope.isGlobalAuditor
-                      ? 'global_auditor'
-                      : 'scoped'
-                }
-              />
+            <div className="truncate text-xs font-medium text-[var(--hp-text-strong)]">
+              {session.email}
+            </div>
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <StatusBadge status={roleStatus} label={roleLabel} />
             </div>
           </div>
         )}
@@ -366,7 +441,7 @@ export function Layout({
           disabled={logoutMutation.isPending}
           title={isCompact ? 'Sign Out' : undefined}
           aria-label="Sign Out"
-          className={`flex w-full items-center justify-center gap-2 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-100 disabled:opacity-50`}
+          className="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 text-xs font-medium text-[var(--hp-text-secondary)] shadow-[var(--hp-shadow-xs)] transition-colors hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)] disabled:opacity-50"
         >
           <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           {!isCompact && <span>{logoutMutation.isPending ? 'Signing out…' : 'Sign Out'}</span>}
@@ -376,11 +451,11 @@ export function Layout({
   );
 
   return (
-    <div className="flex min-h-screen bg-slate-950 text-slate-100">
+    <div className="flex min-h-screen bg-[var(--hp-canvas)] text-[var(--hp-text)]">
       {/* Desktop Collapsible Sidebar */}
       <aside
-        className={`sticky top-0 hidden h-screen shrink-0 border-r border-slate-800/90 bg-slate-900/75 p-3 transition-[width] duration-200 lg:block ${
-          collapsed ? 'w-[68px]' : 'w-60'
+        className={`sticky top-0 hidden h-screen shrink-0 border-r border-[var(--hp-border)] bg-[var(--hp-sidebar)] p-3.5 transition-[width] duration-200 lg:block ${
+          collapsed ? 'w-[70px]' : 'w-60'
         }`}
       >
         {renderSidebar(collapsed)}
@@ -390,17 +465,17 @@ export function Layout({
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-40 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/40 backdrop-blur-[2px] dark:bg-black/65"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <aside className="relative z-50 h-full w-64 border-r border-slate-800 bg-slate-900 p-4">
+          <aside className="relative z-50 h-full w-64 border-r border-[var(--hp-border)] bg-[var(--hp-sidebar)] p-4 shadow-[var(--hp-shadow-overlay)]">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(false)}
               aria-label="Close navigation menu"
-              className="absolute right-3 top-3 rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+              className="absolute right-3 top-3 rounded-md p-1.5 text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]"
             >
-              <X className="h-5 w-5" aria-hidden="true" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
             {renderSidebar(false)}
           </aside>
@@ -409,14 +484,14 @@ export function Layout({
 
       {/* Main Content Shell */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Sticky Executive Top Header */}
-        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-slate-950/90 px-4 py-2.5 backdrop-blur sm:px-6">
+        {/* Quiet Sticky Top Header */}
+        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hp-border)] bg-[var(--hp-header)] px-4 py-2.5 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Open navigation menu"
-              className="rounded-lg border border-slate-800 bg-slate-900 p-1.5 text-slate-300 hover:bg-slate-800 lg:hidden"
+              className="rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-1.5 text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)] lg:hidden"
             >
               <Menu className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -429,7 +504,7 @@ export function Layout({
                   <span key={`${crumb.label}-${idx}`} className="flex min-w-0 items-center gap-1.5">
                     {idx > 0 && (
                       <ChevronRight
-                        className="h-3.5 w-3.5 shrink-0 text-slate-600"
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--hp-text-muted)]"
                         aria-hidden="true"
                       />
                     )}
@@ -437,16 +512,16 @@ export function Layout({
                       <button
                         type="button"
                         onClick={() => handleNavigatePath(crumb.path!)}
-                        className="truncate text-slate-400 transition-colors hover:text-slate-200"
+                        className="truncate text-[var(--hp-text-secondary)] transition-colors hover:text-[var(--hp-text-strong)]"
                       >
                         {crumb.label}
                       </button>
                     ) : isLast ? (
-                      <h1 className="truncate text-sm font-semibold tracking-tight text-slate-100">
+                      <h1 className="truncate text-sm font-semibold tracking-tight text-[var(--hp-text-strong)]">
                         {crumb.label}
                       </h1>
                     ) : (
-                      <span className="hidden truncate text-slate-500 sm:inline">
+                      <span className="hidden truncate text-[var(--hp-text-secondary)] sm:inline">
                         {crumb.label}
                       </span>
                     )}
@@ -457,26 +532,26 @@ export function Layout({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* ⌘K Command Palette Trigger */}
+            {/* Compact Search ⌘K Pill */}
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Open command palette"
-              className="inline-flex h-8 items-center gap-2 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 text-xs text-slate-400 transition-colors hover:border-slate-600 hover:bg-slate-800 hover:text-slate-200"
+              className="inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 text-xs text-[var(--hp-text-secondary)] shadow-[var(--hp-shadow-xs)] transition-colors hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]"
             >
-              <Search className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-              <span className="hidden md:inline">Search…</span>
-              <kbd className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+              <Search className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
+              <span className="hidden md:inline">Search</span>
+              <kbd className="rounded border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--hp-text-secondary)]">
                 ⌘K
               </kbd>
             </button>
 
-            <ThemeToggle />
             <ScopeSwitcher />
+            <ThemeToggle />
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">{children}</main>
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-5 sm:p-7">{children}</main>
       </div>
 
       {/* Global Command Palette Overlay */}

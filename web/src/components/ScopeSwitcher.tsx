@@ -27,8 +27,8 @@ export function ScopeSwitcher() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-400">
-        <Layers className="h-3.5 w-3.5 animate-pulse text-sky-400" aria-hidden="true" />
+      <div className="flex items-center gap-2 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-1.5 text-xs text-[var(--hp-text-secondary)]">
+        <Layers className="h-3.5 w-3.5 animate-pulse text-[var(--hp-accent)]" aria-hidden="true" />
         <span>Loading scopes…</span>
       </div>
     );
@@ -38,12 +38,17 @@ export function ScopeSwitcher() {
     return (
       <div
         role="status"
-        className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-950/30 px-3 py-1.5 text-xs text-amber-300"
+        className="flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-300"
       >
         <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         <span>No assigned scopes</span>
       </div>
     );
+  }
+
+  // Keep the header quiet when there is only a single zone and no subzones to switch between.
+  if (effectiveScope.visibleZones.length <= 1 && effectiveScope.visibleSubzones.length === 0) {
+    return null;
   }
 
   const currentValue = encodeScope(activeScope);
@@ -52,9 +57,9 @@ export function ScopeSwitcher() {
     <div className="flex items-center gap-2">
       <label
         htmlFor="scope-switcher-select"
-        className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-slate-400"
+        className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-text-secondary)]"
       >
-        <Layers className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+        <Layers className="h-3.5 w-3.5 text-[var(--hp-accent)]" aria-hidden="true" />
         <span className="sr-only sm:not-sr-only">Active Scope</span>
       </label>
       <select
@@ -65,7 +70,7 @@ export function ScopeSwitcher() {
           const parsed = decodeScope(e.target.value);
           if (parsed) setActiveScope(parsed);
         }}
-        className="h-8 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 text-xs font-medium text-slate-100 shadow-xs transition-colors hover:border-slate-600 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+        className="h-8 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 text-xs font-medium text-[var(--hp-text)] shadow-[var(--hp-shadow-xs)] transition-colors hover:bg-[var(--hp-elevated)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]"
       >
         {effectiveScope.canSelectAllScopes && (
           <option value="all">All Scopes (Global)</option>
