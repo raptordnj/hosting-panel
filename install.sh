@@ -869,12 +869,22 @@ server {
         proxy_set_header X-Real-IP \$remote_addr;
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection "upgrade";
+        proxy_set_header Connection "";
+        proxy_buffers 16 64k;
+        proxy_buffer_size 64k;
+        proxy_max_temp_file_size 0;
         proxy_read_timeout 300s;
     }
 }
 EOF
+
+  if [[ -d /var/lib/nginx ]]; then
+    if id www-data >/dev/null 2>&1; then
+      chown -R www-data:root /var/lib/nginx
+    elif id nginx >/dev/null 2>&1; then
+      chown -R nginx:nginx /var/lib/nginx
+    fi
+  fi
 
   mv -f "${NGINX_PANEL_CONF}.tmp" "${NGINX_PANEL_CONF}"
   nginx -t || die "Nginx configuration test failed; inspect ${NGINX_PANEL_CONF}."
