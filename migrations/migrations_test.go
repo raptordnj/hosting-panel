@@ -1,0 +1,403 @@
+package migrations_test
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"net"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hosting-panel/hosting-panel/internal/platform/db"
+	"github.com/hosting-panel/hosting-panel/migrations"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func startEphemeralPostgres(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
+	initdbPath, err := exec.LookPath("initdb")
+	if err != nil {
+		t.Fatalf("required binary initdb not found in PATH: %v", err)
+	}
+	pgCtlPath, err := exec.LookPath("pg_ctl")
+	if err != nil {
+		t.Fatalf("required binary pg_ctl not found in PATH: %v", err)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("allocate ephemeral tcp port: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	dataDir := filepath.Join(t.TempDir(), "pgdata")
+	sockDir := t.TempDir()
+	logFile := filepath.Join(t.TempDir(), "postgres.log")
+
+	initCmd := exec.Command(initdbPath, "-D", dataDir, "--no-sync", "-A", "trust", "-U", "postgres")
+	if out, err := initCmd.CombinedOutput(); err != nil {
+		t.Fatalf("initdb failed: %v\n%s", err, string(out))
+	}
+
+	opts := fmt.Sprintf("-p %d -h 127.0.0.1 -k %s -F", port, sockDir)
+	startCmd := exec.Command(pgCtlPath, "-D", dataDir, "-l", logFile, "-o", opts, "start")
+	if out, err := startCmd.CombinedOutput(); err != nil {
+		t.Fatalf("pg_ctl start failed: %v\n%s", err, string(out))
+	}
+	t.Cleanup(func() {
+		stopCmd := exec.Command(pgCtlPath, "-D", dataDir, "-m", "immediate", "stop")
+		_ = stopCmd.Run()
+	})
+
+	dsn := "postgres://postgres@127.0.0.1:" + strconv.Itoa(port) + "/postgres?sslmode=disable"
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	pool, err := db.OpenPool(ctx, dsn)
+	if err != nil {
+		t.Fatalf("OpenPool failed: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func TestEmbeddedMigrationsFilesPresent(t *testing.T) {
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		t.Fatalf("ReadDir(migrations.FS): %v", err)
+	}
+	var sqlFiles []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
+			sqlFiles = append(sqlFiles, e.Name())
+		}
+	}
+	sort.Strings(sqlFiles)
+
+	want := []string{"0001_initial_schema.sql", "0002_panel_expansion.sql"}
+	if len(sqlFiles) != len(want) {
+		t.Fatalf("embedded sql files = %v, want %v", sqlFiles, want)
+	}
+	for i := range want {
+		if sqlFiles[i] != want[i] {
+			t.Fatalf("embedded sql[%d] = %q, want %q", i, sqlFiles[i], want[i])
+		}
+	}
+}
+
+func TestRealPostgresMigrationsIdempotencyTablesAndConstraints(t *testing.T) {
+	pool := startEphemeralPostgres(t)
+	ctx := context.Background()
+
+	// 1. Apply migrations twice via db.RunMigrations and confirm idempotency + schema_migrations recording.
+	if err := db.RunMigrations(ctx, pool); err != nil {
+		t.Fatalf("first db.RunMigrations failed: %v", err)
+	}
+
+	readVersions := func() map[string]time.Time {
+		rows, err := pool.Query(ctx, `SELECT version, applied_at FROM schema_migrations ORDER BY version`)
+		if err != nil {
+			t.Fatalf("query schema_migrations: %v", err)
+		}
+		defer rows.Close()
+		out := make(map[string]time.Time)
+		for rows.Next() {
+			var v string
+			var ts time.Time
+			if err := rows.Scan(&v, &ts); err != nil {
+				t.Fatalf("scan schema_migrations: %v", err)
+			}
+			out[v] = ts
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("rows schema_migrations: %v", err)
+		}
+		return out
+	}
+
+	firstVersions := readVersions()
+	expectedVersions := []string{"0001_initial_schema.sql", "0002_panel_expansion.sql"}
+	if len(firstVersions) != len(expectedVersions) {
+		t.Fatalf("schema_migrations count = %d (%v), want %v", len(firstVersions), firstVersions, expectedVersions)
+	}
+	for _, v := range expectedVersions {
+		if _, ok := firstVersions[v]; !ok {
+			t.Fatalf("schema_migrations missing version %q", v)
+		}
+	}
+
+	if err := db.RunMigrations(ctx, pool); err != nil {
+		t.Fatalf("second db.RunMigrations (idempotency) failed: %v", err)
+	}
+	secondVersions := readVersions()
+	if len(secondVersions) != len(firstVersions) {
+		t.Fatalf("re-running migrations changed schema_migrations count: %d -> %d", len(firstVersions), len(secondVersions))
+	}
+	for _, v := range expectedVersions {
+		if !secondVersions[v].Equal(firstVersions[v]) {
+			t.Fatalf("re-running migrations altered applied_at for %s: %v -> %v", v, firstVersions[v], secondVersions[v])
+		}
+	}
+
+	// Also verify 0002_panel_expansion.sql itself is directly re-executable (CREATE TABLE/INDEX IF NOT EXISTS).
+	sql0002, err := fs.ReadFile(migrations.FS, "0002_panel_expansion.sql")
+	if err != nil {
+		t.Fatalf("ReadFile 0002_panel_expansion.sql: %v", err)
+	}
+	if _, err := pool.Exec(ctx, string(sql0002)); err != nil {
+		t.Fatalf("direct re-execution of 0002_panel_expansion.sql failed: %v", err)
+	}
+
+	// 2. Assert all 23 initial tables (0001) and all 13 v0.3.0 expansion tables (0002) exist.
+	initialTables := []string{
+		"identity_users",
+		"identity_sessions",
+		"identity_api_tokens",
+		"identity_audit_logs",
+		"tenancy_zones",
+		"tenancy_subzones",
+		"tenancy_role_bindings",
+		"nodes_hosts",
+		"nodes_drift_reports",
+		"runtimes_installed",
+		"runtimes_compatibility_matrix",
+		"apps_applications",
+		"apps_domains",
+		"apps_secrets",
+		"apps_db_engines",
+		"apps_db_attachments",
+		"deployments_releases",
+		"orchestrator_workflows",
+		"orchestrator_workflow_steps",
+		"orchestrator_dead_letters",
+		"telemetry_probe_results",
+		"telemetry_alert_rules",
+		"telemetry_alerts",
+	}
+	expansionTables := []string{
+		"access_accounts",
+		"access_ssh_keys",
+		"domains_certificates",
+		"domains_redirects",
+		"apps_nginx_settings",
+		"cron_jobs",
+		"cron_runs",
+		"backup_targets",
+		"backup_policies",
+		"backup_snapshots",
+		"security_firewall_rules",
+		"security_site_rules",
+		"identity_totp_factors",
+	}
+
+	assertTableExists := func(tbl string) {
+		t.Helper()
+		var exists bool
+		err := pool.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = $1)`,
+			tbl,
+		).Scan(&exists)
+		if err != nil || !exists {
+			t.Fatalf("expected table %q in public schema (exists=%v, err=%v)", tbl, exists, err)
+		}
+	}
+
+	for _, tbl := range initialTables {
+		assertTableExists(tbl)
+	}
+	for _, tbl := range expansionTables {
+		assertTableExists(tbl)
+	}
+	assertTableExists("schema_migrations")
+
+	// 3. Verify FK cascades, restrictions, set-nulls, unique constraints, and check constraints.
+	t.Run("identity_users cascades to sessions, api_tokens, and identity_totp_factors", func(t *testing.T) {
+		mustExec(t, ctx, pool, `INSERT INTO identity_users (id, email, password_hash) VALUES ('u1', 'alice@example.com', 'hash')`)
+		mustFail(t, ctx, pool, `INSERT INTO identity_users (id, email, password_hash) VALUES ('u2', 'alice@example.com', 'hash')`, "duplicate user email")
+
+		mustExec(t, ctx, pool, `INSERT INTO identity_sessions (id, user_id, token_hash, csrf_token, expires_at) VALUES ('sess1', 'u1', 'tokhash1', 'csrf1', NOW() + INTERVAL '1 hour')`)
+		mustExec(t, ctx, pool, `INSERT INTO identity_api_tokens (id, user_id, name, token_hash) VALUES ('tok1', 'u1', 'ci', 'apihash1')`)
+		mustExec(t, ctx, pool, `INSERT INTO identity_totp_factors (user_id, secret_ciphertext, enabled) VALUES ('u1', '\xdeadbeef'::bytea, TRUE)`)
+
+		mustExec(t, ctx, pool, `DELETE FROM identity_users WHERE id = 'u1'`)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM identity_sessions WHERE user_id = 'u1'`, 0)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM identity_api_tokens WHERE user_id = 'u1'`, 0)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM identity_totp_factors WHERE user_id = 'u1'`, 0)
+	})
+
+	t.Run("tenancy_zones cascades and composite subzone FK rejects cross-zone binding", func(t *testing.T) {
+		mustExec(t, ctx, pool, `INSERT INTO tenancy_zones (id, slug, name) VALUES ('z1', 'zone-a', 'Zone A'), ('z2', 'zone-b', 'Zone B')`)
+		mustExec(t, ctx, pool, `INSERT INTO tenancy_subzones (id, zone_id, slug, name) VALUES ('s1', 'z1', 'sub-a', 'Sub A')`)
+		mustFail(t, ctx, pool, `INSERT INTO tenancy_subzones (id, zone_id, slug, name) VALUES ('s1_dup', 'z1', 'sub-a', 'Dup')`, "duplicate (zone_id, slug)")
+
+		// Cross-zone subzone reference must fail composite FK (subzone_id, zone_id).
+		mustFail(t, ctx, pool, `INSERT INTO tenancy_role_bindings (id, user_id, scope_type, zone_id, subzone_id, role) VALUES ('rb_bad', 'u9', 'subzone_only', 'z2', 's1', 'viewer')`, "cross-zone subzone FK")
+
+		mustExec(t, ctx, pool, `INSERT INTO tenancy_role_bindings (id, user_id, scope_type, zone_id, subzone_id, role) VALUES ('rb_ok', 'u9', 'subzone_only', 'z1', 's1', 'viewer')`)
+		mustExec(t, ctx, pool, `DELETE FROM tenancy_zones WHERE id = 'z1'`)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM tenancy_subzones WHERE zone_id = 'z1'`, 0)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM tenancy_role_bindings WHERE id = 'rb_ok'`, 0)
+	})
+
+	t.Run("apps_applications cascades to domains, secrets, db_attachments, apps_nginx_settings and sets parent_app_id null", func(t *testing.T) {
+		mustExec(t, ctx, pool, `INSERT INTO apps_applications (id, zone_id, slug, name, runtime_provider, target_node_id, build_node_id) VALUES ('app_parent', 'z2', 'web', 'Web', 'go', 'n1', 'n1')`)
+		// Unique slug index handles NULL subzone_id via COALESCE(subzone_id, '').
+		mustFail(t, ctx, pool, `INSERT INTO apps_applications (id, zone_id, slug, name, runtime_provider, target_node_id, build_node_id) VALUES ('app_dup', 'z2', 'web', 'Web Dup', 'go', 'n1', 'n1')`, "duplicate app slug with null subzone")
+
+		mustExec(t, ctx, pool, `INSERT INTO apps_applications (id, zone_id, slug, name, runtime_provider, target_node_id, build_node_id, environment, parent_app_id) VALUES ('app_stg', 'z2', 'web-stg', 'Web Staging', 'go', 'n1', 'n1', 'staging', 'app_parent')`)
+		mustExec(t, ctx, pool, `INSERT INTO apps_domains (id, app_id, fqdn) VALUES ('dom1', 'app_parent', 'web.example.com')`)
+		mustExec(t, ctx, pool, `INSERT INTO apps_secrets (id, app_id, key_name, ciphertext) VALUES ('sec1', 'app_parent', 'API_KEY', '\x0102'::bytea)`)
+		mustExec(t, ctx, pool, `INSERT INTO apps_db_engines (id, name, engine_type, host, port, credentials_ciphertext) VALUES ('eng1', 'pg-main', 'postgresql', '127.0.0.1', 5432, '\x01'::bytea)`)
+		mustExec(t, ctx, pool, `INSERT INTO apps_db_attachments (id, app_id, engine_id, database_name, username, connection_ciphertext) VALUES ('att1', 'app_parent', 'eng1', 'webdb', 'webu', '\x02'::bytea)`)
+		mustExec(t, ctx, pool, `INSERT INTO apps_nginx_settings (app_id, client_max_body_mb) VALUES ('app_parent', 128)`)
+		mustFail(t, ctx, pool, `INSERT INTO apps_nginx_settings (app_id, client_max_body_mb) VALUES ('app_stg', 0)`, "client_max_body_mb > 0 check")
+
+		// ON DELETE RESTRICT on apps_db_engines while attached.
+		mustFail(t, ctx, pool, `DELETE FROM apps_db_engines WHERE id = 'eng1'`, "db engine ON DELETE RESTRICT")
+
+		// Deleting parent app cascades to domains, secrets, db_attachments, nginx_settings and nulls staging parent_app_id.
+		mustExec(t, ctx, pool, `DELETE FROM apps_applications WHERE id = 'app_parent'`)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM apps_domains WHERE app_id = 'app_parent'`, 0)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM apps_secrets WHERE app_id = 'app_parent'`, 0)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM apps_db_attachments WHERE app_id = 'app_parent'`, 0)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM apps_nginx_settings WHERE app_id = 'app_parent'`, 0)
+
+		var parentID *string
+		if err := pool.QueryRow(ctx, `SELECT parent_app_id FROM apps_applications WHERE id = 'app_stg'`).Scan(&parentID); err != nil {
+			t.Fatalf("query staging parent_app_id: %v", err)
+		}
+		if parentID != nil {
+			t.Fatalf("expected staging parent_app_id to be NULL after parent delete, got %q", *parentID)
+		}
+	})
+
+	t.Run("nodes_hosts and orchestrator_workflows cascades and unique constraints", func(t *testing.T) {
+		mustExec(t, ctx, pool, `INSERT INTO nodes_hosts (id, name, address) VALUES ('nh1', 'node-01', '10.0.0.1:9443')`)
+		mustExec(t, ctx, pool, `INSERT INTO nodes_drift_reports (id, node_id, asset_path, drift_type) VALUES ('dr1', 'nh1', '/etc/nginx/a.conf', 'CHECKSUM_MISMATCH')`)
+		mustExec(t, ctx, pool, `DELETE FROM nodes_hosts WHERE id = 'nh1'`)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM nodes_drift_reports WHERE node_id = 'nh1'`, 0)
+
+		mustExec(t, ctx, pool, `INSERT INTO orchestrator_workflows (id, workflow_type, idempotency_key) VALUES ('wf1', 'DEPLOY_APP', 'idem-unique-1')`)
+		mustFail(t, ctx, pool, `INSERT INTO orchestrator_workflows (id, workflow_type, idempotency_key) VALUES ('wf2', 'DEPLOY_APP', 'idem-unique-1')`, "duplicate workflow idempotency_key")
+		mustExec(t, ctx, pool, `INSERT INTO orchestrator_workflow_steps (id, workflow_id, stage_name, attempt) VALUES ('st1', 'wf1', 'build', 1)`)
+		mustExec(t, ctx, pool, `INSERT INTO orchestrator_dead_letters (id, workflow_id, stream_name, message_id, reason) VALUES ('dlq1', 'wf1', 'panel:workflows:v1', '1-0', 'timeout')`)
+
+		mustExec(t, ctx, pool, `DELETE FROM orchestrator_workflows WHERE id = 'wf1'`)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM orchestrator_workflow_steps WHERE workflow_id = 'wf1'`, 0)
+		var dlqWF *string
+		if err := pool.QueryRow(ctx, `SELECT workflow_id FROM orchestrator_dead_letters WHERE id = 'dlq1'`).Scan(&dlqWF); err != nil {
+			t.Fatalf("query dead_letter workflow_id: %v", err)
+		}
+		if dlqWF != nil {
+			t.Fatalf("expected dead_letter workflow_id to be NULL after workflow delete, got %q", *dlqWF)
+		}
+	})
+
+	t.Run("v0.3.0 access_accounts -> access_ssh_keys cascade and uniques", func(t *testing.T) {
+		mustExec(t, ctx, pool, `INSERT INTO access_accounts (id, app_id, username, protocol) VALUES ('acc1', 'app1', 'deploy', 'sftp')`)
+		mustFail(t, ctx, pool, `INSERT INTO access_accounts (id, app_id, username, protocol) VALUES ('acc2', 'app1', 'deploy', 'ssh')`, "duplicate (app_id, username)")
+		mustFail(t, ctx, pool, `INSERT INTO access_accounts (id, app_id, username, protocol) VALUES ('acc3', 'app1', 'badproto', 'telnet')`, "invalid protocol check")
+		mustFail(t, ctx, pool, `INSERT INTO access_accounts (id, app_id, username, ip_allowlist) VALUES ('acc4', 'app1', 'badjson', '{}'::jsonb)`, "ip_allowlist must be json array")
+
+		mustExec(t, ctx, pool, `INSERT INTO access_ssh_keys (id, account_id, app_id, public_key, fingerprint_sha256) VALUES ('key1', 'acc1', 'app1', 'ssh-ed25519 AAAA', 'SHA256:abc')`)
+		mustFail(t, ctx, pool, `INSERT INTO access_ssh_keys (id, account_id, app_id, public_key, fingerprint_sha256) VALUES ('key2', 'acc1', 'app1', 'ssh-ed25519 BBBB', 'SHA256:abc')`, "duplicate (account_id, fingerprint_sha256)")
+
+		mustExec(t, ctx, pool, `DELETE FROM access_accounts WHERE id = 'acc1'`)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM access_ssh_keys WHERE account_id = 'acc1'`, 0)
+	})
+
+	t.Run("v0.3.0 domains_certificates and domains_redirects uniques and checks", func(t *testing.T) {
+		mustExec(t, ctx, pool, `INSERT INTO domains_certificates (id, app_id, domain, status) VALUES ('cert1', 'app1', 'a.example.com', 'active')`)
+		mustFail(t, ctx, pool, `INSERT INTO domains_certificates (id, app_id, domain, status) VALUES ('cert2', 'app1', 'a.example.com', 'pending')`, "duplicate (app_id, domain)")
+		mustFail(t, ctx, pool, `INSERT INTO domains_certificates (id, app_id, domain, status) VALUES ('cert3', 'app1', 'b.example.com', 'bogus')`, "invalid cert status")
+
+		mustExec(t, ctx, pool, `INSERT INTO domains_redirects (id, app_id, source_host, source_path, target_url, status_code) VALUES ('red1', 'app1', 'a.example.com', '/old', 'https://a.example.com/new', 301)`)
+		mustFail(t, ctx, pool, `INSERT INTO domains_redirects (id, app_id, source_host, source_path, target_url, status_code) VALUES ('red2', 'app1', 'a.example.com', '/old', 'https://a.example.com/other', 302)`, "duplicate (app_id, source_host, source_path)")
+		mustFail(t, ctx, pool, `INSERT INTO domains_redirects (id, app_id, source_host, source_path, target_url, status_code) VALUES ('red3', 'app1', 'a.example.com', '/bad', 'https://a.example.com/x', 200)`, "invalid redirect status_code")
+	})
+
+	t.Run("v0.3.0 cron_jobs -> cron_runs cascade and checks", func(t *testing.T) {
+		mustExec(t, ctx, pool, `INSERT INTO cron_jobs (id, app_id, name, schedule, command_argv) VALUES ('cj1', 'app1', 'nightly', '0 0 * * *', '["/usr/bin/php","artisan"]'::jsonb)`)
+		mustFail(t, ctx, pool, `INSERT INTO cron_jobs (id, app_id, name, schedule, timeout_seconds) VALUES ('cj2', 'app1', 'bad', '@daily', 0)`, "timeout_seconds > 0 check")
+		mustFail(t, ctx, pool, `INSERT INTO cron_jobs (id, app_id, name, schedule, command_argv) VALUES ('cj3', 'app1', 'badargv', '@daily', '"not-array"'::jsonb)`, "command_argv json array check")
+
+		mustExec(t, ctx, pool, `INSERT INTO cron_runs (id, job_id, app_id, exit_code) VALUES ('cr1', 'cj1', 'app1', 0)`)
+		mustExec(t, ctx, pool, `DELETE FROM cron_jobs WHERE id = 'cj1'`)
+		assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM cron_runs WHERE job_id = 'cj1'`, 0)
+	})
+
+	t.Run("v0.3.0 backup_targets RESTRICT on policies and SET NULL on snapshots", func(t *testing.T) {
+		mustExec(t, ctx, pool, `INSERT INTO backup_targets (id, name, kind, config_ciphertext) VALUES ('bt1', 'local-1', 'local', '\x01'::bytea)`)
+		mustFail(t, ctx, pool, `INSERT INTO backup_targets (id, name, kind, config_ciphertext) VALUES ('bt2', 'local-1', 's3', '\x01'::bytea)`, "duplicate backup_targets.name")
+		mustFail(t, ctx, pool, `INSERT INTO backup_targets (id, name, kind, config_ciphertext) VALUES ('bt3', 'bad-kind', 'ftp', '\x01'::bytea)`, "invalid backup target kind")
+
+		mustExec(t, ctx, pool, `INSERT INTO backup_policies (id, app_id, target_id, schedule, retention_count) VALUES ('bp1', 'app1', 'bt1', '@daily', 7)`)
+		mustFail(t, ctx, pool, `INSERT INTO backup_policies (id, app_id, target_id, schedule, retention_count) VALUES ('bp2', 'app1', 'bt1', '@daily', 0)`, "retention_count > 0 check")
+
+		mustExec(t, ctx, pool, `INSERT INTO backup_snapshots (id, app_id, policy_id, target_id, status, size_bytes) VALUES ('bs1', 'app1', 'bp1', 'bt1', 'completed', 1024)`)
+		mustFail(t, ctx, pool, `INSERT INTO backup_snapshots (id, app_id, status, size_bytes) VALUES ('bs2', 'app1', 'completed', -1)`, "size_bytes >= 0 check")
+
+		// Deleting backup_target while referenced by backup_policies must fail (ON DELETE RESTRICT).
+		mustFail(t, ctx, pool, `DELETE FROM backup_targets WHERE id = 'bt1'`, "backup_targets ON DELETE RESTRICT")
+
+		// Deleting policy sets backup_snapshots.policy_id = NULL (ON DELETE SET NULL).
+		mustExec(t, ctx, pool, `DELETE FROM backup_policies WHERE id = 'bp1'`)
+		var snapPolicyID, snapTargetID *string
+		if err := pool.QueryRow(ctx, `SELECT policy_id, target_id FROM backup_snapshots WHERE id = 'bs1'`).Scan(&snapPolicyID, &snapTargetID); err != nil {
+			t.Fatalf("query snapshot after policy delete: %v", err)
+		}
+		if snapPolicyID != nil || snapTargetID == nil || *snapTargetID != "bt1" {
+			t.Fatalf("expected policy_id=NULL and target_id=bt1, got policy=%v target=%v", snapPolicyID, snapTargetID)
+		}
+
+		// Now target can be deleted and sets backup_snapshots.target_id = NULL (ON DELETE SET NULL).
+		mustExec(t, ctx, pool, `DELETE FROM backup_targets WHERE id = 'bt1'`)
+		if err := pool.QueryRow(ctx, `SELECT target_id FROM backup_snapshots WHERE id = 'bs1'`).Scan(&snapTargetID); err != nil {
+			t.Fatalf("query snapshot after target delete: %v", err)
+		}
+		if snapTargetID != nil {
+			t.Fatalf("expected target_id=NULL after target delete, got %q", *snapTargetID)
+		}
+	})
+
+	t.Run("v0.3.0 security_firewall_rules and security_site_rules checks", func(t *testing.T) {
+		mustExec(t, ctx, pool, `INSERT INTO security_firewall_rules (id, node_id, direction, action, protocol, port_range) VALUES ('fw1', 'n1', 'in', 'allow', 'tcp', '443')`)
+		mustFail(t, ctx, pool, `INSERT INTO security_firewall_rules (id, node_id, direction, action, protocol) VALUES ('fw2', 'n1', 'sideways', 'allow', 'tcp')`, "invalid firewall direction")
+		mustFail(t, ctx, pool, `INSERT INTO security_firewall_rules (id, node_id, direction, action, protocol) VALUES ('fw3', 'n1', 'in', 'drop_it', 'tcp')`, "invalid firewall action")
+
+		mustExec(t, ctx, pool, `INSERT INTO security_site_rules (id, app_id, kind, value_ciphertext) VALUES ('sr1', 'app1', 'ip_allow', '\x01'::bytea)`)
+		mustFail(t, ctx, pool, `INSERT INTO security_site_rules (id, app_id, kind, value_ciphertext) VALUES ('sr2', 'app1', 'waf_magic', '\x01'::bytea)`, "invalid site rule kind")
+	})
+}
+
+func mustExec(t *testing.T, ctx context.Context, pool *pgxpool.Pool, sql string) {
+	t.Helper()
+	if _, err := pool.Exec(ctx, sql); err != nil {
+		t.Fatalf("expected SQL to succeed: %s\nerr: %v", sql, err)
+	}
+}
+
+func mustFail(t *testing.T, ctx context.Context, pool *pgxpool.Pool, sql, reason string) {
+	t.Helper()
+	if _, err := pool.Exec(ctx, sql); err == nil {
+		t.Fatalf("expected SQL to fail (%s), but succeeded: %s", reason, sql)
+	}
+}
+
+func assertRowCount(t *testing.T, ctx context.Context, pool *pgxpool.Pool, query string, want int) {
+	t.Helper()
+	var got int
+	if err := pool.QueryRow(ctx, query).Scan(&got); err != nil {
+		t.Fatalf("row count query failed (%s): %v", query, err)
+	}
+	if got != want {
+		t.Fatalf("query %q: got count=%d, want %d", query, got, want)
+	}
+}
