@@ -1012,16 +1012,19 @@ func TestBDDFeatures(t *testing.T) {
 			runtimesSt := newRuntimesSteps(h)
 			rbacSt := newRBACSteps(h)
 			filesAccessSt := newFilesAccessSteps(h)
+			panelModulesSt := newPanelModulesSteps(h)
 
 			deploySt.register(ctx)
 			runtimesSt.register(ctx)
 			rbacSt.register(ctx)
 			filesAccessSt.register(ctx)
+			panelModulesSt.register(ctx)
 
 			ctx.After(func(goCtx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 				deploySt.cleanup()
 				runtimesSt.cleanup()
 				filesAccessSt.cleanup()
+				panelModulesSt.cleanup()
 				return goCtx, nil
 			})
 		},
