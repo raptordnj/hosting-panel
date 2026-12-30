@@ -129,14 +129,6 @@ func ValidateFirewallRule(rule FirewallRule) (FirewallRule, error) {
 		return FirewallRule{}, err
 	}
 
-	if dir == "in" && (action == "deny" || action == "reject") && proto == "tcp" {
-		if protectedPort, blocked := portSpecCoversProtected(port); blocked {
-			return FirewallRule{}, fmt.Errorf(
-				"%w: anti-lockout forbids inbound %s rule covering TCP port %d", ErrInvalidFirewallRule, action, protectedPort,
-			)
-		}
-	}
-
 	src, err := validateUFWSource(rule.Source)
 	if err != nil {
 		return FirewallRule{}, err
@@ -238,6 +230,24 @@ func buildUFWRuleArgs(r FirewallRule, includeComment bool) []string {
 	return args
 }
 
+// ValidateFirewallRuleForApply validates a firewall rule and additionally enforces
+// anti-lockout protection forbidding inbound deny/reject rules covering TCP 22 or 8443.
+// DeleteRule uses ValidateFirewallRule directly so pre-existing lockout rules can still be removed.
+func ValidateFirewallRuleForApply(rule FirewallRule) (FirewallRule, error) {
+	norm, err := ValidateFirewallRule(rule)
+	if err != nil {
+		return FirewallRule{}, err
+	}
+	if norm.Direction == "in" && (norm.Action == "deny" || norm.Action == "reject") && norm.Protocol == "tcp" {
+		if protectedPort, blocked := portSpecCoversProtected(norm.Port); blocked {
+			return FirewallRule{}, fmt.Errorf(
+				"%w: anti-lockout forbids inbound %s rule covering TCP port %d", ErrInvalidFirewallRule, norm.Action, protectedPort,
+			)
+		}
+	}
+	return norm, nil
+}
+
 // ApplyRule validates and adds a firewall rule via `ufw`.
 func (u *UFWFirewall) ApplyRule(ctx context.Context, rule FirewallRule) error {
 	if ctx == nil {
@@ -246,7 +256,7 @@ func (u *UFWFirewall) ApplyRule(ctx context.Context, rule FirewallRule) error {
 	if u.Runner == nil {
 		return ErrMissingRunner
 	}
-	norm, err := ValidateFirewallRule(rule)
+	norm, err := ValidateFirewallRuleForApply(rule)
 	if err != nil {
 		return err
 	}

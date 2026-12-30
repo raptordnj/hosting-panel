@@ -105,6 +105,17 @@ func TestUFWFirewall_ApplyDeleteListAndValidation(t *testing.T) {
 			t.Fatalf("expected ErrInvalidFirewallRule for %+v, got %v", br, err)
 		}
 	}
+
+	// Pre-existing lockout rules must remain removable via DeleteRule.
+	for _, lockoutRule := range []FirewallRule{
+		{Action: "deny", Direction: "in", Protocol: "tcp", Port: "22", Source: "Anywhere"},
+		{Action: "reject", Direction: "in", Protocol: "tcp", Port: "8443", Source: "Anywhere"},
+		{Action: "deny", Direction: "in", Protocol: "tcp", Port: "1:100", Source: "Anywhere"},
+	} {
+		if err := fw.DeleteRule(context.Background(), lockoutRule); err != nil {
+			t.Fatalf("DeleteRule should allow removing pre-existing lockout rule %+v, got %v", lockoutRule, err)
+		}
+	}
 }
 
 func TestFail2Ban_ListStatusUnbanAndValidation(t *testing.T) {

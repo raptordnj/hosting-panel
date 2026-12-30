@@ -652,6 +652,8 @@ func TestWave2ValidatorRejectsMaliciousInputs(t *testing.T) {
 		{"RestoreAppBackup missing expected_sha256", func() error { _, e := client.RestoreAppBackup(ctx, &agentv1.RestoreAppBackupRequest{AppId: "myapp-1", StoragePath: "/var/backups/s.tar.gz", RestoreFiles: true}); return e }},
 		{"RestoreAppBackup bad S3 bucket", func() error { _, e := client.RestoreAppBackup(ctx, &agentv1.RestoreAppBackupRequest{AppId: "myapp-1", StoragePath: "snap.tar.gz", RestoreFiles: true, ExpectedSha256: validSHA, S3Target: &agentv1.BackupS3Target{Endpoint: "https://s3.local", Bucket: "BAD_BUCKET", AccessKeyId: "k", SecretAccessKey: "s"}}); return e }},
 		{"ApplyFirewallRule bad action", func() error { _, e := client.ApplyFirewallRule(ctx, &agentv1.ApplyFirewallRuleRequest{Action: "exec", Direction: "in", Protocol: "tcp", PortRange: "443", SourceCidr: "any"}); return e }},
+		{"ApplyFirewallRule anti-lockout tcp/22", func() error { _, e := client.ApplyFirewallRule(ctx, &agentv1.ApplyFirewallRuleRequest{Action: "deny", Direction: "in", Protocol: "tcp", PortRange: "22", SourceCidr: "any"}); return e }},
+		{"ApplyFirewallRule anti-lockout tcp/8443", func() error { _, e := client.ApplyFirewallRule(ctx, &agentv1.ApplyFirewallRuleRequest{Action: "reject", Direction: "in", Protocol: "tcp", PortRange: "8443", SourceCidr: "any"}); return e }},
 		{"DeleteFirewallRule bad port", func() error { _, e := client.DeleteFirewallRule(ctx, &agentv1.DeleteFirewallRuleRequest{Action: "allow", Direction: "in", Protocol: "tcp", PortRange: "99999", SourceCidr: "any"}); return e }},
 		{"UnbanIP invalid IP", func() error { _, e := client.UnbanIP(ctx, &agentv1.UnbanIPRequest{Jail: "sshd", IpAddress: "not-an-ip;rm -rf /"}); return e }},
 		{"ManageHostService disallowed service", func() error { _, e := client.ManageHostService(ctx, &agentv1.ManageHostServiceRequest{Name: "systemd-journald", Action: agentv1.ProcessAction_PROCESS_ACTION_RESTART}); return e }},
@@ -833,6 +835,11 @@ func TestWave2AllRPCsAndRealPTYStreamEndToEnd(t *testing.T) {
 	}
 	if resp, err := client.DeleteFirewallRule(ctx, &agentv1.DeleteFirewallRuleRequest{Action: "allow", Direction: "in", Protocol: "tcp", PortRange: "443", SourceCidr: "any"}); err != nil || !resp.GetDeleted() {
 		t.Fatalf("DeleteFirewallRule: resp=%+v err=%v", resp, err)
+	}
+	for _, port := range []string{"22", "8443"} {
+		if resp, err := client.DeleteFirewallRule(ctx, &agentv1.DeleteFirewallRuleRequest{Action: "deny", Direction: "in", Protocol: "tcp", PortRange: port, SourceCidr: "any"}); err != nil || !resp.GetDeleted() {
+			t.Fatalf("DeleteFirewallRule(pre-existing lockout tcp/%s): resp=%+v err=%v", port, resp, err)
+		}
 	}
 	if resp, err := client.ListFail2BanJails(ctx, &agentv1.ListFail2BanJailsRequest{}); err != nil || !resp.GetAvailable() || len(resp.GetJails()) != 1 {
 		t.Fatalf("ListFail2BanJails: resp=%+v err=%v", resp, err)

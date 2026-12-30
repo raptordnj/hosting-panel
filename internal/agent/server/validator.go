@@ -433,10 +433,8 @@ func ValidateApplyServiceUnitRequest(req *agentv1.ApplyServiceUnitRequest) error
 	if !reUnixName.MatchString(req.GetGroupName()) {
 		return invalidArg("invalid group_name %q", req.GetGroupName())
 	}
-	if req.GetWorkingDir() != "" {
-		if err := ValidatePath(req.GetWorkingDir(), true); err != nil {
-			return err
-		}
+	if err := ValidatePath(req.GetWorkingDir(), true); err != nil {
+		return err
 	}
 	if err := validateCommandArgv(req.GetExecStart()); err != nil {
 		return err
@@ -2047,7 +2045,7 @@ func ValidateApplyFirewallRuleRequest(req *agentv1.ApplyFirewallRuleRequest) err
 	if err := validateSafeID("rule_id", req.GetRuleId(), false); err != nil {
 		return err
 	}
-	if _, err := ops.ValidateFirewallRule(ops.FirewallRule{
+	if _, err := ops.ValidateFirewallRuleForApply(ops.FirewallRule{
 		Action:    req.GetAction(),
 		Direction: req.GetDirection(),
 		Protocol:  req.GetProtocol(),
