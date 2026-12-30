@@ -97,20 +97,20 @@ const baseLayoutTheme = EditorView.theme({
 const darkSurfaceTheme = EditorView.theme(
   {
     '&': {
-      backgroundColor: '#0b1120',
+      backgroundColor: '#0f141e',
       color: '#e2e8f0',
     },
     '.cm-gutters': {
-      backgroundColor: '#090d16',
+      backgroundColor: '#131a27',
       color: '#64748b',
       borderRightColor: 'rgba(148, 163, 184, 0.14)',
     },
     '.cm-activeLineGutter': {
-      backgroundColor: 'rgba(56, 189, 248, 0.10)',
-      color: '#e2e8f0',
+      backgroundColor: 'rgba(59, 130, 246, 0.12)',
+      color: '#f8fafc',
     },
     '.cm-activeLine': {
-      backgroundColor: 'rgba(56, 189, 248, 0.06)',
+      backgroundColor: 'rgba(59, 130, 246, 0.06)',
     },
   },
   { dark: true },
@@ -123,22 +123,22 @@ const lightSurfaceTheme = EditorView.theme(
       color: '#0f172a',
     },
     '.cm-gutters': {
-      backgroundColor: '#f8fafd',
+      backgroundColor: '#f8fafc',
       color: '#64748b',
-      borderRightColor: 'rgba(15, 23, 42, 0.09)',
+      borderRightColor: 'rgba(15, 23, 42, 0.08)',
     },
     '.cm-activeLineGutter': {
-      backgroundColor: 'rgba(2, 132, 199, 0.08)',
+      backgroundColor: 'rgba(37, 99, 235, 0.08)',
       color: '#0f172a',
     },
     '.cm-activeLine': {
-      backgroundColor: 'rgba(2, 132, 199, 0.05)',
+      backgroundColor: 'rgba(37, 99, 235, 0.04)',
     },
     '.cm-cursor': {
-      borderLeftColor: '#0284c7',
+      borderLeftColor: '#2563eb',
     },
     '.cm-selectionBackground, ::selection': {
-      backgroundColor: 'rgba(2, 132, 199, 0.18)',
+      backgroundColor: 'rgba(37, 99, 235, 0.16)',
     },
   },
   { dark: false },

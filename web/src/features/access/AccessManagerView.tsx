@@ -5,7 +5,6 @@ import {
   Download,
   Eye,
   EyeOff,
-  FolderLock,
   KeyRound,
   PauseCircle,
   PlayCircle,
@@ -35,6 +34,7 @@ import {
   useToast,
   type TabItem,
 } from '../../components/ui';
+import { formatMemory, formatRelativeDate } from '../../lib/formatters';
 import { useApiMutation } from '../../lib/queryClient';
 import {
   RESERVED_USERNAMES,
@@ -70,10 +70,12 @@ export interface AccessManagerViewProps {
 
 type AccessSubTab = 'users' | 'ssh-keys' | 'sessions' | 'terminal';
 
+const INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 text-xs text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
+
 interface ProtocolMeta {
   id: AccessProtocol;
   label: string;
-  pillClass: string;
   portLabel: string;
   requiresPassword: boolean;
   description: string;
@@ -83,38 +85,30 @@ const PROTOCOL_META: Record<AccessProtocol, ProtocolMeta> = {
   sftp: {
     id: 'sftp',
     label: 'SFTP Chroot',
-    pillClass: 'border-sky-500/35 bg-sky-500/12 text-sky-300',
-    portLabel: 'TCP :22',
+    portLabel: ':22',
     requiresPassword: false,
-    description:
-      'Chrooted OpenSSH internal-sftp only. Zero interactive shell, TCP & agent forwarding disabled.',
+    description: 'Chrooted SFTP file access only (no shell).',
   },
   ssh: {
     id: 'ssh',
     label: 'SSH Shell',
-    pillClass: 'border-violet-500/35 bg-violet-500/12 text-violet-300',
-    portLabel: 'TCP :22',
+    portLabel: ':22',
     requiresPassword: false,
-    description:
-      'Isolated Linux shell bound to this app UID/GID. Supports SSH public keys and CLI tooling.',
+    description: 'Isolated Linux shell bound to this site UID/GID.',
   },
   ftps: {
     id: 'ftps',
     label: 'FTPS TLS',
-    pillClass: 'border-amber-500/35 bg-amber-500/12 text-amber-300',
-    portLabel: 'TCP :21 (TLS)',
+    portLabel: ':21 TLS',
     requiresPassword: true,
-    description:
-      'Explicit FTP over TLS 1.2/1.3 (ProFTPD chroot). Plaintext FTP rejected; password required.',
+    description: 'Chrooted FTP over explicit TLS; password required.',
   },
   sftp_ftps: {
     id: 'sftp_ftps',
     label: 'SFTP + FTPS',
-    pillClass: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300',
-    portLabel: 'TCP :22 & :21',
+    portLabel: ':22 / :21',
     requiresPassword: true,
-    description:
-      'Dual chrooted SFTP and TLS-enforced FTPS sharing the same locked subpath and disk quota.',
+    description: 'Both chrooted SFTP and TLS-enforced FTPS.',
   },
 };
 
@@ -126,35 +120,17 @@ const PROTOCOL_LIST: ReadonlyArray<ProtocolMeta> = [
 ];
 
 function ProtocolPill({ protocol }: { protocol: AccessProtocol | '' }) {
-  if (isValidProtocol(protocol)) {
-    const meta = PROTOCOL_META[protocol];
-    return (
-      <span
-        className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${meta.pillClass}`}
-      >
-        {meta.label}
-      </span>
-    );
-  }
+  const label = isValidProtocol(protocol) ? PROTOCOL_META[protocol].label : 'PTY Shell';
   return (
-    <span className="inline-flex items-center rounded-full border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-mono text-[11px] font-medium text-slate-300">
-      PTY Shell
+    <span className="inline-flex items-center rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hp-text)]">
+      {label}
     </span>
   );
 }
 
 function KeyTypeBadge({ keyType }: { keyType: string }) {
-  const tone =
-    keyType === 'ssh-ed25519'
-      ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300'
-      : keyType.startsWith('ecdsa-')
-        ? 'border-sky-500/35 bg-sky-500/12 text-sky-300'
-        : 'border-indigo-500/35 bg-indigo-500/12 text-indigo-300';
-
   return (
-    <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${tone}`}
-    >
+    <span className="inline-flex items-center rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--hp-text)]">
       {keyType}
     </span>
   );
@@ -169,31 +145,6 @@ function accountStatusTone(status: AccessAccount['status']): string {
     default:
       return status;
   }
-}
-
-function formatTimestamp(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
-
-function formatRelativeTime(iso?: string | null): string {
-  if (!iso) return '';
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return '';
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 60) return `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h ${diffMin % 60}m ago`;
-  return `${Math.floor(diffHr / 24)}d ago`;
 }
 
 function parseCidrInput(raw: string): string[] {
@@ -256,10 +207,9 @@ export function AccessManagerView({
   const [selectedTerminalUser, setSelectedTerminalUser] = useState<string>('');
 
   // ============================================================================
-  // Queries (aligned with Global High-RPS Cache Policy)
+  // Queries
   // ============================================================================
 
-  // Cached metadata (L1 15s / L2 5m on backend; zero password hashes)
   const accountsQuery = useQuery({
     queryKey: accessQueryKeys.accounts(appId),
     queryFn: ({ signal }) => listAccounts(appId, signal),
@@ -267,7 +217,6 @@ export function AccessManagerView({
     staleTime: 15_000,
   });
 
-  // Strict no-store SSH keys
   const sshKeysQuery = useQuery({
     queryKey: accessQueryKeys.sshKeys(appId, keyAccountFilter || undefined),
     queryFn: ({ signal }) => listSSHKeys(appId, keyAccountFilter || undefined, signal),
@@ -276,7 +225,6 @@ export function AccessManagerView({
     gcTime: 0,
   });
 
-  // Strict no-store live active sessions
   const sessionsQuery = useQuery({
     queryKey: accessQueryKeys.sessions(appId),
     queryFn: ({ signal }) => listSessions(appId, undefined, signal),
@@ -304,7 +252,7 @@ export function AccessManagerView({
   );
 
   // ============================================================================
-  // Mutations (immediate post-mutation query invalidation per Cache Policy §7)
+  // Mutations
   // ============================================================================
 
   const createAccountMutation = useApiMutation({
@@ -419,7 +367,7 @@ export function AccessManagerView({
   });
 
   // ============================================================================
-  // Form & Action Handlers
+  // Handlers
   // ============================================================================
 
   const resetCreateForm = () => {
@@ -525,7 +473,6 @@ export function AccessManagerView({
   };
 
   const closeRotateModal = () => {
-    // Wipe one-time plaintext secret from component state immediately on close.
     setRotatedResult(null);
     setRotateCustomPassword('');
     setRotateTarget(null);
@@ -589,10 +536,6 @@ export function AccessManagerView({
     kickSessionMutation.mutate(session);
   };
 
-  // ============================================================================
-  // Sub-Tab Definitions
-  // ============================================================================
-
   const subTabs: ReadonlyArray<TabItem<AccessSubTab>> = useMemo(
     () => [
       {
@@ -629,51 +572,23 @@ export function AccessManagerView({
 
   return (
     <div className="space-y-5">
-      {/* Top Access Isolation Summary & Sub-Tab Navigation */}
-      <Card padded={false} className="overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 px-5 py-4">
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-indigo-400">
-                <FolderLock className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <h2 className="text-sm font-semibold tracking-tight text-slate-100">
-                Isolated SSH, SFTP, FTPS &amp; Web Terminal
-              </h2>
-              <StatusBadge status="info" label="Chroot Jail Enforced" />
-            </div>
-            <p className="text-xs text-slate-400">
-              Scoped credentials bound strictly inside{' '}
-              <code className="font-mono text-slate-300">
-                {appName ? `/srv/apps/${appName}` : `/srv/apps/${appId}`}
-              </code>{' '}
-              on host <code className="font-mono text-sky-300">{connectHost}</code>.
-            </p>
-          </div>
+      {/* Calm Segmented Sub-Navigation + Host Context */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Tabs
+          items={subTabs}
+          activeTab={activeTab}
+          onChange={setActiveTab}
+          variant="segmented"
+          ariaLabel="Access management sections"
+        />
 
-          <div className="hp-num flex flex-wrap items-center gap-2 font-mono text-[11px] text-slate-300">
-            <span className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1">
-              SFTP/SSH <span className="text-sky-300">:22</span>
-            </span>
-            <span className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1">
-              FTPS TLS <span className="text-amber-300">:21</span>
-            </span>
-            <span className="rounded-lg border border-slate-800 bg-slate-950/70 px-2.5 py-1">
-              PTY <span className="text-emerald-300">WS</span>
-            </span>
-          </div>
-        </div>
-
-        <div className="px-5 py-3">
-          <Tabs
-            items={subTabs}
-            activeTab={activeTab}
-            onChange={setActiveTab}
-            variant="pills"
-            ariaLabel="Access management sections"
-          />
-        </div>
-      </Card>
+        <p className="text-xs text-[var(--hp-text-secondary)]">
+          Host <code className="font-mono text-[var(--hp-text-strong)]">{connectHost}</code> ·{' '}
+          <code className="font-mono text-[var(--hp-text)]">
+            {appName ? `/srv/apps/${appName}` : `/srv/apps/${appId}`}
+          </code>
+        </p>
+      </div>
 
       {/* ==================================================================== */}
       {/* TAB 1: SFTP / SSH / FTPS USERS                                       */}
@@ -682,10 +597,11 @@ export function AccessManagerView({
         <div role="tabpanel" aria-label="SFTP / SSH / FTPS Users" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-slate-100">Isolated Access Accounts</h3>
-              <p className="text-xs text-slate-400">
-                Each user is confined to its locked subpath with optional read-only enforcement,
-                CIDR allowlisting, and disk quota.
+              <h3 className="text-[15px] font-semibold text-[var(--hp-text-strong)]">
+                Access Accounts
+              </h3>
+              <p className="mt-0.5 text-xs text-[var(--hp-text-secondary)]">
+                Isolated SFTP, SSH, and FTPS credentials scoped to this site.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -717,7 +633,7 @@ export function AccessManagerView({
             <EmptyState
               icon={<Users className="h-5 w-5" aria-hidden="true" />}
               title="No SFTP, SSH, or FTPS accounts yet"
-              description="Create an isolated chrooted account to grant scoped deployment or file-transfer access to this application."
+              description="Create an isolated chrooted account for deployments or file transfers."
               action={
                 <Button
                   size="sm"
@@ -734,7 +650,7 @@ export function AccessManagerView({
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-800 bg-slate-950/50 text-[11px] uppercase tracking-wider text-slate-400">
+                    <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
                       <th className="px-4 py-3">Username</th>
                       <th className="px-4 py-3">Protocol</th>
                       <th className="px-4 py-3">Locked Subpath</th>
@@ -745,61 +661,62 @@ export function AccessManagerView({
                       <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70">
+                  <tbody className="divide-y divide-[var(--hp-border)]">
                     {accounts.map((account) => {
                       const cidrCount = account.ip_allowlist?.length ?? 0;
                       const isSuspended = account.status !== 'active';
                       return (
-                        <tr key={account.id} className="transition-colors hover:bg-slate-800/30">
-                          <td className="px-4 py-3">
-                            <div className="font-mono font-semibold text-slate-100">
+                        <tr
+                          key={account.id}
+                          className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                        >
+                          <td className="px-4 py-3.5">
+                            <div className="font-mono font-semibold text-[var(--hp-text-strong)]">
                               {account.username}
                             </div>
-                            <div className="mt-0.5 text-[11px] text-slate-400">
+                            <div className="mt-0.5 text-[11px] text-[var(--hp-text-secondary)]">
                               {account.has_password ? 'Password + Keys' : 'SSH Key Only'}
                             </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5">
                             <ProtocolPill protocol={account.protocol} />
                           </td>
-                          <td className="px-4 py-3 font-mono text-slate-200">
+                          <td className="px-4 py-3.5 font-mono text-[var(--hp-text)]">
                             {account.home_subpath ? `/${account.home_subpath}` : '/'}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5">
                             {account.read_only ? (
-                              <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-300">
+                              <span className="inline-flex items-center rounded-full border border-amber-500/25 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-500">
                                 Read-Only
                               </span>
                             ) : (
-                              <span className="inline-flex items-center rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 font-mono text-[11px] font-medium text-emerald-300">
+                              <span className="inline-flex items-center rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hp-text)]">
                                 Read-Write
                               </span>
                             )}
                           </td>
-                          <td className="hp-num px-4 py-3 font-mono text-slate-300">
-                            {account.quota_mb > 0
-                              ? `${account.quota_mb.toLocaleString()} MB`
-                              : 'Unlimited'}
+                          <td className="hp-num px-4 py-3.5 text-[var(--hp-text)]">
+                            {account.quota_mb > 0 ? formatMemory(account.quota_mb) : 'Unlimited'}
                           </td>
-                          <td className="hp-num px-4 py-3 font-mono">
+                          <td className="hp-num px-4 py-3.5">
                             {cidrCount > 0 ? (
                               <span
                                 title={account.ip_allowlist.join(', ')}
-                                className="inline-flex items-center rounded-md border border-slate-700/80 bg-slate-950/70 px-2 py-0.5 text-[11px] text-sky-300"
+                                className="inline-flex items-center rounded-md border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--hp-text)]"
                               >
                                 {cidrCount} {cidrCount === 1 ? 'CIDR' : 'CIDRs'}
                               </span>
                             ) : (
-                              <span className="text-slate-400">Any IP</span>
+                              <span className="text-[var(--hp-text-secondary)]">Any IP</span>
                             )}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5">
                             <StatusBadge
                               status={accountStatusTone(account.status)}
                               label={account.status}
                             />
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5">
                             <div className="flex flex-wrap items-center justify-end gap-1.5">
                               <Button
                                 size="xs"
@@ -874,10 +791,11 @@ export function AccessManagerView({
         <div role="tabpanel" aria-label="SSH Keys" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-slate-100">SSH Authorized Keys</h3>
-              <p className="text-xs text-slate-400">
-                Manage Ed25519, ECDSA, and RSA (≥2048-bit) public keys synchronized atomically to{' '}
-                <code className="font-mono text-slate-300">authorized_keys</code>.
+              <h3 className="text-[15px] font-semibold text-[var(--hp-text-strong)]">
+                SSH Authorized Keys
+              </h3>
+              <p className="mt-0.5 text-xs text-[var(--hp-text-secondary)]">
+                Ed25519, ECDSA, and RSA public keys synced to <code className="font-mono">authorized_keys</code>.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -886,7 +804,7 @@ export function AccessManagerView({
                   aria-label="Filter SSH keys by account"
                   value={keyAccountFilter}
                   onChange={(e) => setKeyAccountFilter(e.target.value)}
-                  className="h-8 rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                  className="h-8 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 text-xs text-[var(--hp-text-strong)] focus:border-[var(--hp-accent)] focus:outline-none"
                 >
                   <option value="">All Accounts</option>
                   {accounts.map((acc) => (
@@ -924,7 +842,7 @@ export function AccessManagerView({
             <EmptyState
               icon={<KeyRound className="h-5 w-5" aria-hidden="true" />}
               title="No SSH public keys authorized"
-              description="Add an Ed25519, ECDSA, or RSA public key to enable passwordless SSH and SFTP authentication."
+              description="Add an Ed25519, ECDSA, or RSA public key for passwordless SSH and SFTP login."
               action={
                 <Button
                   size="sm"
@@ -941,7 +859,7 @@ export function AccessManagerView({
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-800 bg-slate-950/50 text-[11px] uppercase tracking-wider text-slate-400">
+                    <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
                       <th className="px-4 py-3">Label &amp; Account</th>
                       <th className="px-4 py-3">Key Type</th>
                       <th className="px-4 py-3">SHA-256 Fingerprint</th>
@@ -949,32 +867,38 @@ export function AccessManagerView({
                       <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70">
+                  <tbody className="divide-y divide-[var(--hp-border)]">
                     {sshKeys.map((key) => {
                       const owner = accountById.get(key.account_id);
                       return (
-                        <tr key={key.id} className="transition-colors hover:bg-slate-800/30">
-                          <td className="px-4 py-3">
-                            <div className="font-semibold text-slate-100">
+                        <tr
+                          key={key.id}
+                          className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                        >
+                          <td className="px-4 py-3.5">
+                            <div className="font-semibold text-[var(--hp-text-strong)]">
                               {key.label || 'Unnamed Key'}
                             </div>
-                            <div className="mt-0.5 font-mono text-[11px] text-slate-400">
+                            <div className="mt-0.5 font-mono text-[11px] text-[var(--hp-text-secondary)]">
                               {owner ? owner.username : key.account_id}
                             </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3.5">
                             <KeyTypeBadge keyType={key.key_type} />
                           </td>
-                          <td className="min-w-[260px] px-4 py-3">
+                          <td className="min-w-[260px] px-4 py-3.5">
                             <CopyField
                               value={key.fingerprint_sha256}
                               copyLabel="SSH fingerprint copied"
                             />
                           </td>
-                          <td className="hp-num px-4 py-3 font-mono text-slate-400">
-                            {formatTimestamp(key.created_at)}
+                          <td
+                            title={key.created_at}
+                            className="hp-num px-4 py-3.5 text-[var(--hp-text-secondary)]"
+                          >
+                            {formatRelativeDate(key.created_at)}
                           </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 py-3.5 text-right">
                             <Button
                               size="xs"
                               variant="danger"
@@ -1007,17 +931,16 @@ export function AccessManagerView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-slate-100">
-                  Live SSH, SFTP, FTPS &amp; PTY Sessions
+                <h3 className="text-[15px] font-semibold text-[var(--hp-text-strong)]">
+                  Active Sessions
                 </h3>
                 <StatusBadge
                   status={autoRefreshSessions ? 'active' : 'stopped'}
                   label={autoRefreshSessions ? 'Live 5s' : 'Paused'}
                 />
               </div>
-              <p className="mt-0.5 text-xs text-slate-400">
-                Real-time uncached connections reported directly by the node agent. Terminate any
-                session immediately with 1-click kick.
+              <p className="mt-0.5 text-xs text-[var(--hp-text-secondary)]">
+                Live SFTP, SSH, FTPS, and Web Terminal connections with instant disconnect.
               </p>
             </div>
 
@@ -1051,56 +974,54 @@ export function AccessManagerView({
             <EmptyState
               icon={<Activity className="h-5 w-5" aria-hidden="true" />}
               title="No active sessions right now"
-              description="Live SFTP, SSH, FTPS, and Web Terminal PTY sessions for this application will appear here automatically."
+              description="Live SFTP, SSH, FTPS, and Web Terminal sessions for this site will appear here automatically."
             />
           ) : (
             <Card padded={false} className="overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-slate-800 bg-slate-950/50 text-[11px] uppercase tracking-wider text-slate-400">
+                    <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
                       <th className="px-4 py-3">PID</th>
                       <th className="px-4 py-3">Username</th>
                       <th className="px-4 py-3">Protocol</th>
                       <th className="px-4 py-3">Remote IP</th>
-                      <th className="px-4 py-3">Connected Since</th>
+                      <th className="px-4 py-3">Connected</th>
                       <th className="px-4 py-3 text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70">
+                  <tbody className="divide-y divide-[var(--hp-border)]">
                     {sessions.map((session) => (
                       <tr
                         key={`${session.pid}-${session.session_id}`}
-                        className="transition-colors hover:bg-slate-800/30"
+                        className="transition-colors hover:bg-[var(--hp-elevated)]/70"
                       >
-                        <td className="hp-num px-4 py-3 font-mono font-semibold text-sky-300">
+                        <td className="hp-num px-4 py-3.5 font-mono font-semibold text-[var(--hp-text-strong)]">
                           {session.pid}
                         </td>
-                        <td className="px-4 py-3">
-                          <div className="font-mono font-medium text-slate-100">
+                        <td className="px-4 py-3.5">
+                          <div className="font-mono font-medium text-[var(--hp-text-strong)]">
                             {session.username}
                           </div>
                           {session.current_activity && (
-                            <div className="mt-0.5 truncate font-mono text-[11px] text-slate-400">
+                            <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--hp-text-secondary)]">
                               {session.current_activity}
                             </div>
                           )}
                         </td>
-                        <td className="px-4 py-3">
+                        <td className="px-4 py-3.5">
                           <ProtocolPill protocol={session.protocol} />
                         </td>
-                        <td className="hp-num px-4 py-3 font-mono text-slate-200">
+                        <td className="hp-num px-4 py-3.5 font-mono text-[var(--hp-text)]">
                           {session.remote_ip || '127.0.0.1'}
                         </td>
-                        <td className="hp-num px-4 py-3 font-mono text-slate-300">
-                          <div>{formatTimestamp(session.connected_since)}</div>
-                          {session.connected_since && (
-                            <div className="text-[11px] text-slate-500">
-                              {formatRelativeTime(session.connected_since)}
-                            </div>
-                          )}
+                        <td
+                          title={session.connected_since || undefined}
+                          className="hp-num px-4 py-3.5 text-[var(--hp-text-secondary)]"
+                        >
+                          {formatRelativeDate(session.connected_since ?? undefined)}
                         </td>
-                        <td className="px-4 py-3 text-right">
+                        <td className="px-4 py-3.5 text-right">
                           <Button
                             size="xs"
                             variant="danger"
@@ -1128,16 +1049,16 @@ export function AccessManagerView({
       {activeTab === 'terminal' && (
         <div role="tabpanel" aria-label="Web Terminal" className="space-y-3">
           {activeTerminalAccounts.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800/90 bg-slate-900/70 px-4 py-2.5 text-xs">
-              <div className="flex items-center gap-2 text-slate-300">
-                <ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
-                <span>Session Identity:</span>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-3 text-xs">
+              <div className="flex items-center gap-2 font-medium text-[var(--hp-text)]">
+                <ShieldCheck className="h-4 w-4 text-emerald-500" aria-hidden="true" />
+                <span>Session Identity</span>
               </div>
               <select
                 aria-label="Terminal session user"
                 value={selectedTerminalUser}
                 onChange={(e) => setSelectedTerminalUser(e.target.value)}
-                className="h-8 rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 font-mono text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                className="h-8 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 font-mono text-xs text-[var(--hp-text-strong)] focus:border-[var(--hp-accent)] focus:outline-none"
               >
                 <option value="">Default App User (isolated UID)</option>
                 {activeTerminalAccounts.map((acc) => (
@@ -1164,15 +1085,11 @@ export function AccessManagerView({
         open={createDrawerOpen}
         onClose={() => setCreateDrawerOpen(false)}
         title="New Isolated Access Account"
-        description="Provision a chrooted SFTP, SSH, or TLS-enforced FTPS user confined to this application."
+        description="Provision a chrooted SFTP, SSH, or TLS-enforced FTPS user confined to this site."
         widthClassName="max-w-xl"
         footer={
           <>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setCreateDrawerOpen(false)}
-            >
+            <Button variant="secondary" size="sm" onClick={() => setCreateDrawerOpen(false)}>
               Cancel
             </Button>
             <Button
@@ -1199,8 +1116,11 @@ export function AccessManagerView({
 
           {/* Username */}
           <div className="space-y-1.5">
-            <label htmlFor="access-username" className="block text-xs font-medium text-slate-200">
-              Username <span className="text-rose-400">*</span>
+            <label
+              htmlFor="access-username"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
+              Username <span className="text-rose-500">*</span>
             </label>
             <input
               id="access-username"
@@ -1210,18 +1130,17 @@ export function AccessManagerView({
               value={newUsername}
               onChange={(e) => setNewUsername(e.target.value.toLowerCase())}
               placeholder="e.g. deploy_ci"
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
-            <p className="text-[11px] text-slate-400">
-              3–32 characters matching <code className="font-mono">[a-z][a-z0-9_-]</code>. System
-              names (<code className="font-mono">root</code>, <code className="font-mono">admin</code>, etc.) are blocked.
+            <p className="text-[11px] text-[var(--hp-text-secondary)]">
+              3–32 lowercase characters starting with a letter; system names are blocked.
             </p>
           </div>
 
-          {/* Protocol Selector with Security Descriptions */}
+          {/* Protocol Selector */}
           <fieldset className="space-y-2">
-            <legend className="text-xs font-medium text-slate-200">
-              Protocol &amp; Isolation Profile <span className="text-rose-400">*</span>
+            <legend className="text-xs font-medium text-[var(--hp-text)]">
+              Protocol &amp; Isolation Profile <span className="text-rose-500">*</span>
             </legend>
             <div className="grid gap-2 sm:grid-cols-2">
               {PROTOCOL_LIST.map((proto) => {
@@ -1231,8 +1150,8 @@ export function AccessManagerView({
                     key={proto.id}
                     className={`cursor-pointer rounded-xl border p-3 transition-colors ${
                       selected
-                        ? 'border-sky-500/60 bg-sky-500/10'
-                        : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                        ? 'border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)]'
+                        : 'border-[var(--hp-border)] bg-[var(--hp-elevated)] hover:border-[var(--hp-border-strong)]'
                     }`}
                   >
                     <input
@@ -1244,12 +1163,14 @@ export function AccessManagerView({
                       className="sr-only"
                     />
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-100">{proto.label}</span>
-                      <span className="font-mono text-[10px] text-slate-400">
+                      <span className="text-xs font-semibold text-[var(--hp-text-strong)]">
+                        {proto.label}
+                      </span>
+                      <span className="font-mono text-[11px] text-[var(--hp-text-secondary)]">
                         {proto.portLabel}
                       </span>
                     </div>
-                    <p className="mt-1 text-[11px] leading-relaxed text-slate-400">
+                    <p className="mt-1 text-[11px] text-[var(--hp-text-secondary)]">
                       {proto.description}
                     </p>
                   </label>
@@ -1261,12 +1182,17 @@ export function AccessManagerView({
           {/* Password + Generator */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <label htmlFor="access-password" className="text-xs font-medium text-slate-200">
+              <label
+                htmlFor="access-password"
+                className="text-xs font-medium text-[var(--hp-text)]"
+              >
                 Password{' '}
                 {PROTOCOL_META[newProtocol].requiresPassword ? (
-                  <span className="text-rose-400">*</span>
+                  <span className="text-rose-500">*</span>
                 ) : (
-                  <span className="font-normal text-slate-400">(optional for SSH key auth)</span>
+                  <span className="font-normal text-[var(--hp-text-muted)]">
+                    (optional for SSH key auth)
+                  </span>
                 )}
               </label>
               <Button
@@ -1290,13 +1216,13 @@ export function AccessManagerView({
                     ? 'Required (min 8 characters)'
                     : 'Leave blank for SSH key-only login'
                 }
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 py-2 pl-3 pr-9 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                className={`${INPUT_CLASS} pr-9 font-mono`}
               />
               <button
                 type="button"
                 onClick={() => setShowNewPassword((v) => !v)}
                 aria-label={showNewPassword ? 'Hide password' : 'Show password'}
-                className="absolute right-2 rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100"
+                className="absolute right-2 rounded p-1 text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]"
               >
                 {showNewPassword ? (
                   <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1305,19 +1231,18 @@ export function AccessManagerView({
                 )}
               </button>
             </div>
-            <p className="text-[11px] text-slate-400">
-              Hashed with bcrypt on the control plane; plaintext passwords are never persisted or
-              cached.
-            </p>
           </div>
 
           {/* Locked Home Subpath */}
           <div className="space-y-1.5">
-            <label htmlFor="access-subpath" className="block text-xs font-medium text-slate-200">
+            <label
+              htmlFor="access-subpath"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Locked Home Subpath
             </label>
-            <div className="flex items-center overflow-hidden rounded-lg border border-slate-700/80 bg-slate-950 focus-within:border-sky-500">
-              <span className="border-r border-slate-800 bg-slate-900 px-2.5 py-2 font-mono text-xs text-slate-400">
+            <div className="flex items-center overflow-hidden rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] focus-within:border-[var(--hp-accent)]">
+              <span className="border-r border-[var(--hp-border)] bg-[var(--hp-elevated)] px-2.5 py-2 font-mono text-xs text-[var(--hp-text-secondary)]">
                 /
               </span>
               <input
@@ -1325,8 +1250,8 @@ export function AccessManagerView({
                 type="text"
                 value={newSubpath}
                 onChange={(e) => setNewSubpath(e.target.value)}
-                placeholder="shared/uploads (blank = app root)"
-                className="w-full bg-transparent px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                placeholder="shared/uploads (blank = site root)"
+                className="w-full bg-transparent px-3 py-2 font-mono text-xs text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:outline-none"
               />
             </div>
           </div>
@@ -1335,25 +1260,30 @@ export function AccessManagerView({
           <div className="grid gap-3 sm:grid-cols-2">
             <label
               htmlFor="access-readonly"
-              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3"
+              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-3"
             >
               <input
                 id="access-readonly"
                 type="checkbox"
                 checked={newReadOnly}
                 onChange={(e) => setNewReadOnly(e.target.checked)}
-                className="mt-0.5 h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500"
+                className="mt-0.5 h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
               />
               <div>
-                <div className="text-xs font-medium text-slate-200">Read-Only Access</div>
-                <div className="mt-0.5 text-[11px] text-slate-400">
-                  Permit downloads &amp; listing only; block uploads and edits.
+                <div className="text-xs font-medium text-[var(--hp-text-strong)]">
+                  Read-Only Access
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--hp-text-secondary)]">
+                  Downloads &amp; listing only; blocks uploads.
                 </div>
               </div>
             </label>
 
-            <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-              <label htmlFor="access-quota" className="block text-xs font-medium text-slate-200">
+            <div className="space-y-1.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-3">
+              <label
+                htmlFor="access-quota"
+                className="block text-xs font-medium text-[var(--hp-text-strong)]"
+              >
                 Quota (MB)
               </label>
               <input
@@ -1363,15 +1293,20 @@ export function AccessManagerView({
                 step={64}
                 value={newQuotaMB}
                 onChange={(e) => setNewQuotaMB(e.target.value)}
-                className="hp-num w-full rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                className={`${INPUT_CLASS} hp-num py-1.5 font-mono`}
               />
-              <p className="text-[10px] text-slate-400">0 = unlimited within app disk quota.</p>
+              <p className="text-[11px] text-[var(--hp-text-secondary)]">
+                0 = unlimited within site disk quota.
+              </p>
             </div>
           </div>
 
           {/* CIDR Allowlist */}
           <div className="space-y-1.5">
-            <label htmlFor="access-cidrs" className="block text-xs font-medium text-slate-200">
+            <label
+              htmlFor="access-cidrs"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               IP / CIDR Allowlist
             </label>
             <textarea
@@ -1380,11 +1315,10 @@ export function AccessManagerView({
               value={newCidrs}
               onChange={(e) => setNewCidrs(e.target.value)}
               placeholder={'203.0.113.10/32\n10.20.0.0/16'}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
-            <p className="text-[11px] text-slate-400">
-              One IP or CIDR per line (or comma-separated). Leave empty to allow connections from
-              any IP.
+            <p className="text-[11px] text-[var(--hp-text-secondary)]">
+              One IP or CIDR per line (or comma-separated). Leave blank for any IP.
             </p>
           </div>
         </form>
@@ -1404,7 +1338,7 @@ export function AccessManagerView({
         description={
           rotatedResult
             ? 'One-time credential reveal. Store this securely before closing.'
-            : 'Generates a new bcrypt-hashed password and immediately syncs it to the node agent.'
+            : 'Generates a new bcrypt-hashed password and syncs it immediately.'
         }
         footer={
           rotatedResult ? (
@@ -1436,11 +1370,13 @@ export function AccessManagerView({
       >
         {rotatedResult ? (
           <div className="space-y-4">
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-200">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-[var(--hp-text)]">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
               <div>
-                <div className="font-semibold">Shown once — never stored or cached</div>
-                <p className="mt-0.5 text-amber-200/90">
+                <div className="font-semibold text-[var(--hp-text-strong)]">
+                  Shown once — never stored or cached
+                </div>
+                <p className="mt-0.5 text-[var(--hp-text-secondary)]">
                   This plaintext password cannot be viewed again after you close this modal.
                 </p>
               </div>
@@ -1462,9 +1398,9 @@ export function AccessManagerView({
             {rotatePasswordMutation.error && (
               <ErrorBanner error={rotatePasswordMutation.error} />
             )}
-            <p className="text-xs leading-relaxed text-slate-300">
+            <p className="text-xs leading-relaxed text-[var(--hp-text-secondary)]">
               Rotating the password for{' '}
-              <code className="font-mono font-semibold text-sky-300">
+              <code className="font-mono font-semibold text-[var(--hp-text-strong)]">
                 {rotateTarget?.username}
               </code>{' '}
               invalidates its existing password immediately across all enabled protocols.
@@ -1472,9 +1408,10 @@ export function AccessManagerView({
             <div className="space-y-1.5">
               <label
                 htmlFor="rotate-custom-password"
-                className="block text-xs font-medium text-slate-200"
+                className="block text-xs font-medium text-[var(--hp-text)]"
               >
-                Custom Password <span className="font-normal text-slate-400">(optional)</span>
+                Custom Password{' '}
+                <span className="font-normal text-[var(--hp-text-muted)]">(optional)</span>
               </label>
               <input
                 id="rotate-custom-password"
@@ -1483,12 +1420,12 @@ export function AccessManagerView({
                 value={rotateCustomPassword}
                 onChange={(e) => setRotateCustomPassword(e.target.value)}
                 placeholder="Leave blank to auto-generate a 24-character password"
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                className={`${INPUT_CLASS} font-mono`}
               />
               {rotateCustomPassword.trim().length > 0 &&
                 (rotateCustomPassword.trim().length < 8 ||
                   rotateCustomPassword.trim().length > 72) && (
-                  <p className="text-[11px] text-rose-400">
+                  <p className="text-[11px] text-rose-500">
                     Custom password must be between 8 and 72 characters.
                   </p>
                 )}
@@ -1531,14 +1468,14 @@ export function AccessManagerView({
           </>
         }
       >
-        <div className="space-y-3 text-xs text-slate-300">
+        <div className="space-y-3 text-xs text-[var(--hp-text-secondary)]">
           {updateAccountStatusMutation.error && (
             <ErrorBanner error={updateAccountStatusMutation.error} />
           )}
           {suspendTarget?.status === 'active' ? (
             <p>
               Suspending{' '}
-              <code className="font-mono font-semibold text-amber-300">
+              <code className="font-mono font-semibold text-[var(--hp-text-strong)]">
                 {suspendTarget.username}
               </code>{' '}
               immediately blocks new SFTP, SSH, and FTPS logins while keeping files and authorized
@@ -1547,7 +1484,7 @@ export function AccessManagerView({
           ) : (
             <p>
               Reactivating{' '}
-              <code className="font-mono font-semibold text-emerald-300">
+              <code className="font-mono font-semibold text-[var(--hp-text-strong)]">
                 {suspendTarget?.username}
               </code>{' '}
               restores login access under its configured chroot subpath and CIDR allowlist.
@@ -1584,15 +1521,16 @@ export function AccessManagerView({
           </>
         }
       >
-        <div className="space-y-3 text-xs text-slate-300">
+        <div className="space-y-3 text-xs text-[var(--hp-text-secondary)]">
           {deleteAccountMutation.error && <ErrorBanner error={deleteAccountMutation.error} />}
           <p>
             This permanently deletes{' '}
-            <code className="font-mono font-semibold text-rose-300">
+            <code className="font-mono font-semibold text-rose-500">
               {deleteTarget?.username}
             </code>{' '}
-            and cascades removal of its authorized SSH keys. Application files under{' '}
-            <code className="font-mono text-slate-200">/srv/apps/</code> are not deleted.
+            and removes its authorized SSH keys. Application files under{' '}
+            <code className="font-mono text-[var(--hp-text-strong)]">/srv/apps/</code> are not
+            deleted.
           </p>
         </div>
       </Modal>
@@ -1631,7 +1569,7 @@ export function AccessManagerView({
           )}
 
           {accounts.length === 0 ? (
-            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+            <div className="rounded-xl border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-[var(--hp-text)]">
               Create at least one SFTP or SSH account first before attaching SSH public keys.
             </div>
           ) : (
@@ -1639,16 +1577,16 @@ export function AccessManagerView({
               <div className="space-y-1.5">
                 <label
                   htmlFor="ssh-key-account"
-                  className="block text-xs font-medium text-slate-200"
+                  className="block text-xs font-medium text-[var(--hp-text)]"
                 >
-                  Target Account <span className="text-rose-400">*</span>
+                  Target Account <span className="text-rose-500">*</span>
                 </label>
                 <select
                   id="ssh-key-account"
                   required
                   value={keyAccountId}
                   onChange={(e) => setKeyAccountId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                  className={`${INPUT_CLASS} font-mono`}
                 >
                   <option value="">Select an account...</option>
                   {accounts.map((acc) => (
@@ -1662,9 +1600,9 @@ export function AccessManagerView({
               <div className="space-y-1.5">
                 <label
                   htmlFor="ssh-key-label"
-                  className="block text-xs font-medium text-slate-200"
+                  className="block text-xs font-medium text-[var(--hp-text)]"
                 >
-                  Key Label <span className="text-rose-400">*</span>
+                  Key Label <span className="text-rose-500">*</span>
                 </label>
                 <input
                   id="ssh-key-label"
@@ -1674,16 +1612,16 @@ export function AccessManagerView({
                   value={keyLabel}
                   onChange={(e) => setKeyLabel(e.target.value)}
                   placeholder="e.g. MacBook Pro Ed25519"
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  className={INPUT_CLASS}
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="ssh-key-public"
-                  className="block text-xs font-medium text-slate-200"
+                  className="block text-xs font-medium text-[var(--hp-text)]"
                 >
-                  OpenSSH Public Key <span className="text-rose-400">*</span>
+                  OpenSSH Public Key <span className="text-rose-500">*</span>
                 </label>
                 <textarea
                   id="ssh-key-public"
@@ -1692,11 +1630,11 @@ export function AccessManagerView({
                   value={keyPublicKey}
                   onChange={(e) => setKeyPublicKey(e.target.value)}
                   placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... user@workstation"
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
-                <p className="text-[11px] text-slate-400">
-                  Accepted algorithms: <code className="font-mono">ssh-ed25519</code>,{' '}
-                  <code className="font-mono">ecdsa-sha2-nistp256/384/521</code>,{' '}
+                <p className="text-[11px] text-[var(--hp-text-secondary)]">
+                  Accepted: <code className="font-mono">ssh-ed25519</code>,{' '}
+                  <code className="font-mono">ecdsa-sha2-*</code>,{' '}
                   <code className="font-mono">ssh-rsa</code> (≥2048-bit). Private keys are never
                   accepted.
                 </p>
@@ -1734,14 +1672,14 @@ export function AccessManagerView({
           </>
         }
       >
-        <div className="space-y-3 text-xs text-slate-300">
+        <div className="space-y-3 text-xs text-[var(--hp-text-secondary)]">
           {deleteSSHKeyMutation.error && <ErrorBanner error={deleteSSHKeyMutation.error} />}
           <p>
             Clients authenticating with this key will be rejected on future SSH and SFTP
             connections.
           </p>
           {revokeKeyTarget && (
-            <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-2.5 font-mono text-[11px] text-slate-300">
+            <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-2.5 font-mono text-[11px] text-[var(--hp-text)]">
               {revokeKeyTarget.fingerprint_sha256}
             </div>
           )}

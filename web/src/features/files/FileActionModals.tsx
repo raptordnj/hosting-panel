@@ -21,6 +21,9 @@ import {
   validateEntryName,
 } from './fileUtils';
 
+const INPUT_CLASS =
+  'mt-1.5 w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 font-mono text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] outline-none transition-colors focus:border-[var(--hp-accent)] focus:ring-2 focus:ring-[var(--hp-ring)]';
+
 // ============================================================================
 // 1. Create File / Folder Modal
 // ============================================================================
@@ -128,7 +131,10 @@ export function CreateEntryModal({
         {error ? <ErrorBanner error={error} onDismiss={() => setError(null)} /> : null}
 
         <div>
-          <label htmlFor="create-entry-name" className="block text-xs font-medium text-slate-300">
+          <label
+            htmlFor="create-entry-name"
+            className="block text-xs font-medium text-[var(--hp-text)]"
+          >
             {isDir ? 'Folder Name' : 'File Name'}
           </label>
           <input
@@ -141,13 +147,16 @@ export function CreateEntryModal({
               setError(null);
             }}
             placeholder={isDir ? 'e.g. uploads' : 'e.g. config.php'}
-            className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30"
+            className={INPUT_CLASS}
           />
           {nameError && <p className="mt-1 text-xs text-rose-400">{nameError}</p>}
         </div>
 
         <div>
-          <label htmlFor="create-entry-mode" className="block text-xs font-medium text-slate-300">
+          <label
+            htmlFor="create-entry-mode"
+            className="block text-xs font-medium text-[var(--hp-text)]"
+          >
             Permissions (octal, optional)
           </label>
           <input
@@ -157,7 +166,7 @@ export function CreateEntryModal({
             value={mode}
             onChange={(e) => setMode(e.target.value)}
             placeholder={isDir ? '0755' : '0644'}
-            className="hp-num mt-1.5 w-32 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30"
+            className="hp-num mt-1.5 w-32 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 font-mono text-sm text-[var(--hp-text-strong)] outline-none transition-colors focus:border-[var(--hp-accent)] focus:ring-2 focus:ring-[var(--hp-ring)]"
           />
           {!modeCheck.valid && modeCheck.error && (
             <p className="mt-1 text-xs text-rose-400">{modeCheck.error}</p>
@@ -257,7 +266,10 @@ export function RenameModal({ open, appId, entry, onClose, onRenamed }: RenameMo
       <form id="rename-entry-form" onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
         {error ? <ErrorBanner error={error} onDismiss={() => setError(null)} /> : null}
         <div>
-          <label htmlFor="rename-entry-input" className="block text-xs font-medium text-slate-300">
+          <label
+            htmlFor="rename-entry-input"
+            className="block text-xs font-medium text-[var(--hp-text)]"
+          >
             New Name
           </label>
           <input
@@ -269,7 +281,7 @@ export function RenameModal({ open, appId, entry, onClose, onRenamed }: RenameMo
               setNextName(e.target.value);
               setError(null);
             }}
-            className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30"
+            className={INPUT_CLASS}
           />
           {nameError && <p className="mt-1 text-xs text-rose-400">{nameError}</p>}
         </div>
@@ -393,7 +405,7 @@ export function CopyMoveModal({
         <div>
           <label
             htmlFor="copy-move-dst"
-            className="block text-xs font-medium text-slate-300"
+            className="block text-xs font-medium text-[var(--hp-text)]"
           >
             Destination Relative Path
           </label>
@@ -407,20 +419,20 @@ export function CopyMoveModal({
               setError(null);
             }}
             placeholder="e.g. shared/backup.json"
-            className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30"
+            className={INPUT_CLASS}
           />
-          <p className="mt-1 text-[11px] text-slate-400">
+          <p className="mt-1 text-[11px] text-[var(--hp-text-secondary)]">
             Path is resolved strictly relative to the application jail root.
           </p>
         </div>
 
         {mode === 'move' && (
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--hp-text)]">
             <input
               type="checkbox"
               checked={overwrite}
               onChange={(e) => setOverwrite(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-600 bg-slate-950 text-sky-500 focus:ring-2 focus:ring-sky-500/40"
+              className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)] focus:ring-2 focus:ring-[var(--hp-ring)]"
             />
             <span>Overwrite destination if it already exists</span>
           </label>
@@ -513,8 +525,8 @@ export function DeleteConfirmModal({
       <form id="delete-entries-form" onSubmit={(e) => void handleConfirm(e)} className="space-y-4">
         {error ? <ErrorBanner error={error} onDismiss={() => setError(null)} /> : null}
 
-        <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-800 bg-slate-950/70 p-2.5">
-          <ul className="space-y-1 font-mono text-xs text-slate-200">
+        <div className="max-h-36 overflow-y-auto rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-2.5">
+          <ul className="space-y-1 font-mono text-xs text-[var(--hp-text-strong)]">
             {entries.map((item) => (
               <li key={item.rel_path} className="truncate">
                 /{item.rel_path}
@@ -525,36 +537,38 @@ export function DeleteConfirmModal({
         </div>
 
         <div className="space-y-2">
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-3">
             <input
               type="radio"
               name="delete-mode"
               checked={!permanent}
               onChange={() => setPermanent(false)}
-              className="mt-0.5 text-sky-500"
+              className="mt-0.5 accent-[var(--hp-accent)]"
             />
             <div>
-              <div className="text-xs font-semibold text-slate-100">Move to Trash (Safe)</div>
-              <p className="text-[11px] text-slate-400">
+              <div className="text-xs font-semibold text-[var(--hp-text-strong)]">
+                Move to Trash (Safe)
+              </div>
+              <p className="text-[11px] text-[var(--hp-text-secondary)]">
                 Moves selected files into the app&apos;s isolated trash directory so they can be
                 recovered if needed.
               </p>
             </div>
           </label>
 
-          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-rose-500/35 bg-rose-950/20 p-3">
+          <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3">
             <input
               type="radio"
               name="delete-mode"
               checked={permanent}
               onChange={() => setPermanent(true)}
-              className="mt-0.5 text-rose-500"
+              className="mt-0.5 accent-rose-500"
             />
             <div>
-              <div className="text-xs font-semibold text-rose-200">
+              <div className="text-xs font-semibold text-rose-300">
                 Permanent Delete (Irreversible)
               </div>
-              <p className="text-[11px] text-rose-200/80">
+              <p className="text-[11px] text-[var(--hp-text-secondary)]">
                 Immediately unlinks files and subdirectories from disk without trash retention.
               </p>
             </div>
@@ -672,7 +686,7 @@ export function CompressModal({
         {error ? <ErrorBanner error={error} onDismiss={() => setError(null)} /> : null}
 
         <div>
-          <span className="block text-xs font-medium text-slate-300">Archive Format</span>
+          <span className="block text-xs font-medium text-[var(--hp-text)]">Archive Format</span>
           <div className="mt-1.5 grid grid-cols-2 gap-2">
             {(['tar.gz', 'zip'] as const).map((fmt) => (
               <button
@@ -681,8 +695,8 @@ export function CompressModal({
                 onClick={() => handleFormatChange(fmt)}
                 className={`rounded-lg border px-3 py-2 font-mono text-xs font-medium transition-colors ${
                   format === fmt
-                    ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
-                    : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700'
+                    ? 'border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
+                    : 'border-[var(--hp-border)] bg-[var(--hp-elevated)] text-[var(--hp-text)] hover:border-[var(--hp-border-strong)]'
                 }`}
               >
                 .{fmt}
@@ -692,7 +706,10 @@ export function CompressModal({
         </div>
 
         <div>
-          <label htmlFor="compress-dst-input" className="block text-xs font-medium text-slate-300">
+          <label
+            htmlFor="compress-dst-input"
+            className="block text-xs font-medium text-[var(--hp-text)]"
+          >
             Archive Filename
           </label>
           <input
@@ -703,7 +720,7 @@ export function CompressModal({
               setArchiveName(e.target.value);
               setError(null);
             }}
-            className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30"
+            className={INPUT_CLASS}
           />
         </div>
       </form>
@@ -796,7 +813,7 @@ export function ExtractModal({
         <div>
           <label
             htmlFor="extract-destination-input"
-            className="block text-xs font-medium text-slate-300"
+            className="block text-xs font-medium text-[var(--hp-text)]"
           >
             Destination Directory (empty for root)
           </label>
@@ -806,9 +823,9 @@ export function ExtractModal({
             value={destination}
             onChange={(e) => setDestination(e.target.value)}
             placeholder="e.g. shared/extracted"
-            className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30"
+            className={INPUT_CLASS}
           />
-          <p className="mt-1 text-[11px] text-slate-400">
+          <p className="mt-1 text-[11px] text-[var(--hp-text-secondary)]">
             Zip-slip and symlink escape attempts are automatically rejected by the node agent.
           </p>
         </div>

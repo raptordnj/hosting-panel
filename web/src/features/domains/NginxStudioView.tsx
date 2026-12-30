@@ -33,6 +33,9 @@ export interface NginxStudioViewProps {
   appId: string;
 }
 
+const INPUT_CLASS =
+  'hp-num w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 font-mono text-xs text-[var(--hp-text-strong)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
+
 interface NginxDraft {
   http2_enabled: boolean;
   http3_enabled: boolean;
@@ -95,12 +98,17 @@ interface ToggleRowProps {
 
 function ToggleRow({ id, label, description, checked, onChange }: ToggleRowProps) {
   return (
-    <div className="flex items-start justify-between gap-3 rounded-xl border border-slate-800/80 bg-slate-950/55 p-3.5">
+    <div className="flex items-start justify-between gap-4 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-4">
       <div className="min-w-0">
-        <label htmlFor={id} className="block cursor-pointer text-xs font-semibold text-slate-100">
+        <label
+          htmlFor={id}
+          className="block cursor-pointer text-xs font-semibold text-[var(--hp-text-strong)]"
+        >
           {label}
         </label>
-        <p className="mt-0.5 text-[11px] text-slate-400">{description}</p>
+        <p className="mt-1 text-xs leading-relaxed text-[var(--hp-text-secondary)]">
+          {description}
+        </p>
       </div>
       <button
         id={id}
@@ -109,14 +117,14 @@ function ToggleRow({ id, label, description, checked, onChange }: ToggleRowProps
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50 ${
+        className={`relative mt-0.5 inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-ring)] ${
           checked
-            ? 'border-sky-400/60 bg-sky-500'
-            : 'border-slate-700 bg-slate-800'
+            ? 'border-[var(--hp-accent)] bg-[var(--hp-accent)]'
+            : 'border-[var(--hp-border-strong)] bg-[var(--hp-subtle)]'
         }`}
       >
         <span
-          className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+          className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform ${
             checked ? 'translate-x-4' : 'translate-x-0.5'
           }`}
         />
@@ -245,32 +253,36 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
         <ErrorBanner error={actionError} onDismiss={() => setActionError(null)} />
       ) : null}
 
-      {/* Live Validation Output Banner */}
+      {/* Calm Live Validation & Diff Output Banner */}
       {validationResult && (
         <div
           role={validationResult.valid ? 'status' : 'alert'}
           data-validation-status={validationResult.valid ? 'passed' : 'failed'}
-          className={`rounded-xl border p-4 ${
+          className={`rounded-xl border p-5 ${
             validationResult.valid
-              ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-100'
-              : 'border-rose-500/45 bg-rose-950/35 text-rose-100'
+              ? 'border-emerald-500/35 bg-emerald-500/5 text-[var(--hp-text)]'
+              : 'border-rose-500/40 bg-rose-500/10 text-[var(--hp-text)]'
           }`}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
               {validationResult.valid ? (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
               ) : (
-                <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+                <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" aria-hidden="true" />
               )}
-              <div className="space-y-1">
-                <div className="text-xs font-semibold">
+              <div className="space-y-0.5">
+                <div
+                  className={`text-xs font-semibold ${
+                    validationResult.valid ? 'text-emerald-500' : 'text-rose-500'
+                  }`}
+                >
                   {validationResult.valid
                     ? 'nginx -t validation passed'
                     : 'nginx -t validation failed'}
                 </div>
                 {validationResult.config_sha256 && (
-                  <div className="font-mono text-[11px] opacity-80">
+                  <div className="font-mono text-[11px] text-[var(--hp-text-secondary)]">
                     SHA-256: {validationResult.config_sha256}
                   </div>
                 )}
@@ -278,7 +290,7 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
             </div>
             {validationResult.diff_preview && (
               <Button
-                variant="outline"
+                variant="secondary"
                 size="xs"
                 onClick={() => setShowDiff((v) => !v)}
                 leftIcon={<FileDiff className="h-3 w-3" aria-hidden="true" />}
@@ -288,12 +300,13 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
             )}
           </div>
 
-          <pre className="mt-3 overflow-x-auto rounded-lg border border-slate-800/80 bg-slate-950/80 p-3 font-mono text-xs text-slate-200 whitespace-pre-wrap">
-            {validationResult.validation_output || (validationResult.valid ? 'syntax is ok' : 'Validation failed')}
+          <pre className="hp-terminal mt-3 overflow-x-auto rounded-lg border p-3.5 font-mono text-xs whitespace-pre-wrap">
+            {validationResult.validation_output ||
+              (validationResult.valid ? 'syntax is ok' : 'Validation failed')}
           </pre>
 
           {showDiff && validationResult.diff_preview && (
-            <pre className="mt-2.5 overflow-x-auto rounded-lg border border-slate-800/80 bg-slate-950/90 p-3 font-mono text-[11px] text-sky-200 whitespace-pre-wrap">
+            <pre className="hp-terminal mt-2.5 overflow-x-auto rounded-lg border p-3.5 font-mono text-xs text-sky-300 whitespace-pre-wrap">
               {validationResult.diff_preview}
             </pre>
           )}
@@ -303,12 +316,12 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
       {/* Protocol & Edge Feature Toggles */}
       <Card>
         <CardHeader
-          icon={<Sliders className="h-4 w-4 text-sky-400" aria-hidden="true" />}
+          icon={<Sliders className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
           title="Nginx Studio — Protocol & Optimization"
-          description="Per-application reverse proxy features staged and validated live via node-agent before reload."
+          description="Reverse-proxy settings staged and validated live via nginx -t before reload."
           badge={
             isDirty ? (
-              <span className="rounded-full border border-amber-500/40 bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-xs font-medium text-amber-500">
                 Unsaved changes
               </span>
             ) : null
@@ -348,7 +361,7 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
         />
 
         <CardContent>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <ToggleRow
               id="nginx-http2"
               label="HTTP/2"
@@ -405,16 +418,16 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
       {/* Performance Limits & Cache TTL */}
       <Card>
         <CardHeader
-          icon={<Gauge className="h-4 w-4 text-emerald-400" aria-hidden="true" />}
+          icon={<Gauge className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
           title="Caching, Rate Limiting & Payload Caps"
-          description="Fine-tune per-app TTLs, request throttling, and upload body ceilings."
+          description="Fine-tune per-site TTLs, request throttling, and upload body limits."
         />
         <CardContent>
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-3">
             <div>
               <label
                 htmlFor="nginx-cache-ttl"
-                className="mb-1.5 block text-xs font-medium text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
               >
                 Cache TTL (seconds)
               </label>
@@ -425,17 +438,17 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
                 max={2592000}
                 value={draft.cache_ttl_seconds}
                 onChange={(e) => updateField('cache_ttl_seconds', e.target.value)}
-                className="hp-num w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                className={INPUT_CLASS}
               />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Applies when FastCGI / Proxy Cache is enabled (0–2,592,000s).
+              <p className="mt-1.5 text-xs text-[var(--hp-text-secondary)]">
+                Applies when FastCGI / Proxy Cache is enabled.
               </p>
             </div>
 
             <div>
               <label
                 htmlFor="nginx-rate-limit"
-                className="mb-1.5 block text-xs font-medium text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
               >
                 Rate Limit (req/s)
               </label>
@@ -446,17 +459,17 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
                 max={100000}
                 value={draft.rate_limit_rps}
                 onChange={(e) => updateField('rate_limit_rps', e.target.value)}
-                className="hp-num w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                className={INPUT_CLASS}
               />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Per-IP request cap per second (0 disables rate limiting).
+              <p className="mt-1.5 text-xs text-[var(--hp-text-secondary)]">
+                Per-IP request cap per second (0 disables).
               </p>
             </div>
 
             <div>
               <label
                 htmlFor="nginx-client-max-body"
-                className="mb-1.5 block text-xs font-medium text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
               >
                 Client Max Body Size (MB)
               </label>
@@ -467,10 +480,10 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
                 max={4096}
                 value={draft.client_max_body_mb}
                 onChange={(e) => updateField('client_max_body_mb', e.target.value)}
-                className="hp-num w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                className={INPUT_CLASS}
               />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Maximum HTTP request / upload body size (1–4096 MB).
+              <p className="mt-1.5 text-xs text-[var(--hp-text-secondary)]">
+                Maximum HTTP upload body size (1–4096 MB).
               </p>
             </div>
           </div>
@@ -480,9 +493,9 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
       {/* Custom Nginx Directives */}
       <Card>
         <CardHeader
-          icon={<Code2 className="h-4 w-4 text-amber-400" aria-hidden="true" />}
+          icon={<Code2 className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
           title="Custom Nginx Directives"
-          description="Injected inside this app's isolated server block. Host-escape directives (include, root, proxy_pass, lua_*) are rejected fail-closed."
+          description="Injected inside this site's isolated server block. Host-escape directives are rejected automatically."
         />
         <CardContent>
           <label htmlFor="nginx-custom-directives" className="sr-only">
@@ -494,12 +507,14 @@ export function NginxStudioView({ appId }: NginxStudioViewProps) {
             spellCheck={false}
             value={draft.custom_directives}
             onChange={(e) => updateField('custom_directives', e.target.value)}
-            placeholder={'# Example server-block directives\nadd_header X-Frame-Options "SAMEORIGIN" always;\nadd_header Referrer-Policy "strict-origin-when-cross-origin" always;'}
-            className="w-full rounded-xl border border-slate-700/80 bg-slate-950 p-3.5 font-mono text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+            placeholder={
+              '# Example server-block directives\nadd_header X-Frame-Options "SAMEORIGIN" always;\nadd_header Referrer-Policy "strict-origin-when-cross-origin" always;'
+            }
+            className="w-full rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-4 font-mono text-xs leading-relaxed text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]"
           />
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--hp-text-secondary)]">
             <span>
-              Run <code className="font-mono text-slate-300">Test Config (nginx -t)</code> to verify syntax and preview the rendered diff before applying.
+              Run <code className="font-mono text-[var(--hp-text-strong)]">Test Config (nginx -t)</code> to verify syntax and preview the rendered diff before applying.
             </span>
             <span className="hp-num font-mono">
               {draft.custom_directives.length} / 16384 chars

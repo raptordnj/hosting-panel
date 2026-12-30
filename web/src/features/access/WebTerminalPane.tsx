@@ -178,16 +178,16 @@ export function WebTerminalPane({
           fontFamily:
             '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
           theme: {
-            background: '#0b1120',
+            background: '#0f141e',
             foreground: '#e2e8f0',
-            cursor: '#38bdf8',
-            cursorAccent: '#0b1120',
-            selectionBackground: 'rgba(56, 189, 248, 0.28)',
+            cursor: '#60a5fa',
+            cursorAccent: '#0f141e',
+            selectionBackground: 'rgba(96, 165, 250, 0.25)',
             black: '#1e293b',
             red: '#fb7185',
             green: '#34d399',
             yellow: '#fbbf24',
-            blue: '#38bdf8',
+            blue: '#60a5fa',
             magenta: '#c084fc',
             cyan: '#22d3ee',
             white: '#e2e8f0',
@@ -195,7 +195,7 @@ export function WebTerminalPane({
             brightRed: '#fda4af',
             brightGreen: '#6ee7b7',
             brightYellow: '#fcd34d',
-            brightBlue: '#7dd3fc',
+            brightBlue: '#93c5fd',
             brightMagenta: '#d8b4fe',
             brightCyan: '#67e8f9',
             brightWhite: '#f8fafc',
@@ -448,15 +448,13 @@ export function WebTerminalPane({
   return (
     <section
       aria-label="Interactive Web Terminal"
-      className="hp-terminal overflow-hidden rounded-2xl border border-slate-800/90 shadow-lg"
+      className="hp-terminal overflow-hidden rounded-xl border border-[var(--hp-border-strong)] shadow-[var(--hp-shadow-card)]"
     >
-      {/* Terminal Chrome Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-slate-950/90 px-4 py-2.5">
+      {/* Calm Dark Terminal Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/95 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2">
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-300">
-              <TerminalIcon className="h-3.5 w-3.5" aria-hidden="true" />
-            </span>
+            <TerminalIcon className="h-4 w-4 text-slate-400" aria-hidden="true" />
             <span className="text-xs font-semibold tracking-tight text-slate-100">
               {appName ? `${appName} — Web Terminal` : 'Web Terminal'}
             </span>
@@ -466,13 +464,13 @@ export function WebTerminalPane({
 
           <span
             title="Confined Linux user identity (UID/GID isolation)"
-            className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-indigo-300"
+            className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/80 px-2.5 py-0.5 font-mono text-[11px] font-medium text-slate-200"
           >
-            <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <ShieldCheck className="h-3 w-3 shrink-0 text-emerald-400" aria-hidden="true" />
             <span>Isolated UID: {isolatedUidLabel}</span>
           </span>
 
-          <span className="hp-num hidden rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-slate-400 sm:inline-block">
+          <span className="hp-num hidden rounded-md border border-slate-800 bg-slate-950 px-2 py-0.5 font-mono text-[11px] text-slate-400 sm:inline-block">
             {dimensions.cols}×{dimensions.rows}
           </span>
         </div>
@@ -516,7 +514,7 @@ export function WebTerminalPane({
       {(errorMessage || exitCode !== null) && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-900/90 px-4 py-2 text-xs"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900 px-4 py-2 text-xs"
         >
           <div className="flex items-center gap-2">
             <AlertTriangle
@@ -529,7 +527,7 @@ export function WebTerminalPane({
                 : `Shell session exited with code ${exitCode}.`}
             </span>
           </div>
-          <Button size="xs" variant="outline" onClick={handleReconnect}>
+          <Button size="xs" variant="secondary" onClick={handleReconnect}>
             Start New Session
           </Button>
         </div>
@@ -539,15 +537,15 @@ export function WebTerminalPane({
       <div
         ref={containerRef}
         data-testid="web-terminal-viewport"
-        className={`w-full overflow-hidden bg-[#0b1120] p-2.5 transition-[height] duration-150 ${
+        className={`w-full overflow-hidden bg-[#0f141e] p-3 transition-[height] duration-150 ${
           expanded ? 'h-[70vh] min-h-[540px]' : 'h-[400px]'
         }`}
       />
 
-      {/* Footer Security Metadata Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/90 bg-slate-950/90 px-4 py-1.5 font-mono text-[11px] text-slate-400">
-        <span>Same-Origin RFC 6455 PTY · Confined to /srv/apps/{appId}</span>
-        <span>Idle timeout 15m · Full audit logging active</span>
+      {/* Footer Metadata Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-900/95 px-4 py-2 font-mono text-[11px] text-slate-400">
+        <span>Confined to /srv/apps/{appId}</span>
+        <span>Idle timeout 15m · Audit logging active</span>
       </div>
     </section>
   );

@@ -7,11 +7,11 @@ import {
   Play,
   Plus,
   RefreshCw,
-  ShieldAlert,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
+import { formatRelativeDate } from '../../lib/formatters';
 import { useApiMutation } from '../../lib/queryClient';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import {
@@ -36,6 +36,9 @@ import {
 export interface CronJobsViewProps {
   appId: string;
 }
+
+const INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 text-xs text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
 
 export interface SchedulePreset {
   id: 'every5m' | 'hourly' | 'daily02' | 'weekly' | 'custom';
@@ -131,7 +134,8 @@ export function describeSchedule(raw: string): string {
     return 'Runs daily at 00:00 UTC';
   }
   if (lower === '@weekly' || lower === 'weekly') return 'Runs weekly on Sunday at 00:00 UTC';
-  if (lower === '@monthly' || lower === 'monthly') return 'Runs on the 1st of every month at 00:00 UTC';
+  if (lower === '@monthly' || lower === 'monthly')
+    return 'Runs on the 1st of every month at 00:00 UTC';
   if (lower === '@yearly' || lower === '@annually' || lower === 'yearly' || lower === 'annually') {
     return 'Runs once a year on Jan 1 at 00:00 UTC';
   }
@@ -169,7 +173,13 @@ export function describeSchedule(raw: string): string {
         return `Runs weekly on ${dayName} at ${pad2(hour)}:${pad2(min)} UTC`;
       }
     }
-    if (/^\d+$/.test(min) && /^\d+$/.test(hour) && /^\d+$/.test(dom) && mon === '*' && dow === '*') {
+    if (
+      /^\d+$/.test(min) &&
+      /^\d+$/.test(hour) &&
+      /^\d+$/.test(dom) &&
+      mon === '*' &&
+      dow === '*'
+    ) {
       return `Runs monthly on day ${dom} at ${pad2(hour)}:${pad2(min)} UTC`;
     }
     return `Cron schedule (${s})`;
@@ -199,17 +209,10 @@ function formatDuration(startedAt: string, finishedAt?: string): string {
   return `${mins}m ${remSecs}s`;
 }
 
-function formatTimestamp(iso?: string): string {
-  if (!iso) return 'Never';
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return iso;
-  return new Date(ms).toLocaleString();
-}
-
 function ExitCodeBadge({ code }: { code?: number }) {
   if (code === undefined || code === null) {
     return (
-      <span className="inline-flex items-center rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-slate-400">
+      <span className="inline-flex items-center rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hp-text-secondary)]">
         No runs
       </span>
     );
@@ -217,10 +220,10 @@ function ExitCodeBadge({ code }: { code?: number }) {
   const ok = code === 0;
   return (
     <span
-      className={`hp-num inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium ${
+      className={`hp-num inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-medium ${
         ok
-          ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300'
-          : 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+          ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-500'
+          : 'border-rose-500/30 bg-rose-500/10 text-rose-500'
       }`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
@@ -301,10 +304,7 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
     invalidateKeys: [cronQueryKeys.jobs(appId)],
     onSuccess: (updated) => {
       setActionError(null);
-      toast.info(
-        updated.enabled ? 'Cron job enabled' : 'Cron job paused',
-        updated.name,
-      );
+      toast.info(updated.enabled ? 'Cron job enabled' : 'Cron job paused', updated.name);
     },
     onError: (err) => {
       setActionError(err);
@@ -489,18 +489,18 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
   const isSaving = createMutation.isPending || updateMutation.isPending;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {actionError ? (
         <ErrorBanner error={actionError} onDismiss={() => setActionError(null)} />
       ) : null}
 
       <Card>
         <CardHeader
-          icon={<Clock className="h-4 w-4 text-sky-400" aria-hidden="true" />}
+          icon={<Clock className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
           title="Scheduled Cron Jobs"
-          description="Shell-free systemd.timer jobs executed directly as argv arrays under isolated app_<short_id> credentials."
+          description="Isolated systemd.timer jobs executed directly without shell interpolation."
           badge={
-            <span className="hp-num rounded-full border border-slate-700/80 bg-slate-950/70 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+            <span className="hp-num rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--hp-text-secondary)]">
               {jobs.length}
             </span>
           }
@@ -525,7 +525,7 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
             <EmptyState
               icon={<Clock className="h-5 w-5" aria-hidden="true" />}
               title="No scheduled cron jobs"
-              description="Create a hardened systemd.timer job with explicit binary and argv arguments — no shell interpolation."
+              description="Create a scheduled systemd.timer job with explicit binary and arguments."
               action={
                 <Button
                   variant="primary"
@@ -538,19 +538,19 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
               }
             />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-800/90 bg-slate-950/60">
+            <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
-                    <th className="px-3.5 py-2.5">Job</th>
-                    <th className="px-3.5 py-2.5">Schedule</th>
-                    <th className="px-3.5 py-2.5">Command (argv)</th>
-                    <th className="px-3.5 py-2.5">Enabled</th>
-                    <th className="px-3.5 py-2.5">Last Run</th>
-                    <th className="px-3.5 py-2.5 text-right">Actions</th>
+                  <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
+                    <th className="px-4 py-3">Job</th>
+                    <th className="px-4 py-3">Schedule</th>
+                    <th className="px-4 py-3">Command</th>
+                    <th className="px-4 py-3">Enabled</th>
+                    <th className="px-4 py-3">Last Run</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-[var(--hp-border)]">
                   {jobs.map((job) => {
                     const isRunningNow =
                       runNowMutation.isPending && runNowMutation.variables === job.id;
@@ -561,30 +561,36 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
                       toggleEnabledMutation.variables?.jobId === job.id;
 
                     return (
-                      <tr key={job.id} className="hover:bg-slate-800/30">
-                        <td className="px-3.5 py-3">
-                          <div className="font-semibold text-slate-100">{job.name}</div>
-                          <div className="hp-num mt-0.5 font-mono text-[10px] text-slate-500">
+                      <tr
+                        key={job.id}
+                        className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                      >
+                        <td className="px-4 py-3.5">
+                          <div className="font-semibold text-[var(--hp-text-strong)]">
+                            {job.name}
+                          </div>
+                          <div className="hp-num mt-0.5 text-[11px] text-[var(--hp-text-muted)]">
                             Timeout {job.timeout_seconds}s
                           </div>
                         </td>
-                        <td className="px-3.5 py-3">
-                          <span className="inline-flex items-center rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 font-mono text-[11px] text-sky-200">
+                        <td className="px-4 py-3.5">
+                          <span className="inline-flex items-center rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--hp-text-strong)]">
                             {job.schedule}
                           </span>
-                          <div className="mt-1 text-[11px] text-slate-400">
+                          <div className="mt-1 text-[11px] text-[var(--hp-text-secondary)]">
                             {describeSchedule(job.schedule)}
                           </div>
                         </td>
-                        <td className="px-3.5 py-3">
-                          <div className="inline-flex max-w-xs flex-wrap items-center gap-1 rounded-lg border border-slate-800 bg-slate-900/90 px-2 py-1 font-mono text-[11px] text-slate-200">
-                            <Terminal className="h-3 w-3 shrink-0 text-amber-400" aria-hidden="true" />
-                            <span className="break-all">
-                              {job.command_argv.join(' ')}
-                            </span>
+                        <td className="px-4 py-3.5">
+                          <div className="inline-flex max-w-xs flex-wrap items-center gap-1.5 rounded-lg border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-2.5 py-1 font-mono text-[11px] text-[var(--hp-text)]">
+                            <Terminal
+                              className="h-3 w-3 shrink-0 text-[var(--hp-text-secondary)]"
+                              aria-hidden="true"
+                            />
+                            <span className="break-all">{job.command_argv.join(' ')}</span>
                           </div>
                         </td>
-                        <td className="px-3.5 py-3">
+                        <td className="px-4 py-3.5">
                           <button
                             type="button"
                             role="switch"
@@ -597,31 +603,34 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
                                 nextEnabled: !job.enabled,
                               })
                             }
-                            className={`relative inline-flex h-5 w-9 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/50 disabled:opacity-50 ${
+                            className={`relative inline-flex h-5 w-9 cursor-pointer items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hp-ring)] disabled:opacity-50 ${
                               job.enabled
-                                ? 'border-emerald-400/60 bg-emerald-500'
-                                : 'border-slate-700 bg-slate-800'
+                                ? 'border-[var(--hp-accent)] bg-[var(--hp-accent)]'
+                                : 'border-[var(--hp-border-strong)] bg-[var(--hp-subtle)]'
                             }`}
                           >
                             <span
-                              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform ${
+                              className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform ${
                                 job.enabled ? 'translate-x-4' : 'translate-x-0.5'
                               }`}
                             />
                           </button>
                         </td>
-                        <td className="px-3.5 py-3">
+                        <td className="px-4 py-3.5">
                           <div className="flex flex-col items-start gap-1">
                             <ExitCodeBadge code={job.last_exit_code} />
-                            <span className="text-[11px] text-slate-400">
-                              {formatTimestamp(job.last_run_at)}
+                            <span
+                              title={job.last_run_at || undefined}
+                              className="text-[11px] text-[var(--hp-text-secondary)]"
+                            >
+                              {job.last_run_at ? formatRelativeDate(job.last_run_at) : 'Never'}
                             </span>
                           </div>
                         </td>
-                        <td className="px-3.5 py-3">
+                        <td className="px-4 py-3.5">
                           <div className="flex flex-wrap items-center justify-end gap-1.5">
                             <Button
-                              variant="success"
+                              variant="secondary"
                               size="xs"
                               loading={isRunningNow}
                               aria-label={`Run ${job.name} now`}
@@ -675,7 +684,7 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
         open={editorOpen}
         onClose={() => setEditorOpen(false)}
         title={editingJob ? `Edit Cron Job — ${editingJob.name}` : 'Create Cron Job'}
-        description="Configure a shell-free systemd.timer schedule and strict argv command."
+        description="Runs shell-free as systemd.timer under the isolated app_<short_id> user."
         widthClassName="max-w-xl"
         footer={
           <>
@@ -702,29 +711,13 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
         <form id="cron-job-editor-form" onSubmit={handleEditorSubmit} className="space-y-5">
           {formError && <ErrorBanner error={formError} title="Cron Job Validation Error" />}
 
-          {/* Shell-free systemd.timer security note */}
-          <div className="flex items-start gap-2.5 rounded-xl border border-sky-500/30 bg-sky-950/25 p-3.5 text-xs text-sky-100">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" aria-hidden="true" />
-            <div className="space-y-1">
-              <div className="font-semibold text-sky-200">
-                Shell-Free <code className="font-mono">systemd.timer</code> Execution
-              </div>
-              <p className="text-[11px] leading-relaxed text-sky-200/80">
-                Jobs execute directly via <code className="font-mono">execve</code> under the
-                isolated <code className="font-mono">app_&lt;short_id&gt;</code> Linux user with
-                no <code className="font-mono">/bin/sh -c</code> wrapper. Provide an absolute
-                executable path and discrete argv arguments.
-              </p>
-            </div>
-          </div>
-
           {/* Job Name */}
           <div>
             <label
               htmlFor="cron-job-name"
-              className="mb-1.5 block text-xs font-medium text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
             >
-              Job Name <span className="text-rose-400">*</span>
+              Job Name <span className="text-rose-500">*</span>
             </label>
             <input
               id="cron-job-name"
@@ -733,13 +726,13 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
               value={jobName}
               onChange={(e) => setJobName(e.target.value)}
               placeholder="Laravel Scheduler"
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={INPUT_CLASS}
             />
           </div>
 
           {/* Quick Schedule Presets */}
           <div>
-            <div className="mb-1.5 text-xs font-medium text-slate-300">Schedule Presets</div>
+            <div className="mb-1.5 text-xs font-medium text-[var(--hp-text)]">Schedule Presets</div>
             <div className="flex flex-wrap gap-1.5">
               {SCHEDULE_PRESETS.map((preset) => {
                 const active = selectedPreset === preset.id;
@@ -751,8 +744,8 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
                     onClick={() => handleSelectPreset(preset)}
                     className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
                       active
-                        ? 'border-sky-500/60 bg-sky-500/15 text-sky-200'
-                        : 'border-slate-700/80 bg-slate-950 text-slate-300 hover:border-slate-600 hover:text-slate-100'
+                        ? 'border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
+                        : 'border-[var(--hp-border-strong)] bg-[var(--hp-surface)] text-[var(--hp-text)] hover:bg-[var(--hp-subtle)]'
                     }`}
                   >
                     {preset.label}
@@ -764,9 +757,9 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
             <div className="mt-3">
               <label
                 htmlFor="cron-job-schedule"
-                className="mb-1.5 block text-xs font-medium text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
               >
-                Schedule Expression <span className="text-rose-400">*</span>
+                Schedule Expression <span className="text-rose-500">*</span>
               </label>
               <input
                 id="cron-job-schedule"
@@ -779,26 +772,26 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
                   setSelectedPreset(detectPresetId(val));
                 }}
                 placeholder="*/5 * * * *"
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                className={`${INPUT_CLASS} font-mono`}
               />
-              <p className="mt-1 text-[11px] text-sky-300/90">
+              <p className="mt-1 text-xs text-[var(--hp-accent-text)]">
                 {describeSchedule(schedule)}
               </p>
             </div>
           </div>
 
           {/* Argv-Only Command Builder */}
-          <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-950/55 p-3.5">
-            <div className="text-xs font-semibold text-slate-200">
+          <div className="space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-4">
+            <div className="text-xs font-semibold text-[var(--hp-text-strong)]">
               Command Builder (argv-only)
             </div>
 
             <div>
               <label
                 htmlFor="cron-binary-path"
-                className="mb-1.5 block text-xs font-medium text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
               >
-                Executable Binary Path <span className="text-rose-400">*</span>
+                Executable Binary Path <span className="text-rose-500">*</span>
               </label>
               <input
                 id="cron-binary-path"
@@ -807,25 +800,24 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
                 value={binaryPath}
                 onChange={(e) => setBinaryPath(e.target.value)}
                 placeholder="/usr/bin/php"
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                className={`${INPUT_CLASS} font-mono`}
               />
-              <p className="mt-1 text-[11px] text-slate-500">
-                Absolute executable path (e.g., <code className="font-mono">/usr/bin/php</code>,{' '}
-                <code className="font-mono">/usr/bin/node</code>,{' '}
-                <code className="font-mono">/usr/bin/python3</code>). Shells like{' '}
+              <p className="mt-1 text-[11px] text-[var(--hp-text-secondary)]">
+                Absolute binary path (e.g. <code className="font-mono">/usr/bin/php</code>,{' '}
+                <code className="font-mono">/usr/bin/node</code>). Shells like{' '}
                 <code className="font-mono">sh</code>/<code className="font-mono">bash</code> are
                 blocked.
               </p>
             </div>
 
             <div className="space-y-2">
-              <div className="text-xs font-medium text-slate-300">Arguments</div>
+              <div className="text-xs font-medium text-[var(--hp-text)]">Arguments</div>
 
               {args.length > 0 && (
                 <div className="space-y-1.5">
                   {args.map((arg, idx) => (
                     <div key={idx} className="flex items-center gap-2">
-                      <span className="hp-num w-10 shrink-0 text-right font-mono text-[11px] text-slate-500">
+                      <span className="hp-num w-8 shrink-0 text-right font-mono text-[11px] text-[var(--hp-text-muted)]">
                         [{idx + 1}]
                       </span>
                       <input
@@ -833,13 +825,13 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
                         aria-label={`Argument ${idx + 1}`}
                         value={arg}
                         onChange={(e) => handleUpdateArg(idx, e.target.value)}
-                        className="flex-1 rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                        className="flex-1 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 py-1.5 font-mono text-xs text-[var(--hp-text-strong)] focus:border-[var(--hp-accent)] focus:outline-none"
                       />
                       <button
                         type="button"
                         aria-label={`Remove argument ${idx + 1}`}
                         onClick={() => handleRemoveArg(idx)}
-                        className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-rose-300"
+                        className="rounded-md p-1.5 text-[var(--hp-text-secondary)] transition-colors hover:bg-[var(--hp-subtle)] hover:text-rose-500"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -859,7 +851,7 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
                   onChange={(e) => setNewArg(e.target.value)}
                   onKeyDown={handleArgKeyDown}
                   placeholder="Add argument token (e.g. artisan, schedule:run)"
-                  className="flex-1 rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  className="flex-1 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 font-mono text-xs text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none"
                 />
                 <Button
                   variant="secondary"
@@ -872,11 +864,11 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-800/90 bg-slate-900/80 p-2.5">
-              <div className="text-[10px] uppercase tracking-wider text-slate-500">
+            <div className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] p-2.5">
+              <div className="text-[11px] font-medium text-[var(--hp-text-secondary)]">
                 Compiled argv preview
               </div>
-              <div className="mt-1 break-all font-mono text-[11px] text-emerald-300">
+              <div className="mt-1 break-all font-mono text-xs text-[var(--hp-text-strong)]">
                 {JSON.stringify(previewArgv)}
               </div>
             </div>
@@ -887,7 +879,7 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
             <div>
               <label
                 htmlFor="cron-timeout-seconds"
-                className="mb-1.5 block text-xs font-medium text-slate-300"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
               >
                 Timeout (seconds)
               </label>
@@ -898,18 +890,20 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
                 max={86400}
                 value={timeoutSeconds}
                 onChange={(e) => setTimeoutSeconds(e.target.value)}
-                className="hp-num w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                className={`${INPUT_CLASS} hp-num font-mono`}
               />
-              <p className="mt-1 text-[11px] text-slate-500">1–86,400 seconds (default 300s)</p>
+              <p className="mt-1 text-[11px] text-[var(--hp-text-secondary)]">
+                1–86,400 seconds (default 300s)
+              </p>
             </div>
 
             <div className="flex items-center pt-5">
-              <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-200">
+              <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[var(--hp-text)]">
                 <input
                   type="checkbox"
                   checked={enabled}
                   onChange={(e) => setEnabled(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500/40"
+                  className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
                 />
                 <span>Enable systemd.timer immediately</span>
               </label>
@@ -924,9 +918,7 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
         onClose={() => setHistoryJob(null)}
         title={historyJob ? `Run History — ${historyJob.name}` : 'Run History'}
         description={
-          historyJob
-            ? `Live execution history for ${historyJob.command_argv.join(' ')} (strict no-store).`
-            : undefined
+          historyJob ? `Execution history for ${historyJob.command_argv.join(' ')}` : undefined
         }
         widthClassName="max-w-2xl"
         footer={
@@ -946,7 +938,7 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
                 Refresh
               </Button>
               <Button
-                variant="success"
+                variant="primary"
                 size="sm"
                 loading={runNowMutation.isPending && runNowMutation.variables === historyJob.id}
                 onClick={() => runNowMutation.mutate(historyJob.id)}
@@ -970,17 +962,17 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
           />
         ) : (
           <div className="space-y-4">
-            <div className="overflow-hidden rounded-xl border border-slate-800/90 bg-slate-950/60">
+            <div className="overflow-hidden rounded-xl border border-[var(--hp-border)]">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
-                    <th className="px-3 py-2">Started</th>
-                    <th className="px-3 py-2">Exit Code</th>
-                    <th className="px-3 py-2">Duration</th>
-                    <th className="px-3 py-2">Triggered By</th>
+                  <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
+                    <th className="px-3.5 py-2.5">Started</th>
+                    <th className="px-3.5 py-2.5">Exit Code</th>
+                    <th className="px-3.5 py-2.5">Duration</th>
+                    <th className="px-3.5 py-2.5">Triggered By</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-[var(--hp-border)]">
                   {runs.map((run) => {
                     const isSelected = activeRun?.id === run.id;
                     return (
@@ -988,20 +980,25 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
                         key={run.id}
                         onClick={() => setSelectedRunId(run.id)}
                         className={`cursor-pointer transition-colors ${
-                          isSelected ? 'bg-sky-500/12' : 'hover:bg-slate-800/35'
+                          isSelected
+                            ? 'bg-[var(--hp-accent-soft)]'
+                            : 'hover:bg-[var(--hp-elevated)]/70'
                         }`}
                       >
-                        <td className="px-3 py-2.5 font-mono text-[11px] text-slate-200">
-                          {formatTimestamp(run.started_at)}
+                        <td
+                          title={run.started_at}
+                          className="px-3.5 py-2.5 text-[var(--hp-text-strong)]"
+                        >
+                          {formatRelativeDate(run.started_at)}
                         </td>
-                        <td className="px-3 py-2.5">
+                        <td className="px-3.5 py-2.5">
                           <ExitCodeBadge code={run.exit_code} />
                         </td>
-                        <td className="hp-num px-3 py-2.5 font-mono text-[11px] text-slate-300">
+                        <td className="hp-num px-3.5 py-2.5 font-mono text-[var(--hp-text)]">
                           {formatDuration(run.started_at, run.finished_at)}
                         </td>
-                        <td className="px-3 py-2.5">
-                          <span className="inline-flex items-center rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+                        <td className="px-3.5 py-2.5">
+                          <span className="inline-flex items-center rounded-md border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 font-mono text-[11px] text-[var(--hp-text)]">
                             {run.triggered_by}
                           </span>
                         </td>
@@ -1015,17 +1012,17 @@ export function CronJobsView({ appId }: CronJobsViewProps) {
             {activeRun && (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 font-semibold text-slate-200">
-                    <Terminal className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+                  <div className="flex items-center gap-2 font-semibold text-[var(--hp-text-strong)]">
+                    <Terminal className="h-3.5 w-3.5 text-[var(--hp-text-secondary)]" aria-hidden="true" />
                     <span>Stdout / Stderr Output</span>
                   </div>
-                  <span className="font-mono text-[11px] text-slate-400">
+                  <span className="hp-num font-mono text-[11px] text-[var(--hp-text-secondary)]">
                     Run {activeRun.id} · {formatDuration(activeRun.started_at, activeRun.finished_at)}
                   </span>
                 </div>
                 <pre
                   data-testid="cron-run-output"
-                  className="max-h-80 overflow-auto rounded-xl border border-slate-800 bg-slate-950 p-3.5 font-mono text-xs leading-relaxed text-slate-200 whitespace-pre-wrap"
+                  className="hp-terminal max-h-80 overflow-auto rounded-xl border p-3.5 font-mono text-xs leading-relaxed whitespace-pre-wrap"
                 >
                   {activeRun.output ? activeRun.output : '(no output captured)'}
                 </pre>

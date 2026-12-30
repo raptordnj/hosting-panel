@@ -363,7 +363,7 @@ describe('AccessManagerView & WebTerminalPane', () => {
     expect(await screen.findByText('media_sync')).toBeInTheDocument();
     expect(screen.getByText('SFTP + FTPS')).toBeInTheDocument();
     expect(screen.getByText('/shared/media')).toBeInTheDocument();
-    expect(screen.getByText('1,024 MB')).toBeInTheDocument();
+    expect(screen.getByText('1 GB')).toBeInTheDocument();
 
     expect(captured.headers?.get('X-CSRF-Token')).toBe('test-csrf-token');
     expect(captured.cache).toBe('no-store');

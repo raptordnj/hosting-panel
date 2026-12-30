@@ -119,7 +119,7 @@ describe('NodesPage', () => {
     expect(screen.queryByRole('button', { name: /enroll node/i })).not.toBeInTheDocument();
   });
 
-  it('renders node inventory, enrolls a build node with immediate invalidation, and displays DRIFT_DETECTED reconciliation items', async () => {
+  it('renders node inventory, enrolls a build node via Drawer with immediate invalidation, and displays DRIFT_DETECTED reconciliation items', async () => {
     let nodes: NodeInfo[] = [rockyNode];
 
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
@@ -184,7 +184,7 @@ describe('NodesPage', () => {
 
     // 1. Node inventory displays role, OS info, SELinux enforcing, heartbeat
     expect(await screen.findByText('rocky-runtime-01')).toBeInTheDocument();
-    expect(screen.getByText('role:runtime')).toBeInTheDocument();
+    expect(screen.getByText('Runtime')).toBeInTheDocument();
     expect(screen.getByText(/Rocky Linux 9\.4/i)).toBeInTheDocument();
     expect(screen.getByText(/SELinux: enforcing/i)).toBeInTheDocument();
 
@@ -198,12 +198,13 @@ describe('NodesPage', () => {
       within(driftSection).getByText('/etc/platform/secrets/app-portal.env'),
     ).toBeInTheDocument();
 
-    // 3. Enroll a new build node
-    const enrollSection = screen.getByRole('region', { name: /enroll node/i });
-    await user.type(within(enrollSection).getByLabelText(/node name/i), 'sdk-builder-01');
-    await user.type(within(enrollSection).getByLabelText(/grpc address/i), '10.0.2.50:9443');
-    await user.selectOptions(within(enrollSection).getByLabelText(/node role/i), 'build');
-    await user.click(within(enrollSection).getByRole('button', { name: /enroll node/i }));
+    // 3. Enroll a new build node via Drawer
+    await user.click(screen.getByRole('button', { name: /enroll node/i }));
+    const enrollDrawer = screen.getByRole('dialog', { name: /enroll linux node/i });
+    await user.type(within(enrollDrawer).getByLabelText(/node name/i), 'sdk-builder-01');
+    await user.type(within(enrollDrawer).getByLabelText(/grpc address/i), '10.0.2.50:9443');
+    await user.selectOptions(within(enrollDrawer).getByLabelText(/node role/i), 'build');
+    await user.click(within(enrollDrawer).getByRole('button', { name: /enroll node/i }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.nodes.all });

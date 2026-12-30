@@ -183,7 +183,7 @@ describe('BackupTargetsCard & BackupsView', () => {
     });
   });
 
-  it('manages per-app backup policy, triggers Backup Now, performs 1-click Restore, and deletes snapshots', async () => {
+  it('manages per-app backup policy via Drawer, triggers Backup Now, performs 1-click Restore, and deletes snapshots', async () => {
     const user = userEvent.setup();
     let policy: BackupPolicy = { ...initialPolicy };
     let snapshots: BackupSnapshot[] = [existingSnapshot];
@@ -257,15 +257,23 @@ describe('BackupTargetsCard & BackupsView', () => {
     expect(await screen.findByText('snap_001')).toBeInTheDocument();
     expect(screen.getByText('5.0 MB')).toBeInTheDocument();
     expect(screen.getByText('Encrypted')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: new RegExp(`copy sha-256 ${'b'.repeat(64)}`, 'i') })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: new RegExp(`copy sha-256 ${'b'.repeat(64)}`, 'i') }),
+    ).toBeInTheDocument();
 
-    // Update policy
-    await user.selectOptions(screen.getByLabelText(/storage target/i), 'bkt_r2');
-    await user.selectOptions(screen.getByLabelText(/schedule preset/i), '@weekly');
-    const retentionInput = screen.getByLabelText(/retention count/i);
+    // Update policy via Schedule Policy Drawer
+    await user.click(screen.getByRole('button', { name: /schedule policy/i }));
+    const policyDrawer = screen.getByRole('dialog', { name: /backup schedule policy/i });
+    await user.selectOptions(within(policyDrawer).getByLabelText(/storage target/i), 'bkt_r2');
+    await user.selectOptions(within(policyDrawer).getByLabelText(/schedule preset/i), '@weekly');
+    const retentionInput = within(policyDrawer).getByLabelText(/retention count/i);
     await user.clear(retentionInput);
     await user.type(retentionInput, '14');
-    await user.click(screen.getByRole('button', { name: /save policy/i }));
+    await user.click(within(policyDrawer).getByRole('button', { name: /save policy/i }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /backup schedule policy/i })).not.toBeInTheDocument();
+    });
 
     // Trigger Backup Now
     await user.click(screen.getByRole('button', { name: /backup now/i }));

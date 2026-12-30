@@ -5,6 +5,7 @@ import { api } from '../../lib/api';
 import { queryKeys } from '../../lib/queryClient';
 import { matchesActiveScope, useScope } from '../../lib/scope';
 import { ErrorBanner } from '../../components/ErrorBanner';
+import { EmptyState } from '../../components/ui';
 import { AlertsPanel } from './AlertsPanel';
 import { LiveLogViewer } from './LiveLogViewer';
 import { MetricsChartsCard } from './MetricsChartsCard';
@@ -37,35 +38,34 @@ export function ObservabilityPage() {
   const selectedApp = scopedApps.find((a) => a.id === selectedAppId) ?? null;
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-slate-50">
-            Observability, Live Logs &amp; Alerting
-          </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Real-time SSE log streaming, cgroups v2 &amp; Nginx latency telemetry, and multi-channel
-            operational alerts.
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--hp-text-strong)]">
+            Monitoring &amp; Logs
+          </h1>
+          <p className="mt-1 text-sm text-[var(--hp-text-secondary)]">
+            Real-time log streaming, resource &amp; HTTP latency metrics, and alert rules.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <label
             htmlFor="observability-app-select"
-            className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-slate-400"
+            className="flex items-center gap-1.5 text-xs font-medium text-[var(--hp-text-secondary)]"
           >
-            <Activity className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
-            Application
+            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+            Site
           </label>
           <select
             id="observability-app-select"
             value={selectedAppId}
             onChange={(e) => setSelectedAppId(e.target.value)}
             disabled={scopedApps.length === 0}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none disabled:opacity-50"
+            className="h-9 min-w-[220px] rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 text-sm text-[var(--hp-text-strong)] focus:border-[var(--hp-accent)] focus:outline-none disabled:opacity-50"
           >
             {scopedApps.length === 0 ? (
-              <option value="">No apps in active scope</option>
+              <option value="">No sites in active scope</option>
             ) : (
               scopedApps.map((app) => (
                 <option key={app.id} value={app.id}>
@@ -85,10 +85,11 @@ export function ObservabilityPage() {
           <LiveLogViewer appId={selectedApp.id} />
         </div>
       ) : (
-        <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/50 p-6 text-center text-sm text-slate-400">
-          Select or provision an application in the active Zone/Subzone scope to stream live logs
-          and cgroup metrics.
-        </div>
+        <EmptyState
+          icon={<Activity className="h-5 w-5" aria-hidden="true" />}
+          title="No site selected"
+          description="Select or create a site in the active scope to view live metrics and log streams."
+        />
       )}
 
       <AlertsPanel

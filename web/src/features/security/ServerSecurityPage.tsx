@@ -38,10 +38,13 @@ import {
 } from './securityApi';
 import { TwoFactorCard } from './TwoFactorCard';
 
+const INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
+
 const ACTION_BADGE_STYLES: Record<FirewallAction, string> = {
-  allow: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300',
-  deny: 'border-rose-500/35 bg-rose-500/12 text-rose-300',
-  limit: 'border-amber-500/35 bg-amber-500/12 text-amber-300',
+  allow: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-500',
+  deny: 'border-rose-500/25 bg-rose-500/10 text-rose-500',
+  limit: 'border-amber-500/25 bg-amber-500/10 text-amber-500',
 };
 
 export function ServerSecurityPage() {
@@ -146,17 +149,18 @@ export function ServerSecurityPage() {
   return (
     <div className="space-y-6">
       {/* Header + Node Selector */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-100">Server Security</h1>
-          <p className="mt-0.5 text-xs text-slate-400">
-            Manage host UFW firewall rules, monitor live Fail2Ban jails, and secure your panel
-            account with 2FA.
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--hp-text-strong)]">
+            Server Security
+          </h1>
+          <p className="mt-1 text-sm text-[var(--hp-text-secondary)]">
+            Manage host UFW firewall rules, monitor live Fail2Ban jails, and configure account 2FA.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <Server className="h-4 w-4 text-slate-400" aria-hidden="true" />
+          <Server className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />
           <label htmlFor="security-node-selector" className="sr-only">
             Target Node
           </label>
@@ -169,7 +173,7 @@ export function ServerSecurityPage() {
               setActionError(null);
             }}
             disabled={nodes.length === 0}
-            className="min-w-[220px] rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-100 focus:border-sky-500 focus:outline-none disabled:opacity-50"
+            className="h-9 min-w-[220px] rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 text-xs font-medium text-[var(--hp-text-strong)] focus:border-[var(--hp-accent)] focus:outline-none disabled:opacity-50"
           >
             {nodes.length === 0 ? (
               <option value="">No nodes enrolled</option>
@@ -194,9 +198,9 @@ export function ServerSecurityPage() {
         <CardHeader
           title="UFW Firewall Rules"
           description="Inbound and outbound packet filtering rules enforced on the selected host node."
-          icon={<Flame className="h-4 w-4 text-amber-400" aria-hidden="true" />}
+          icon={<Flame className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
           badge={
-            <span className="rounded-full border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+            <span className="hp-num rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--hp-text-secondary)]">
               {firewallRules.length}
             </span>
           }
@@ -258,40 +262,48 @@ export function ServerSecurityPage() {
               }
             />
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-slate-800/90">
+            <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
               <table className="w-full border-collapse text-left text-xs">
-                <thead className="border-b border-slate-800 bg-slate-950/60 text-[11px] uppercase tracking-wider text-slate-400">
-                  <tr>
-                    <th className="px-3.5 py-2.5 font-medium">Action</th>
-                    <th className="px-3.5 py-2.5 font-medium">Direction</th>
-                    <th className="px-3.5 py-2.5 font-medium">Port / Protocol</th>
-                    <th className="px-3.5 py-2.5 font-medium">Source CIDR</th>
-                    <th className="px-3.5 py-2.5 font-medium">Comment</th>
-                    <th className="px-3.5 py-2.5 text-right font-medium">Actions</th>
+                <thead>
+                  <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
+                    <th className="px-4 py-3">Action</th>
+                    <th className="px-4 py-3">Direction</th>
+                    <th className="px-4 py-3">Port / Protocol</th>
+                    <th className="px-4 py-3">Source CIDR</th>
+                    <th className="px-4 py-3">Comment</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-[var(--hp-border)]">
                   {firewallRules.map((rule) => {
                     const deleting =
                       deleteRuleMutation.isPending && deleteRuleMutation.variables?.id === rule.id;
                     return (
-                      <tr key={rule.id} className="hover:bg-slate-800/35">
-                        <td className="px-3.5 py-3">
+                      <tr
+                        key={rule.id}
+                        className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                      >
+                        <td className="px-4 py-3.5">
                           <span
-                            className={`inline-flex rounded-full border px-2 py-0.5 font-mono text-[11px] font-semibold uppercase ${ACTION_BADGE_STYLES[rule.action]}`}
+                            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium capitalize ${ACTION_BADGE_STYLES[rule.action]}`}
                           >
+                            <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
                             {rule.action}
                           </span>
                         </td>
-                        <td className="px-3.5 py-3 font-mono uppercase text-slate-300">
+                        <td className="px-4 py-3.5 font-mono uppercase text-[var(--hp-text-secondary)]">
                           {rule.direction}
                         </td>
-                        <td className="px-3.5 py-3 font-mono text-slate-100">
+                        <td className="px-4 py-3.5 font-mono font-medium text-[var(--hp-text-strong)]">
                           {rule.port_range}/{rule.protocol}
                         </td>
-                        <td className="px-3.5 py-3 font-mono text-slate-300">{rule.source_cidr}</td>
-                        <td className="px-3.5 py-3 text-slate-400">{rule.comment || '—'}</td>
-                        <td className="px-3.5 py-3 text-right">
+                        <td className="px-4 py-3.5 font-mono text-[var(--hp-text)]">
+                          {rule.source_cidr}
+                        </td>
+                        <td className="px-4 py-3.5 text-[var(--hp-text-secondary)]">
+                          {rule.comment || '—'}
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
                           <Button
                             variant="danger"
                             size="xs"
@@ -319,8 +331,8 @@ export function ServerSecurityPage() {
       <Card>
         <CardHeader
           title="Fail2Ban Jails (Live)"
-          description="Real-time intrusion prevention jail counters and banned IP addresses fetched directly from the node-agent."
-          icon={<ShieldAlert className="h-4 w-4 text-rose-400" aria-hidden="true" />}
+          description="Live intrusion prevention jail counters and banned IP addresses."
+          icon={<ShieldAlert className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
           badge={
             fail2ban ? (
               <StatusBadge
@@ -373,11 +385,11 @@ export function ServerSecurityPage() {
               {fail2ban.jails.map((jail) => (
                 <div
                   key={jail.name}
-                  className="rounded-xl border border-slate-800/90 bg-slate-950/60 p-4 space-y-3"
+                  className="space-y-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-4"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-sm font-semibold text-slate-100">
+                      <span className="font-mono text-sm font-semibold text-[var(--hp-text-strong)]">
                         {jail.name}
                       </span>
                       <StatusBadge
@@ -385,7 +397,7 @@ export function ServerSecurityPage() {
                         label={`${jail.currently_banned} banned`}
                       />
                     </div>
-                    <span className="font-mono text-[11px] text-slate-400">
+                    <span className="hp-num text-xs text-[var(--hp-text-secondary)]">
                       Failed: {jail.currently_failed} now / {jail.total_failed} total
                     </span>
                   </div>
@@ -400,9 +412,9 @@ export function ServerSecurityPage() {
                         return (
                           <span
                             key={ip}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/35 bg-rose-500/10 py-1 pl-2.5 pr-1.5 font-mono text-xs text-rose-200"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 py-1 pl-2.5 pr-1.5 font-mono text-xs text-rose-500"
                           >
-                            <UserX className="h-3 w-3 text-rose-400" aria-hidden="true" />
+                            <UserX className="h-3 w-3" aria-hidden="true" />
                             <span>{ip}</span>
                             <button
                               type="button"
@@ -412,7 +424,7 @@ export function ServerSecurityPage() {
                                 setActionError(null);
                                 unbanMutation.mutate({ jail: jail.name, ip });
                               }}
-                              className="inline-flex items-center gap-0.5 rounded-full border border-rose-400/30 bg-rose-950/80 px-1.5 py-0.5 text-[10px] font-sans font-medium text-rose-100 transition-colors hover:bg-rose-500/30 disabled:opacity-50"
+                              className="inline-flex items-center gap-0.5 rounded-full border border-rose-500/30 bg-[var(--hp-surface)] px-2 py-0.5 font-sans text-[11px] font-medium text-rose-500 transition-colors hover:bg-rose-500/15 disabled:opacity-50"
                             >
                               <X className="h-2.5 w-2.5" aria-hidden="true" />
                               Unban
@@ -422,7 +434,7 @@ export function ServerSecurityPage() {
                       })}
                     </div>
                   ) : (
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-[var(--hp-text-secondary)]">
                       No IPs currently banned ({jail.total_banned} historical bans).
                     </p>
                   )}
@@ -441,7 +453,7 @@ export function ServerSecurityPage() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         title="Add UFW Firewall Rule"
-        description="Apply an allow, deny, or rate-limit rule immediately via the node-agent."
+        description="Apply an allow, deny, or rate-limit rule immediately on the selected node."
         footer={
           <>
             <Button variant="ghost" size="sm" onClick={() => setDrawerOpen(false)}>
@@ -463,14 +475,17 @@ export function ServerSecurityPage() {
         <form id="add-firewall-rule-form" onSubmit={handleAddRule} className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="space-y-1.5">
-              <label htmlFor="fw-direction" className="block text-xs font-medium text-slate-300">
+              <label
+                htmlFor="fw-direction"
+                className="block text-xs font-medium text-[var(--hp-text)]"
+              >
                 Direction
               </label>
               <select
                 id="fw-direction"
                 value={direction}
                 onChange={(e) => setDirection(e.target.value as FirewallDirection)}
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+                className={INPUT_CLASS}
               >
                 <option value="in">Inbound (in)</option>
                 <option value="out">Outbound (out)</option>
@@ -478,14 +493,17 @@ export function ServerSecurityPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="fw-action" className="block text-xs font-medium text-slate-300">
+              <label
+                htmlFor="fw-action"
+                className="block text-xs font-medium text-[var(--hp-text)]"
+              >
                 Action
               </label>
               <select
                 id="fw-action"
                 value={action}
                 onChange={(e) => setAction(e.target.value as FirewallAction)}
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+                className={INPUT_CLASS}
               >
                 <option value="allow">Allow</option>
                 <option value="deny">Deny</option>
@@ -494,14 +512,17 @@ export function ServerSecurityPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="fw-protocol" className="block text-xs font-medium text-slate-300">
+              <label
+                htmlFor="fw-protocol"
+                className="block text-xs font-medium text-[var(--hp-text)]"
+              >
                 Protocol
               </label>
               <select
                 id="fw-protocol"
                 value={protocol}
                 onChange={(e) => setProtocol(e.target.value as FirewallProtocol)}
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+                className={INPUT_CLASS}
               >
                 <option value="tcp">TCP</option>
                 <option value="udp">UDP</option>
@@ -511,7 +532,10 @@ export function ServerSecurityPage() {
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="fw-port-range" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="fw-port-range"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Port or Port Range
             </label>
             <input
@@ -521,12 +545,15 @@ export function ServerSecurityPage() {
               placeholder="e.g. 443 or 8000:8100"
               value={portRange}
               onChange={(e) => setPortRange(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="fw-source-cidr" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="fw-source-cidr"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Source CIDR
             </label>
             <input
@@ -535,13 +562,16 @@ export function ServerSecurityPage() {
               placeholder="Anywhere or 10.0.0.0/8"
               value={sourceCidr}
               onChange={(e) => setSourceCidr(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="fw-comment" className="block text-xs font-medium text-slate-300">
-              Comment <span className="font-normal text-slate-500">(optional)</span>
+            <label
+              htmlFor="fw-comment"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
+              Comment <span className="font-normal text-[var(--hp-text-muted)]">(optional)</span>
             </label>
             <input
               id="fw-comment"
@@ -550,7 +580,7 @@ export function ServerSecurityPage() {
               placeholder="e.g. Public HTTPS ingress"
               value={comment}
               onChange={(e) => setComment(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={INPUT_CLASS}
             />
           </div>
         </form>

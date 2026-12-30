@@ -40,6 +40,9 @@ export interface DomainsAndSSLViewProps {
   domains?: string[];
 }
 
+const INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 text-xs text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
+
 const MS_PER_DAY = 86_400_000;
 
 interface ExpiryBadgeInfo {
@@ -52,14 +55,14 @@ function getExpiryBadge(cert: Certificate): ExpiryBadgeInfo {
   if (cert.status === 'expired') {
     return {
       label: 'Expired',
-      toneClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+      toneClass: 'border-rose-500/30 bg-rose-500/10 text-rose-500',
       state: 'expired',
     };
   }
   if (!cert.expires_at) {
     return {
       label: cert.status === 'issuing' || cert.status === 'pending' ? 'Issuing…' : 'No expiry',
-      toneClass: 'border-slate-700 bg-slate-800/80 text-slate-300',
+      toneClass: 'border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] text-[var(--hp-text-secondary)]',
       state: 'pending',
     };
   }
@@ -67,7 +70,7 @@ function getExpiryBadge(cert: Certificate): ExpiryBadgeInfo {
   if (Number.isNaN(expiresMs)) {
     return {
       label: 'Unknown expiry',
-      toneClass: 'border-slate-700 bg-slate-800/80 text-slate-300',
+      toneClass: 'border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] text-[var(--hp-text-secondary)]',
       state: 'pending',
     };
   }
@@ -75,7 +78,7 @@ function getExpiryBadge(cert: Certificate): ExpiryBadgeInfo {
   if (diffMs <= 0) {
     return {
       label: 'Expired',
-      toneClass: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
+      toneClass: 'border-rose-500/30 bg-rose-500/10 text-rose-500',
       state: 'expired',
     };
   }
@@ -83,20 +86,20 @@ function getExpiryBadge(cert: Certificate): ExpiryBadgeInfo {
   if (days <= 14) {
     return {
       label: `${days}d left`,
-      toneClass: 'border-amber-500/40 bg-amber-500/15 text-amber-300',
+      toneClass: 'border-amber-500/30 bg-amber-500/10 text-amber-500',
       state: 'amber',
     };
   }
   if (days > 30) {
     return {
       label: `${days}d left`,
-      toneClass: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300',
+      toneClass: 'border-emerald-500/30 bg-emerald-500/10 text-emerald-500',
       state: 'healthy',
     };
   }
   return {
     label: `${days}d left`,
-    toneClass: 'border-sky-500/35 bg-sky-500/12 text-sky-300',
+    toneClass: 'border-sky-500/30 bg-sky-500/10 text-sky-500',
     state: 'warning',
   };
 }
@@ -181,7 +184,7 @@ export function DomainsAndSSLView({
     queryFn: () => domainsApi.listRedirects(appId),
   });
 
-  // Mutations (all immediately invalidate affected TanStack Query caches)
+  // Mutations
   const issueAcmeMutation = useApiMutation({
     mutationFn: (domainToIssue: string | undefined) => {
       const domain = domainToIssue?.trim() || undefined;
@@ -242,8 +245,7 @@ export function DomainsAndSSLView({
   });
 
   const createRedirectMutation = useApiMutation({
-    mutationFn: (req: CreateRedirectRequest) =>
-      domainsApi.createRedirect(appId, req),
+    mutationFn: (req: CreateRedirectRequest) => domainsApi.createRedirect(appId, req),
     invalidateKeys: [domainsQueryKeys.redirects(appId)],
     onSuccess: (red) => {
       setRedirectFormError(null);
@@ -255,7 +257,10 @@ export function DomainsAndSSLView({
       setStatusCode(301);
       setPreserveQuery(true);
       setRedirectEnabled(true);
-      toast.success('Redirect rule added', `${red.source_path} → ${red.target_url} (${red.status_code})`);
+      toast.success(
+        'Redirect rule added',
+        `${red.source_path} → ${red.target_url} (${red.status_code})`,
+      );
     },
     onError: (err) => {
       setRedirectFormError(err.detail || err.message);
@@ -342,30 +347,31 @@ export function DomainsAndSSLView({
 
       {/* Bound Domains Overview */}
       {boundDomains.length > 0 && (
-        <Card className="p-4">
+        <Card className="p-4 sm:p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-300">
-              <Globe className="h-4 w-4 text-sky-400" aria-hidden="true" />
+            <div className="flex items-center gap-2 text-xs font-medium text-[var(--hp-text-secondary)]">
+              <Globe className="h-4 w-4" aria-hidden="true" />
               <span>Bound Domains</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {boundDomains.map((d) => (
-                <span
-                  key={d}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs ${
-                    d === primaryDomain?.trim().toLowerCase()
-                      ? 'border-sky-500/40 bg-sky-500/12 text-sky-200'
-                      : 'border-slate-700/80 bg-slate-950/70 text-slate-300'
-                  }`}
-                >
-                  {d}
-                  {d === primaryDomain?.trim().toLowerCase() && (
-                    <span className="text-[10px] font-sans uppercase tracking-wider text-sky-400">
-                      primary
-                    </span>
-                  )}
-                </span>
-              ))}
+              {boundDomains.map((d) => {
+                const isPrimary = d === primaryDomain?.trim().toLowerCase();
+                return (
+                  <span
+                    key={d}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs ${
+                      isPrimary
+                        ? 'border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
+                        : 'border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] text-[var(--hp-text)]'
+                    }`}
+                  >
+                    {d}
+                    {isPrimary && (
+                      <span className="font-sans text-[11px] font-medium opacity-80">primary</span>
+                    )}
+                  </span>
+                );
+              })}
             </div>
           </div>
         </Card>
@@ -374,11 +380,11 @@ export function DomainsAndSSLView({
       {/* SSL/TLS Certificates Section */}
       <Card>
         <CardHeader
-          icon={<ShieldCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />}
+          icon={<ShieldCheck className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
           title="SSL / TLS Certificates"
-          description="Automated Let's Encrypt ACME certificates and AES-256-GCM encrypted custom PEM certificates."
+          description="Automated Let's Encrypt ACME certificates and encrypted custom PEM certificates."
           badge={
-            <span className="hp-num rounded-full border border-slate-700/80 bg-slate-950/70 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+            <span className="hp-num rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--hp-text-secondary)]">
               {certificates.length}
             </span>
           }
@@ -389,7 +395,7 @@ export function DomainsAndSSLView({
                   aria-label="Target domain for ACME issuance"
                   value={effectiveAcmeDomain}
                   onChange={(e) => setSelectedAcmeDomain(e.target.value)}
-                  className="h-8 rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 font-mono text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                  className="h-8 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 font-mono text-xs text-[var(--hp-text-strong)] focus:border-[var(--hp-accent)] focus:outline-none"
                 >
                   {boundDomains.map((d) => (
                     <option key={d} value={d}>
@@ -405,7 +411,7 @@ export function DomainsAndSSLView({
                 onClick={() => issueAcmeMutation.mutate(effectiveAcmeDomain || undefined)}
                 leftIcon={<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
               >
-                Issue Let's Encrypt ACME
+                Issue Let&apos;s Encrypt ACME
               </Button>
               <Button
                 variant="secondary"
@@ -438,7 +444,7 @@ export function DomainsAndSSLView({
                     onClick={() => issueAcmeMutation.mutate(effectiveAcmeDomain || undefined)}
                     leftIcon={<Sparkles className="h-3.5 w-3.5" aria-hidden="true" />}
                   >
-                    Issue Let's Encrypt ACME
+                    Issue Let&apos;s Encrypt ACME
                   </Button>
                   <Button
                     variant="secondary"
@@ -452,18 +458,18 @@ export function DomainsAndSSLView({
               }
             />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-800/90 bg-slate-950/60">
+            <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
-                    <th className="px-3.5 py-2.5">Domain</th>
-                    <th className="px-3.5 py-2.5">Issuer</th>
-                    <th className="px-3.5 py-2.5">Status &amp; Expiry</th>
-                    <th className="px-3.5 py-2.5">Security Headers</th>
-                    <th className="px-3.5 py-2.5 text-right">Actions</th>
+                  <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
+                    <th className="px-4 py-3">Domain</th>
+                    <th className="px-4 py-3">Issuer</th>
+                    <th className="px-4 py-3">Status &amp; Expiry</th>
+                    <th className="px-4 py-3">Security Headers</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-[var(--hp-border)]">
                   {certificates.map((cert) => {
                     const expiry = getExpiryBadge(cert);
                     const issuerLabel = getIssuerLabel(cert);
@@ -471,38 +477,37 @@ export function DomainsAndSSLView({
                       deleteCertMutation.isPending && deleteCertMutation.variables === cert.id;
 
                     return (
-                      <tr key={cert.id} className="hover:bg-slate-800/30">
-                        <td className="px-3.5 py-3">
-                          <div className="font-mono font-medium text-slate-100">{cert.domain}</div>
+                      <tr
+                        key={cert.id}
+                        className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                      >
+                        <td className="px-4 py-3.5">
+                          <div className="font-mono font-medium text-[var(--hp-text-strong)]">
+                            {cert.domain}
+                          </div>
                           {cert.last_error && (
-                            <div className="mt-1 text-[11px] text-rose-300">{cert.last_error}</div>
+                            <div className="mt-1 text-[11px] text-rose-500">{cert.last_error}</div>
                           )}
                         </td>
-                        <td className="px-3.5 py-3">
+                        <td className="px-4 py-3.5">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                                cert.is_custom
-                                  ? 'border-violet-500/35 bg-violet-500/12 text-violet-300'
-                                  : 'border-sky-500/35 bg-sky-500/12 text-sky-300'
-                              }`}
-                            >
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hp-text)]">
                               {cert.is_custom ? (
-                                <KeyRound className="h-3 w-3" aria-hidden="true" />
+                                <KeyRound className="h-3 w-3 text-[var(--hp-text-secondary)]" aria-hidden="true" />
                               ) : (
-                                <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                                <ShieldCheck className="h-3 w-3 text-[var(--hp-text-secondary)]" aria-hidden="true" />
                               )}
                               {issuerLabel}
                             </span>
                             {cert.auto_renew && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300">
-                                <RefreshCw className="h-2.5 w-2.5 text-emerald-400" aria-hidden="true" />
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-2 py-0.5 text-[11px] text-[var(--hp-text-secondary)]">
+                                <RefreshCw className="h-2.5 w-2.5 text-emerald-500" aria-hidden="true" />
                                 Auto-Renew
                               </span>
                             )}
                           </div>
                         </td>
-                        <td className="px-3.5 py-3">
+                        <td className="px-4 py-3.5">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <StatusBadge status={cert.status} />
                             <span
@@ -513,30 +518,30 @@ export function DomainsAndSSLView({
                             </span>
                           </div>
                           {cert.expires_at && (
-                            <div className="mt-1 font-mono text-[10px] text-slate-500">
+                            <div className="mt-1 text-[11px] text-[var(--hp-text-muted)]">
                               Expires {new Date(cert.expires_at).toLocaleDateString()}
                             </div>
                           )}
                         </td>
-                        <td className="px-3.5 py-3">
+                        <td className="px-4 py-3.5">
                           <div className="flex flex-wrap items-center gap-1.5">
                             {cert.force_https && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                                <Lock className="h-2.5 w-2.5" aria-hidden="true" />
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--hp-text)]">
+                                <Lock className="h-2.5 w-2.5 text-emerald-500" aria-hidden="true" />
                                 Force HTTPS
                               </span>
                             )}
                             {cert.hsts_enabled && (
-                              <span className="inline-flex items-center rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+                              <span className="inline-flex items-center rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2 py-0.5 text-[11px] font-medium text-[var(--hp-text)]">
                                 HSTS
                               </span>
                             )}
                             {!cert.force_https && !cert.hsts_enabled && (
-                              <span className="text-slate-500">Standard TLS</span>
+                              <span className="text-[var(--hp-text-muted)]">Standard TLS</span>
                             )}
                           </div>
                         </td>
-                        <td className="px-3.5 py-3 text-right">
+                        <td className="px-4 py-3.5 text-right">
                           <Button
                             variant="danger"
                             size="xs"
@@ -561,17 +566,17 @@ export function DomainsAndSSLView({
       {/* HTTP Redirects Section */}
       <Card>
         <CardHeader
-          icon={<ArrowRight className="h-4 w-4 text-sky-400" aria-hidden="true" />}
+          icon={<ArrowRight className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
           title="HTTP Redirects"
-          description="Edge 301/302/307/308 redirect rules compiled directly into the application Nginx server block."
+          description="Edge 301/302/307/308 redirect rules compiled directly into the site's Nginx configuration."
           badge={
-            <span className="hp-num rounded-full border border-slate-700/80 bg-slate-950/70 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+            <span className="hp-num rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--hp-text-secondary)]">
               {redirects.length}
             </span>
           }
           actions={
             <Button
-              variant="secondary"
+              variant="primary"
               size="sm"
               onClick={openRedirectDrawer}
               leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -593,7 +598,7 @@ export function DomainsAndSSLView({
               description="Route legacy paths or alternate hostnames with 301, 302, 307, or 308 redirects."
               action={
                 <Button
-                  variant="secondary"
+                  variant="primary"
                   size="sm"
                   onClick={openRedirectDrawer}
                   leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
@@ -603,55 +608,54 @@ export function DomainsAndSSLView({
               }
             />
           ) : (
-            <div className="overflow-x-auto rounded-xl border border-slate-800/90 bg-slate-950/60">
+            <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
-                    <th className="px-3.5 py-2.5">Source</th>
-                    <th className="px-3.5 py-2.5">Target URL</th>
-                    <th className="px-3.5 py-2.5">Status</th>
-                    <th className="px-3.5 py-2.5">Options</th>
-                    <th className="px-3.5 py-2.5 text-right">Actions</th>
+                  <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
+                    <th className="px-4 py-3">Source</th>
+                    <th className="px-4 py-3">Target URL</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Options</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-[var(--hp-border)]">
                   {redirects.map((red) => {
                     const isDeleting =
                       deleteRedirectMutation.isPending &&
                       deleteRedirectMutation.variables === red.id;
 
                     return (
-                      <tr key={red.id} className="hover:bg-slate-800/30">
-                        <td className="px-3.5 py-3 font-mono text-slate-200">
-                          <span className="text-slate-400">{red.source_host || '*'}</span>
+                      <tr
+                        key={red.id}
+                        className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                      >
+                        <td className="px-4 py-3.5 font-mono text-[var(--hp-text-strong)]">
+                          <span className="text-[var(--hp-text-secondary)]">
+                            {red.source_host || '*'}
+                          </span>
                           <span>{red.source_path}</span>
                         </td>
-                        <td className="px-3.5 py-3 font-mono text-sky-300">
+                        <td className="px-4 py-3.5 font-mono text-[var(--hp-accent-text)]">
                           {red.target_url}
                         </td>
-                        <td className="px-3.5 py-3">
-                          <span className="hp-num inline-flex items-center rounded-md border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-200">
+                        <td className="px-4 py-3.5">
+                          <span className="hp-num inline-flex items-center rounded-md border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--hp-text-strong)]">
                             {red.status_code}
                           </span>
                         </td>
-                        <td className="px-3.5 py-3">
+                        <td className="px-4 py-3.5">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <StatusBadge
                               status={red.enabled ? 'active' : 'disabled'}
                               label={red.enabled ? 'Enabled' : 'Disabled'}
                             />
-                            <span
-                              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] ${
-                                red.preserve_query
-                                  ? 'border-sky-500/30 bg-sky-500/10 text-sky-300'
-                                  : 'border-slate-700 bg-slate-900 text-slate-400'
-                              }`}
-                            >
+                            <span className="inline-flex items-center rounded-full border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-2 py-0.5 text-[11px] text-[var(--hp-text-secondary)]">
                               {red.preserve_query ? 'Preserve Query' : 'Drop Query'}
                             </span>
                           </div>
                         </td>
-                        <td className="px-3.5 py-3 text-right">
+                        <td className="px-4 py-3.5 text-right">
                           <Button
                             variant="danger"
                             size="xs"
@@ -678,7 +682,7 @@ export function DomainsAndSSLView({
         open={uploadDrawerOpen}
         onClose={() => setUploadDrawerOpen(false)}
         title="Upload Custom SSL/TLS Certificate"
-        description="Paste your X.509 PEM certificate and matching private key. Private keys are AES-256-GCM encrypted at rest and never exposed in API reads."
+        description="Paste your X.509 PEM certificate and matching private key. Keys are encrypted at rest."
         widthClassName="max-w-xl"
         footer={
           <>
@@ -711,7 +715,7 @@ export function DomainsAndSSLView({
           <div>
             <label
               htmlFor="custom-cert-domain"
-              className="mb-1.5 block text-xs font-medium text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
             >
               Domain (optional — derived from certificate SAN/CN if blank)
             </label>
@@ -721,16 +725,16 @@ export function DomainsAndSSLView({
               value={certDomain}
               onChange={(e) => setCertDomain(e.target.value)}
               placeholder={primaryDomain || 'example.com'}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
 
           <div>
             <label
               htmlFor="custom-cert-pem"
-              className="mb-1.5 block text-xs font-medium text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
             >
-              Certificate PEM <span className="text-rose-400">*</span>
+              Certificate PEM <span className="text-rose-500">*</span>
             </label>
             <textarea
               id="custom-cert-pem"
@@ -739,16 +743,16 @@ export function DomainsAndSSLView({
               value={certPem}
               onChange={(e) => setCertPem(e.target.value)}
               placeholder={'-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----'}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 p-3 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} p-3 font-mono`}
             />
           </div>
 
           <div>
             <label
               htmlFor="custom-key-pem"
-              className="mb-1.5 block text-xs font-medium text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
             >
-              Private Key PEM <span className="text-rose-400">*</span>
+              Private Key PEM <span className="text-rose-500">*</span>
             </label>
             <textarea
               id="custom-key-pem"
@@ -757,14 +761,14 @@ export function DomainsAndSSLView({
               value={keyPem}
               onChange={(e) => setKeyPem(e.target.value)}
               placeholder={'-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----'}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 p-3 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} p-3 font-mono`}
             />
           </div>
 
           <div>
             <label
               htmlFor="custom-chain-pem"
-              className="mb-1.5 block text-xs font-medium text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
             >
               Intermediate Chain PEM (optional)
             </label>
@@ -774,26 +778,26 @@ export function DomainsAndSSLView({
               value={chainPem}
               onChange={(e) => setChainPem(e.target.value)}
               placeholder={'-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----'}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 p-3 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} p-3 font-mono`}
             />
           </div>
 
-          <div className="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 sm:grid-cols-2">
-            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-200">
+          <div className="grid gap-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-3.5 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[var(--hp-text)]">
               <input
                 type="checkbox"
                 checked={certForceHttps}
                 onChange={(e) => setCertForceHttps(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500/40"
+                className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
               />
               <span>Force HTTPS Redirect</span>
             </label>
-            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-200">
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[var(--hp-text)]">
               <input
                 type="checkbox"
                 checked={certHsts}
                 onChange={(e) => setCertHsts(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500/40"
+                className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
               />
               <span>Enable HSTS Header</span>
             </label>
@@ -806,7 +810,7 @@ export function DomainsAndSSLView({
         open={redirectDrawerOpen}
         onClose={() => setRedirectDrawerOpen(false)}
         title="Add HTTP Redirect"
-        description="Configure an edge redirect rule (301, 302, 307, or 308) for this application."
+        description="Configure an edge redirect rule (301, 302, 307, or 308) for this site."
         footer={
           <>
             <Button
@@ -838,7 +842,7 @@ export function DomainsAndSSLView({
           <div>
             <label
               htmlFor="redirect-source-host"
-              className="mb-1.5 block text-xs font-medium text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
             >
               Source Host (optional — leave blank to match all app domains)
             </label>
@@ -848,14 +852,14 @@ export function DomainsAndSSLView({
               value={sourceHost}
               onChange={(e) => setSourceHost(e.target.value)}
               placeholder="www.example.com"
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
 
           <div>
             <label
               htmlFor="redirect-source-path"
-              className="mb-1.5 block text-xs font-medium text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
             >
               Source Path
             </label>
@@ -865,16 +869,16 @@ export function DomainsAndSSLView({
               value={sourcePath}
               onChange={(e) => setSourcePath(e.target.value)}
               placeholder="/legacy"
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
 
           <div>
             <label
               htmlFor="redirect-target-url"
-              className="mb-1.5 block text-xs font-medium text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
             >
-              Target URL <span className="text-rose-400">*</span>
+              Target URL <span className="text-rose-500">*</span>
             </label>
             <input
               id="redirect-target-url"
@@ -883,14 +887,14 @@ export function DomainsAndSSLView({
               value={targetUrl}
               onChange={(e) => setTargetUrl(e.target.value)}
               placeholder="https://example.com/new-path"
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
 
           <div>
             <label
               htmlFor="redirect-status-code"
-              className="mb-1.5 block text-xs font-medium text-slate-300"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
             >
               HTTP Status Code
             </label>
@@ -898,7 +902,7 @@ export function DomainsAndSSLView({
               id="redirect-status-code"
               value={statusCode}
               onChange={(e) => setStatusCode(Number(e.target.value) as RedirectStatusCode)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+              className={INPUT_CLASS}
             >
               {REDIRECT_STATUS_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -908,22 +912,22 @@ export function DomainsAndSSLView({
             </select>
           </div>
 
-          <div className="grid gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 sm:grid-cols-2">
-            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-200">
+          <div className="grid gap-3 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-3.5 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[var(--hp-text)]">
               <input
                 type="checkbox"
                 checked={preserveQuery}
                 onChange={(e) => setPreserveQuery(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500/40"
+                className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
               />
               <span>Preserve Query String</span>
             </label>
-            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-200">
+            <label className="flex cursor-pointer items-center gap-2.5 text-xs text-[var(--hp-text)]">
               <input
                 type="checkbox"
                 checked={redirectEnabled}
                 onChange={(e) => setRedirectEnabled(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500/40"
+                className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
               />
               <span>Rule Enabled</span>
             </label>

@@ -253,7 +253,7 @@ describe('Observability (LiveLogViewer, MetricsChartsCard, AlertsPanel, Observab
     expect(screen.getByText(/p99: 150\.0 ms/i)).toBeInTheDocument();
   });
 
-  it('renders active alerts (no-store) and supports Alert Rules CRUD with immediate TanStack Query invalidation', async () => {
+  it('renders active alerts (no-store) and supports Alert Rules CRUD via Drawer with immediate TanStack Query invalidation', async () => {
     const activeAlerts: ActiveAlert[] = [
       {
         id: 'alert-1',
@@ -325,15 +325,16 @@ describe('Observability (LiveLogViewer, MetricsChartsCard, AlertsPanel, Observab
     expect(await screen.findByText('billing-api entered CRASH_LOOP_BACKOFF')).toBeInTheDocument();
     expect(screen.getByText('TLS Expiry Guard')).toBeInTheDocument();
 
-    // Create a disk > 85% alert rule
-    const createSection = screen.getByRole('region', { name: /create alert rule/i });
-    await user.type(within(createSection).getByLabelText(/rule name/i), 'Disk High Watermark');
-    await user.selectOptions(within(createSection).getByLabelText(/condition type/i), 'disk_quota');
+    // Create a disk > 85% alert rule via Drawer
+    await user.click(screen.getByRole('button', { name: /create alert rule/i }));
+    const createDrawer = screen.getByRole('dialog', { name: /create alert rule/i });
+    await user.type(within(createDrawer).getByLabelText(/rule name/i), 'Disk High Watermark');
+    await user.selectOptions(within(createDrawer).getByLabelText(/condition type/i), 'disk_quota');
     await user.selectOptions(
-      within(createSection).getByLabelText(/notification channel/i),
+      within(createDrawer).getByLabelText(/notification channel/i),
       'pagerduty',
     );
-    await user.click(within(createSection).getByRole('button', { name: /create alert rule/i }));
+    await user.click(within(createDrawer).getByRole('button', { name: /create alert rule/i }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({

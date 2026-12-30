@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react';
 import type { AppSpec } from '../../lib/types';
 import { SkeletonCard, SkeletonTable } from '../../components/ui';
 
-// Lazy-loaded Wave 3 feature modules so CodeMirror 6, xterm.js, and heavy panels
+// Lazy-loaded feature modules so CodeMirror 6, xterm.js, and heavy panels
 // stay isolated in separate async chunks outside the initial SPA bundle.
 const LazyFileManagerView = lazy(() =>
   import('../files/FileManagerView').then((m) => ({ default: m.FileManagerView })),
@@ -45,7 +45,7 @@ function ModuleTabFallback({ label }: { label: string }) {
 
 export function SiteFilesTab({ app }: { app: AppSpec }) {
   return (
-    <Suspense fallback={<ModuleTabFallback label="File Manager" />}>
+    <Suspense fallback={<ModuleTabFallback label="Files" />}>
       <LazyFileManagerView key={`files-${app.id}`} appId={app.id} appName={app.name} />
     </Suspense>
   );
@@ -53,7 +53,7 @@ export function SiteFilesTab({ app }: { app: AppSpec }) {
 
 export function SiteAccessTab({ app }: { app: AppSpec }) {
   return (
-    <Suspense fallback={<ModuleTabFallback label="SSH & FTP Access" />}>
+    <Suspense fallback={<ModuleTabFallback label="SSH & FTP" />}>
       <LazyAccessManagerView
         key={`access-${app.id}`}
         appId={app.id}
@@ -95,7 +95,7 @@ export function SiteDatabasesTab({ app }: { app: AppSpec }) {
 
 export function SiteCronTab({ app }: { app: AppSpec }) {
   return (
-    <Suspense fallback={<ModuleTabFallback label="Cron & Workers" />}>
+    <Suspense fallback={<ModuleTabFallback label="Cron Jobs" />}>
       <LazyCronJobsView key={`cron-${app.id}`} appId={app.id} />
     </Suspense>
   );

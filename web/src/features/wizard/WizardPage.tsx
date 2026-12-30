@@ -4,7 +4,9 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
+  ListChecks,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { queryKeys } from '../../lib/queryClient';
@@ -16,6 +18,7 @@ import type {
   WizardRuntimeSchema,
   Workflow,
 } from '../../lib/types';
+import { Button, Tabs } from '../../components/ui';
 import { StatusBadge } from '../../components/StatusBadge';
 import {
   allocateManagedPort,
@@ -31,6 +34,7 @@ import {
   type WizardDraft,
   type WizardStepNumber,
 } from './wizardTypes';
+import { QuickCreateView } from './QuickCreateView';
 import { Step1Type } from './steps/Step1Type';
 import {
   buildAuthorizedScopeOptions,
@@ -45,12 +49,24 @@ import { Step8Database } from './steps/Step8Database';
 import { Step9SSLTLS } from './steps/Step9SSLTLS';
 import { Step10ReviewProvision } from './steps/Step10ReviewProvision';
 
+export type WizardMode = 'quick' | 'full';
+
 export interface WizardPageProps {
   onProvisioned?: (app: AppSpec, workflow: Workflow) => void;
   onCancel?: () => void;
+  initialMode?: WizardMode;
 }
 
-export function WizardPage({ onProvisioned, onCancel }: WizardPageProps) {
+const MODE_TABS = [
+  { id: 'quick' as const, label: 'Quick Create', icon: Zap },
+  { id: 'full' as const, label: 'Full 10-Step Wizard', icon: ListChecks },
+];
+
+export function WizardPage({
+  onProvisioned,
+  onCancel,
+  initialMode = 'quick',
+}: WizardPageProps) {
   const { effectiveScope, activeScope, zones } = useScope();
 
   // Fetch dynamic runtime schemas with clean built-in fallback covering all 7 runtimes
@@ -94,6 +110,7 @@ export function WizardPage({ onProvisioned, onCancel }: WizardPageProps) {
     [appsQuery.data],
   );
 
+  const [mode, setMode] = useState<WizardMode>(initialMode);
   const [step, setStep] = useState<WizardStepNumber>(1);
   const [draft, setDraft] = useState<WizardDraft>(() =>
     createInitialWizardDraft('nodejs'),
@@ -222,183 +239,223 @@ export function WizardPage({ onProvisioned, onCancel }: WizardPageProps) {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm">
+      {/* Calm Header with Prominent Mode Switch */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-5 shadow-[var(--hp-shadow-card)]">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-500/30 bg-sky-500/10 text-sky-400">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]">
             <Sparkles className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg font-semibold text-slate-100">
-                10-Step Application Creation Wizard
+              <h2 className="text-lg font-semibold text-[var(--hp-text-strong)]">
+                {mode === 'quick'
+                  ? 'Create New Site'
+                  : '10-Step Application Creation Wizard'}
               </h2>
               <StatusBadge status="active" label={activeSchema.display_name} />
             </div>
-            <p className="text-sm text-slate-400">
-              Step {step} of 10 — {currentStepMeta.title}: {currentStepMeta.description}
+            <p className="mt-0.5 text-sm text-[var(--hp-text-secondary)]">
+              {mode === 'quick'
+                ? 'Launch a production-ready site with smart defaults in seconds.'
+                : `Step ${step} of 10 — ${currentStepMeta.title}: ${currentStepMeta.description}`}
             </p>
           </div>
         </div>
 
-        {onCancel && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-slate-600 hover:text-slate-100"
-          >
-            Cancel
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Tabs<WizardMode>
+            variant="segmented"
+            ariaLabel="Site creation mode"
+            activeTab={mode}
+            onChange={setMode}
+            items={MODE_TABS}
+          />
+
+          {onCancel && mode === 'full' && (
+            <Button variant="ghost" size="sm" onClick={onCancel}>
+              Cancel
+            </Button>
+          )}
+        </div>
       </div>
 
-      {/* 10-Step Progress Stepper */}
-      <nav aria-label="Wizard Steps" className="overflow-x-auto pb-1">
-        <ol className="grid min-w-[780px] grid-cols-10 gap-1.5">
-          {WIZARD_STEPS.map((item) => {
-            const isActive = item.number === step;
-            const isCompleted = item.number < step;
-            return (
-              <li key={item.number}>
-                <button
-                  type="button"
-                  aria-current={isActive ? 'step' : undefined}
-                  onClick={() => setStep(item.number)}
-                  className={`flex w-full flex-col items-start gap-1 rounded-lg border px-2.5 py-2 text-left transition-all ${
-                    isActive
-                      ? 'border-sky-500 bg-sky-500/15 text-sky-100'
-                      : isCompleted
-                        ? 'border-emerald-500/30 bg-emerald-950/20 text-emerald-200 hover:border-emerald-500/50'
-                        : 'border-slate-800 bg-slate-900/50 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between font-mono text-[11px]">
-                    <span>{String(item.number).padStart(2, '0')}</span>
-                    {isCompleted && (
-                      <Check
-                        className="h-3 w-3 text-emerald-400"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </div>
-                  <span className="truncate text-xs font-medium">
-                    {item.shortTitle}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
-
-      {/* Active Step Panel */}
-      <section
-        aria-label={`Step ${step}: ${currentStepMeta.title}`}
-        className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-6 shadow-sm"
-      >
-        {step === 1 && (
-          <Step1Type
-            schemas={schemas}
-            selectedProvider={draft.providerId}
-            schemaSource={schemaSource}
-            onSelectProvider={handleSelectProvider}
-          />
-        )}
-        {step === 2 && (
-          <Step2ScopeDomain
-            draft={draft}
-            visibility={visibility}
-            nodes={nodes}
-            nodesLoading={nodesQuery.isLoading}
-            onChange={handlePatchDraft}
-          />
-        )}
-        {step === 3 && (
-          <Step3Runtime
-            draft={draft}
-            schema={activeSchema}
-            visibility={visibility}
-            onChange={handlePatchDraft}
-          />
-        )}
-        {step === 4 && (
-          <Step4Source
-            draft={draft}
-            visibility={visibility}
-            onChange={handlePatchDraft}
-          />
-        )}
-        {step === 5 && (
-          <Step5BuildStart
-            draft={draft}
-            schema={activeSchema}
-            visibility={visibility}
-            onChange={handlePatchDraft}
-            onSelectPreset={handleSelectPreset}
-          />
-        )}
-        {step === 6 && (
-          <Step6EnvSecrets draft={draft} onChange={handlePatchDraft} />
-        )}
-        {step === 7 && (
-          <Step7Resources
-            draft={draft}
-            visibility={visibility}
-            usedPorts={usedPorts}
-            onChange={handlePatchDraft}
-          />
-        )}
-        {step === 8 && (
-          <Step8Database draft={draft} onChange={handlePatchDraft} />
-        )}
-        {step === 9 && (
-          <Step9SSLTLS
-            draft={draft}
-            visibility={visibility}
-            onChange={handlePatchDraft}
-          />
-        )}
-        {step === 10 && (
-          <Step10ReviewProvision
-            draft={draft}
-            schema={activeSchema}
-            visibility={visibility}
-            onProvisioned={onProvisioned}
-          />
-        )}
-      </section>
-
-      {/* Wizard Navigation Footer */}
-      <div className="flex items-center justify-between gap-3 border-t border-slate-800/80 pt-4">
-        <button
-          type="button"
-          onClick={goPrev}
-          disabled={step === 1}
-          className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          <span>Previous</span>
-        </button>
-
-        <span className="font-mono text-xs text-slate-400">
-          Step {step} / 10
-        </span>
-
-        {step < 10 ? (
-          <button
-            type="button"
-            onClick={goNext}
-            className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-sky-500"
+      {/* Mode Content: Quick Create (1-Page Default) vs Full 10-Step Guided Wizard */}
+      {mode === 'quick' ? (
+        <QuickCreateView
+          draft={draft}
+          schemas={schemas}
+          activeSchema={activeSchema}
+          visibility={visibility}
+          nodes={nodes}
+          nodesLoading={nodesQuery.isLoading}
+          usedPorts={usedPorts}
+          authorizedScopes={authorizedScopes}
+          onPatchDraft={handlePatchDraft}
+          onSelectProvider={handleSelectProvider}
+          onSelectPreset={handleSelectPreset}
+          onProvisioned={onProvisioned}
+          onCancel={onCancel}
+        />
+      ) : (
+        <div className="space-y-6" data-testid="full-wizard-view">
+          {/* Calm, Breathable 10-Step Progress Stepper */}
+          <nav
+            aria-label="Wizard Steps"
+            className="overflow-x-auto rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-3 shadow-[var(--hp-shadow-card)]"
           >
-            <span>Next Step</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-        ) : (
-          <div className="text-xs font-medium text-emerald-300">
-            Final Step — Review & Provision
+            <ol className="flex min-w-[820px] items-center justify-between gap-1.5">
+              {WIZARD_STEPS.map((item) => {
+                const isActive = item.number === step;
+                const isCompleted = item.number < step;
+                return (
+                  <li key={item.number} className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      aria-current={isActive ? 'step' : undefined}
+                      onClick={() => setStep(item.number)}
+                      className={`group flex w-full flex-col items-center gap-1.5 rounded-xl px-2 py-2 text-center transition-colors ${
+                        isActive
+                          ? 'bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)] ring-1 ring-inset ring-[var(--hp-accent-border)]'
+                          : isCompleted
+                            ? 'text-[var(--hp-text-strong)] hover:bg-[var(--hp-elevated)]'
+                            : 'text-[var(--hp-text-secondary)] hover:bg-[var(--hp-elevated)] hover:text-[var(--hp-text-strong)]'
+                      }`}
+                    >
+                      <span
+                        className={`hp-num flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold transition-colors ${
+                          isActive
+                            ? 'bg-[var(--hp-accent)] text-white'
+                            : isCompleted
+                              ? 'bg-emerald-500/15 text-emerald-500'
+                              : 'bg-[var(--hp-subtle)] text-[var(--hp-text-secondary)]'
+                        }`}
+                      >
+                        {isCompleted ? (
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        ) : (
+                          item.number
+                        )}
+                      </span>
+                      <span className="max-w-full truncate text-[11px] font-medium">
+                        {item.shortTitle}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+
+          {/* Active Step Panel */}
+          <section
+            aria-label={`Step ${step}: ${currentStepMeta.title}`}
+            className="rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-6 shadow-[var(--hp-shadow-card)]"
+          >
+            {step === 1 && (
+              <Step1Type
+                schemas={schemas}
+                selectedProvider={draft.providerId}
+                schemaSource={schemaSource}
+                onSelectProvider={handleSelectProvider}
+              />
+            )}
+            {step === 2 && (
+              <Step2ScopeDomain
+                draft={draft}
+                visibility={visibility}
+                nodes={nodes}
+                nodesLoading={nodesQuery.isLoading}
+                onChange={handlePatchDraft}
+              />
+            )}
+            {step === 3 && (
+              <Step3Runtime
+                draft={draft}
+                schema={activeSchema}
+                visibility={visibility}
+                onChange={handlePatchDraft}
+              />
+            )}
+            {step === 4 && (
+              <Step4Source
+                draft={draft}
+                visibility={visibility}
+                onChange={handlePatchDraft}
+              />
+            )}
+            {step === 5 && (
+              <Step5BuildStart
+                draft={draft}
+                schema={activeSchema}
+                visibility={visibility}
+                onChange={handlePatchDraft}
+                onSelectPreset={handleSelectPreset}
+              />
+            )}
+            {step === 6 && (
+              <Step6EnvSecrets draft={draft} onChange={handlePatchDraft} />
+            )}
+            {step === 7 && (
+              <Step7Resources
+                draft={draft}
+                visibility={visibility}
+                usedPorts={usedPorts}
+                onChange={handlePatchDraft}
+              />
+            )}
+            {step === 8 && (
+              <Step8Database draft={draft} onChange={handlePatchDraft} />
+            )}
+            {step === 9 && (
+              <Step9SSLTLS
+                draft={draft}
+                visibility={visibility}
+                onChange={handlePatchDraft}
+              />
+            )}
+            {step === 10 && (
+              <Step10ReviewProvision
+                draft={draft}
+                schema={activeSchema}
+                visibility={visibility}
+                onProvisioned={onProvisioned}
+              />
+            )}
+          </section>
+
+          {/* Wizard Navigation Footer */}
+          <div className="flex items-center justify-between gap-3 border-t border-[var(--hp-border)] pt-4">
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={goPrev}
+              disabled={step === 1}
+              leftIcon={<ArrowLeft className="h-4 w-4" aria-hidden="true" />}
+            >
+              Previous
+            </Button>
+
+            <span className="hp-num text-xs font-medium text-[var(--hp-text-secondary)]">
+              Step {step} of 10
+            </span>
+
+            {step < 10 ? (
+              <Button
+                variant="primary"
+                size="md"
+                onClick={goNext}
+                rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+              >
+                Next Step
+              </Button>
+            ) : (
+              <div className="text-xs font-medium text-emerald-500">
+                Final Step — Review &amp; Provision
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

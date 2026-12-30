@@ -42,9 +42,9 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function renderWithProviders(ui: React.ReactElement) {
+function renderWithProviders(ui: React.ReactElement, theme: 'light' | 'dark' = 'light') {
   return render(
-    <ThemeProvider initialTheme="dark">
+    <ThemeProvider initialTheme={theme}>
       <ToastProvider>{ui}</ToastProvider>
     </ThemeProvider>,
   );

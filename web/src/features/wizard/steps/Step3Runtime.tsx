@@ -252,14 +252,14 @@ export function Step3Runtime({
           className="space-y-3 rounded-xl border border-violet-500/30 bg-violet-950/20 p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-violet-200">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-violet-300">
               <Shield className="h-4 w-4 text-violet-400" aria-hidden="true" />
               <span>Global Admin: One-Click Runtime Install</span>
             </div>
             <StatusBadge status="global_admin" label="Admin Only" />
           </div>
 
-          <p className="text-xs text-violet-200/80">
+          <p className="text-xs text-[var(--hp-text-secondary)]">
             Downloads, verifies SHA-256 + GPG signatures, and installs a coexisting version under{' '}
             <code className="font-mono">/opt/runtimes/{draft.providerId}</code> on node{' '}
             <code className="font-mono">{inspectNodeId || '(select node)'}</code>.
@@ -285,7 +285,7 @@ export function Step3Runtime({
             <div className="min-w-[180px] flex-1 space-y-1">
               <label
                 htmlFor="wizard-admin-install-version"
-                className="block text-xs font-medium text-violet-200"
+                className="block text-xs font-medium text-violet-300"
               >
                 Upstream Version
               </label>
@@ -304,7 +304,7 @@ export function Step3Runtime({
             </div>
 
             {draft.providerId === 'dotnet' && (
-              <label className="inline-flex cursor-pointer items-center gap-2 pb-2 text-xs text-violet-200">
+              <label className="inline-flex cursor-pointer items-center gap-2 pb-2 text-xs text-violet-300">
                 <input
                   type="checkbox"
                   checked={includeSdk}

@@ -236,7 +236,7 @@ export function Step5BuildStart({
         {draft.providerId === 'php' && (
           <div
             data-testid="php-fpm-info"
-            className="space-y-2 rounded-lg border border-indigo-500/30 bg-indigo-950/20 p-3.5 text-xs text-indigo-100"
+            className="space-y-2 rounded-lg border border-indigo-500/30 bg-indigo-950/20 p-3.5 text-xs text-[var(--hp-text)]"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-indigo-200">

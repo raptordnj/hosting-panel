@@ -5,7 +5,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { DashboardPage } from '../DashboardPage';
 import { ScopeProvider } from '../../../lib/scope';
 import { createQueryClient } from '../../../lib/queryClient';
-import type { ActiveAlert, AppSpec, AuditLog, NodeInfo, RoleBinding, Zone } from '../../../lib/types';
+import type { ActiveAlert, AppSpec, NodeInfo, RoleBinding, Zone } from '../../../lib/types';
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -99,19 +99,6 @@ const sampleAlerts: ActiveAlert[] = [
   },
 ];
 
-const sampleAudit: AuditLog[] = [
-  {
-    id: 'aud-1',
-    actor_user_id: 'u-admin',
-    actor_email: 'admin@acme.example',
-    action: 'auth.api_token.created',
-    resource_type: 'api_token',
-    resource_id: 'tok-99',
-    ip_address: '10.0.0.5',
-    created_at: '2026-12-30T07:50:00Z',
-  },
-];
-
 const adminBinding: RoleBinding = {
   id: 'rb-admin',
   user_id: 'u-admin',
@@ -125,13 +112,12 @@ describe('DashboardPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders live server health strip, quick actions, site fleet with domain links, alerts, and audit activity', async () => {
+  it('renders calm greeting header, 4-column health strip with All healthy, full-width sites list, and no raw audit stream', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url === '/api/v1/apps') return jsonResponse({ items: sampleApps });
       if (url === '/api/v1/nodes') return jsonResponse({ nodes: sampleNodes });
-      if (url === '/api/v1/alerts/active') return jsonResponse({ items: sampleAlerts });
-      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: sampleAudit });
+      if (url === '/api/v1/alerts/active') return jsonResponse({ items: [] });
       return jsonResponse({ title: 'Not Found', status: 404 }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -153,37 +139,95 @@ describe('DashboardPage', () => {
       </QueryClientProvider>,
     );
 
-    // Server health KPIs
-    expect(await screen.findByText('16 vCPU')).toBeInTheDocument();
-    expect(screen.getByText('350 GiB')).toBeInTheDocument();
-    expect(screen.getByRole('progressbar', { name: /cluster ram allocation/i })).toBeInTheDocument();
-    expect(screen.getByRole('progressbar', { name: /cluster disk utilization/i })).toBeInTheDocument();
+    // Quiet greeting header + single primary CTA
+    expect(screen.getByText('Welcome back')).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: /your infrastructure/i }),
+    ).toBeInTheDocument();
 
-    // Site fleet + clickable primary domain link
+    // 4-column health strip
+    const healthStrip = screen.getByRole('region', { name: /server health summary/i });
+    expect(await within(healthStrip).findByText('16 vCPU · 32 GB')).toBeInTheDocument();
+    expect(within(healthStrip).getByText('350 GB')).toBeInTheDocument();
+    expect(within(healthStrip).getByText('All healthy')).toBeInTheDocument();
+    expect(
+      within(healthStrip).getByRole('progressbar', { name: /cluster ram allocation/i }),
+    ).toBeInTheDocument();
+    expect(
+      within(healthStrip).getByRole('progressbar', { name: /cluster disk utilization/i }),
+    ).toBeInTheDocument();
+
+    // No alert callout banner when alerts.length === 0
+    expect(
+      screen.queryByRole('status', { name: /active infrastructure alerts/i }),
+    ).not.toBeInTheDocument();
+
+    // Raw audit log stream is not fetched or rendered on Home
+    expect(
+      fetchMock.mock.calls.some(([u]) => String(u).startsWith('/api/v1/audit')),
+    ).toBe(false);
+
+    // Full-width sites list with clickable domain, calm runtime pill, Running badge, and 3 actions
     const fleetSection = screen.getByRole('region', { name: /site fleet/i });
     const domainLink = within(fleetSection).getByRole('link', { name: /shop\.acme\.example/i });
     expect(domainLink).toHaveAttribute('href', 'http://shop.acme.example');
+    expect(within(fleetSection).getByText('Node.js 22.14.0')).toBeInTheDocument();
+    expect(within(fleetSection).getByText('PHP 8.4')).toBeInTheDocument();
+    expect(within(fleetSection).getAllByText('Running')).toHaveLength(2);
 
-    // Alerts + Audit side panels
-    expect(await screen.findByText(/latency p95 above 250ms/i)).toBeInTheDocument();
-    expect(await screen.findByText('auth.api_token.created')).toBeInTheDocument();
-
-    // Instant site actions open targeted tabs
+    // Inline actions: Files, Terminal, Manage
     await user.click(screen.getByRole('button', { name: /files for storefront web/i }));
     expect(onSelectApp).toHaveBeenCalledWith('app-web', 'files');
 
-    await user.click(screen.getByRole('button', { name: /ssh\/ftp for storefront web/i }));
+    await user.click(screen.getByRole('button', { name: /terminal for storefront web/i }));
     expect(onSelectApp).toHaveBeenCalledWith('app-web', 'access');
 
-    await user.click(screen.getByRole('button', { name: /logs for storefront web/i }));
-    expect(onSelectApp).toHaveBeenCalledWith('app-web', 'telemetry');
+    const manageButtons = within(fleetSection).getAllByRole('button', { name: /^manage$/i });
+    await user.click(manageButtons[0]);
+    expect(onSelectApp).toHaveBeenCalledWith('app-web');
 
-    // Quick-Action bar
-    await user.click(screen.getByRole('button', { name: /new site\/app/i }));
+    // Primary New Site CTA & subtle View activity link
+    await user.click(screen.getByRole('button', { name: /^new site$/i }));
     expect(onNavigatePath).toHaveBeenCalledWith('/wizard');
 
-    await user.click(screen.getByRole('button', { name: /install runtime/i }));
-    expect(onNavigatePath).toHaveBeenCalledWith('/runtimes');
+    await user.click(screen.getByRole('button', { name: /view activity/i }));
+    expect(onNavigatePath).toHaveBeenCalledWith('/audit');
+  });
+
+  it('surfaces a calm alert callout banner only when active alerts exist', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/v1/apps') return jsonResponse({ items: sampleApps });
+      if (url === '/api/v1/nodes') return jsonResponse({ nodes: sampleNodes });
+      if (url === '/api/v1/alerts/active') return jsonResponse({ items: sampleAlerts });
+      return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const onNavigatePath = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <ScopeProvider
+          userId="u-admin"
+          initialBindings={[adminBinding]}
+          initialZones={[zoneA]}
+          initialSubzones={[]}
+        >
+          <DashboardPage onSelectApp={vi.fn()} onNavigatePath={onNavigatePath} />
+        </ScopeProvider>
+      </QueryClientProvider>,
+    );
+
+    const alertBanner = await screen.findByRole('status', {
+      name: /active infrastructure alerts/i,
+    });
+    expect(alertBanner).toHaveTextContent(/1 active alert requires attention/i);
+    expect(alertBanner).toHaveTextContent(/latency p95 above 250ms/i);
+
+    await user.click(within(alertBanner).getByRole('button', { name: /review in monitoring/i }));
+    expect(onNavigatePath).toHaveBeenCalledWith('/observability');
   });
 
   it('degrades gracefully when /api/v1/nodes returns 403 for scoped non-admin users', async () => {
@@ -194,7 +238,6 @@ describe('DashboardPage', () => {
         return jsonResponse({ title: 'Forbidden', status: 403 }, 403);
       }
       if (url === '/api/v1/alerts/active') return jsonResponse({ items: [] });
-      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] });
       return jsonResponse({ title: 'Not Found', status: 404 }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -222,7 +265,9 @@ describe('DashboardPage', () => {
     );
 
     expect(await screen.findByText('Storefront Web')).toBeInTheDocument();
+    const healthStrip = screen.getByRole('region', { name: /server health summary/i });
+    expect(within(healthStrip).getByText('1 vCPU · 1 GB')).toBeInTheDocument();
+    expect(within(healthStrip).getByText('All healthy')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /install runtime/i })).not.toBeInTheDocument();
   });
 });

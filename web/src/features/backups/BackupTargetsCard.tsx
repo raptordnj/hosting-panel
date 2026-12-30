@@ -30,6 +30,9 @@ import {
   type TargetKind,
 } from './backupsApi';
 
+const INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
+
 export function BackupTargetsCard() {
   const toast = useToast();
 
@@ -75,7 +78,10 @@ export function BackupTargetsCard() {
       setActionError(null);
       setDrawerOpen(false);
       resetForm();
-      toast.success('Storage target added', `${created.name} (${created.kind.toUpperCase()}) is ready`);
+      toast.success(
+        'Storage target added',
+        `${created.name} (${created.kind.toUpperCase()}) is ready`,
+      );
     },
     onError: (err) => setActionError(err),
   });
@@ -137,10 +143,10 @@ export function BackupTargetsCard() {
     <Card>
       <CardHeader
         title="Backup Storage Targets"
-        description="Configure global Local filesystem or S3 / Cloudflare R2 / MinIO / Backblaze B2 destinations. Credentials are encrypted at rest and always returned masked."
-        icon={<Cloud className="h-4 w-4 text-sky-400" aria-hidden="true" />}
+        description="Local filesystem and S3-compatible destinations (R2, MinIO, Backblaze B2). Credentials are encrypted at rest."
+        icon={<Cloud className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
         badge={
-          <span className="rounded-full border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+          <span className="hp-num rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--hp-text-secondary)]">
             {targets.length}
           </span>
         }
@@ -184,7 +190,7 @@ export function BackupTargetsCard() {
           <EmptyState
             icon={<HardDrive className="h-5 w-5" aria-hidden="true" />}
             title="No backup storage targets configured"
-            description="Add a local directory or S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2) to store encrypted app backups."
+            description="Add a local directory or S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2) to store encrypted backups."
             action={
               <Button
                 variant="primary"
@@ -197,46 +203,55 @@ export function BackupTargetsCard() {
             }
           />
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-slate-800/90">
+          <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
             <table className="w-full border-collapse text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-950/60 text-[11px] uppercase tracking-wider text-slate-400">
-                <tr>
-                  <th className="px-3.5 py-2.5 font-medium">Target</th>
-                  <th className="px-3.5 py-2.5 font-medium">Kind</th>
-                  <th className="px-3.5 py-2.5 font-medium">Destination</th>
-                  <th className="px-3.5 py-2.5 font-medium">Credentials</th>
-                  <th className="px-3.5 py-2.5 text-right font-medium">Actions</th>
+              <thead>
+                <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
+                  <th className="px-4 py-3">Target</th>
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Destination</th>
+                  <th className="px-4 py-3">Credentials</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-[var(--hp-border)]">
                 {targets.map((target) => (
-                  <tr key={target.id} className="hover:bg-slate-800/35">
-                    <td className="px-3.5 py-3 align-top">
+                  <tr
+                    key={target.id}
+                    className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                  >
+                    <td className="px-4 py-3.5 align-top">
                       <div className="flex items-center gap-2">
-                        <span className="font-semibold text-slate-100">{target.name}</span>
+                        <span className="font-semibold text-[var(--hp-text-strong)]">
+                          {target.name}
+                        </span>
                         {target.is_default && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-sky-500/35 bg-sky-500/12 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--hp-accent-text)]">
                             <Star className="h-2.5 w-2.5" aria-hidden="true" />
                             Default
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 font-mono text-[11px] text-slate-500">{target.id}</div>
+                      <div className="mt-0.5 font-mono text-[11px] text-[var(--hp-text-muted)]">
+                        {target.id}
+                      </div>
                     </td>
-                    <td className="px-3.5 py-3 align-top">
-                      {target.kind === 's3' ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/35 bg-violet-500/12 px-2 py-0.5 text-[11px] font-medium text-violet-300">
-                          <Cloud className="h-3 w-3" aria-hidden="true" />
-                          S3 / R2 / MinIO
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                          <HardDrive className="h-3 w-3" aria-hidden="true" />
-                          Local
-                        </span>
-                      )}
+                    <td className="px-4 py-3.5 align-top">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hp-text)]">
+                        {target.kind === 's3' ? (
+                          <>
+                            <Cloud className="h-3 w-3 text-[var(--hp-text-secondary)]" aria-hidden="true" />
+                            S3 / R2 / MinIO
+                          </>
+                        ) : (
+                          <>
+                            <HardDrive className="h-3 w-3 text-[var(--hp-text-secondary)]" aria-hidden="true" />
+                            Local
+                          </>
+                        )}
+                      </span>
                     </td>
-                    <td className="px-3.5 py-3 align-top font-mono text-slate-300">
+                    <td className="px-4 py-3.5 align-top font-mono text-[var(--hp-text)]">
                       {target.kind === 'local' ? (
                         <span>{target.config.local_path}</span>
                       ) : (
@@ -245,26 +260,27 @@ export function BackupTargetsCard() {
                             s3://{target.config.bucket}
                             {target.config.prefix ? `/${target.config.prefix}` : ''}
                           </div>
-                          <div className="text-[11px] text-slate-400">
-                            {target.config.endpoint || 'AWS S3'} · region {target.config.region || 'auto'}
+                          <div className="text-[11px] text-[var(--hp-text-secondary)]">
+                            {target.config.endpoint || 'AWS S3'} · region{' '}
+                            {target.config.region || 'auto'}
                           </div>
                         </div>
                       )}
                     </td>
-                    <td className="px-3.5 py-3 align-top">
+                    <td className="px-4 py-3.5 align-top">
                       {target.kind === 's3' ? (
-                        <div className="inline-flex items-center gap-1.5 rounded border border-slate-800 bg-slate-950/70 px-2 py-1 font-mono text-[11px] text-slate-300">
-                          <KeyRound className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                        <div className="inline-flex items-center gap-1.5 rounded-md border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-2 py-1 font-mono text-[11px] text-[var(--hp-text-secondary)]">
+                          <KeyRound className="h-3 w-3" aria-hidden="true" />
                           <span>
                             {target.config.access_key_id || '********'} /{' '}
                             {target.config.secret_access_key || '********'}
                           </span>
                         </div>
                       ) : (
-                        <span className="text-slate-500">Host filesystem</span>
+                        <span className="text-[var(--hp-text-muted)]">Host filesystem</span>
                       )}
                     </td>
-                    <td className="px-3.5 py-3 text-right align-top">
+                    <td className="px-4 py-3.5 text-right align-top">
                       <Button
                         variant="danger"
                         size="xs"
@@ -290,7 +306,7 @@ export function BackupTargetsCard() {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         title="Add Backup Storage Target"
-        description="Register a local directory or S3-compatible bucket (AWS S3, Cloudflare R2, MinIO, Backblaze B2)."
+        description="Register a local directory or S3-compatible bucket. Access keys are encrypted at rest."
         footer={
           <>
             <Button variant="ghost" size="sm" onClick={() => setDrawerOpen(false)}>
@@ -311,7 +327,10 @@ export function BackupTargetsCard() {
       >
         <form id="add-backup-target-form" onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="target-name-input" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="target-name-input"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Target Name
             </label>
             <input
@@ -321,19 +340,22 @@ export function BackupTargetsCard() {
               placeholder="e.g. cloudflare-r2-primary"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={INPUT_CLASS}
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="target-kind-select" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="target-kind-select"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Storage Backend
             </label>
             <select
               id="target-kind-select"
               value={kind}
               onChange={(e) => setKind(e.target.value as TargetKind)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className={INPUT_CLASS}
             >
               <option value="local">Local Filesystem</option>
               <option value="s3">S3 / Cloudflare R2 / MinIO / Backblaze B2</option>
@@ -344,7 +366,7 @@ export function BackupTargetsCard() {
             <div className="space-y-1.5">
               <label
                 htmlFor="target-local-path"
-                className="block text-xs font-medium text-slate-300"
+                className="block text-xs font-medium text-[var(--hp-text)]"
               >
                 Local Directory Path
               </label>
@@ -355,7 +377,7 @@ export function BackupTargetsCard() {
                 placeholder="/var/backups/hosting-panel"
                 value={localPath}
                 onChange={(e) => setLocalPath(e.target.value)}
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                className={`${INPUT_CLASS} font-mono`}
               />
             </div>
           ) : (
@@ -363,9 +385,12 @@ export function BackupTargetsCard() {
               <div className="space-y-1.5">
                 <label
                   htmlFor="target-s3-endpoint"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--hp-text)]"
                 >
-                  Endpoint URL <span className="font-normal text-slate-500">(optional for AWS S3)</span>
+                  Endpoint URL{' '}
+                  <span className="font-normal text-[var(--hp-text-muted)]">
+                    (optional for AWS S3)
+                  </span>
                 </label>
                 <input
                   id="target-s3-endpoint"
@@ -373,7 +398,7 @@ export function BackupTargetsCard() {
                   placeholder="https://<account>.r2.cloudflarestorage.com"
                   value={endpoint}
                   onChange={(e) => setEndpoint(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  className={`${INPUT_CLASS} font-mono text-xs`}
                 />
               </div>
 
@@ -381,7 +406,7 @@ export function BackupTargetsCard() {
                 <div className="space-y-1.5">
                   <label
                     htmlFor="target-s3-bucket"
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-medium text-[var(--hp-text)]"
                   >
                     Bucket Name
                   </label>
@@ -392,13 +417,13 @@ export function BackupTargetsCard() {
                     placeholder="hosting-panel-backups"
                     value={bucket}
                     onChange={(e) => setBucket(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                    className={`${INPUT_CLASS} font-mono text-xs`}
                   />
                 </div>
                 <div className="space-y-1.5">
                   <label
                     htmlFor="target-s3-region"
-                    className="block text-xs font-medium text-slate-300"
+                    className="block text-xs font-medium text-[var(--hp-text)]"
                   >
                     Region
                   </label>
@@ -408,7 +433,7 @@ export function BackupTargetsCard() {
                     placeholder="auto"
                     value={region}
                     onChange={(e) => setRegion(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                    className={`${INPUT_CLASS} font-mono text-xs`}
                   />
                 </div>
               </div>
@@ -416,9 +441,10 @@ export function BackupTargetsCard() {
               <div className="space-y-1.5">
                 <label
                   htmlFor="target-s3-prefix"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--hp-text)]"
                 >
-                  Key Prefix <span className="font-normal text-slate-500">(optional)</span>
+                  Key Prefix{' '}
+                  <span className="font-normal text-[var(--hp-text-muted)]">(optional)</span>
                 </label>
                 <input
                   id="target-s3-prefix"
@@ -426,14 +452,14 @@ export function BackupTargetsCard() {
                   placeholder="prod/apps"
                   value={prefix}
                   onChange={(e) => setPrefix(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  className={`${INPUT_CLASS} font-mono text-xs`}
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="target-s3-access-key"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--hp-text)]"
                 >
                   Access Key ID
                 </label>
@@ -445,14 +471,14 @@ export function BackupTargetsCard() {
                   placeholder="AKIA..."
                   value={accessKeyId}
                   onChange={(e) => setAccessKeyId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  className={`${INPUT_CLASS} font-mono text-xs`}
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="target-s3-secret-key"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--hp-text)]"
                 >
                   Secret Access Key
                 </label>
@@ -464,28 +490,28 @@ export function BackupTargetsCard() {
                   placeholder="••••••••••••••••"
                   value={secretAccessKey}
                   onChange={(e) => setSecretAccessKey(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  className={`${INPUT_CLASS} font-mono text-xs`}
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-slate-300">
+              <label className="flex items-center gap-2.5 text-xs text-[var(--hp-text)]">
                 <input
                   type="checkbox"
                   checked={forcePathStyle}
                   onChange={(e) => setForcePathStyle(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-600 bg-slate-900 accent-sky-500"
+                  className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
                 />
                 Force path-style URLs (recommended for MinIO)
               </label>
             </div>
           )}
 
-          <label className="flex items-center gap-2 border-t border-slate-800/80 pt-3 text-xs text-slate-200">
+          <label className="flex items-center gap-2.5 border-t border-[var(--hp-border)] pt-3 text-xs text-[var(--hp-text)]">
             <input
               type="checkbox"
               checked={isDefault}
               onChange={(e) => setIsDefault(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-600 bg-slate-900 accent-sky-500"
+              className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
             />
             Set as default backup storage target
           </label>
@@ -515,9 +541,10 @@ export function BackupTargetsCard() {
           </>
         }
       >
-        <p className="text-xs text-slate-300">
-          Remove storage target <strong className="text-slate-100">{deleteTarget?.name}</strong>?
-          Existing snapshot files on disk or in object storage will not be deleted automatically.
+        <p className="text-xs text-[var(--hp-text-secondary)]">
+          Remove storage target{' '}
+          <strong className="text-[var(--hp-text-strong)]">{deleteTarget?.name}</strong>? Existing
+          snapshot files on disk or in object storage will not be deleted automatically.
         </p>
       </Modal>
     </Card>

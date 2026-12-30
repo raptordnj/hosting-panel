@@ -3,6 +3,7 @@ import { Pause, Play, Radio, Search, Terminal, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import type { LogChunk, LogSource } from '../../lib/types';
 import { StatusBadge } from '../../components/StatusBadge';
+import { Button, Card, CardContent, CardHeader, Tabs } from '../../components/ui';
 
 export interface LiveLogViewerProps {
   appId: string;
@@ -185,136 +186,119 @@ export function LiveLogViewer({ appId, initialSource = 'journald' }: LiveLogView
         : 'Reconnecting';
 
   return (
-    <section
-      aria-label="Live Log Viewer"
-      className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Terminal className="h-4 w-4 text-sky-400" aria-hidden="true" />
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
-            Unified Live Logs
-          </h3>
-          <StatusBadge status={badgeStatus} label={badgeLabel} />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleTogglePause}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-800"
-          >
-            {paused ? (
-              <>
-                <Play className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-                Resume
-              </>
-            ) : (
-              <>
-                <Pause className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
-                Pause
-              </>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleClear}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-300 transition-colors hover:border-slate-600 hover:bg-slate-800"
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Clear
-          </button>
-        </div>
-      </div>
-
-      {/* Source switcher & search filter */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <div role="tablist" aria-label="Log source" className="flex flex-wrap items-center gap-1.5">
-          {LOG_SOURCES.map((tab) => {
-            const active = source === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setSource(tab.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                  active
-                    ? 'bg-sky-500/20 text-sky-300 ring-1 ring-inset ring-sky-500/40'
-                    : 'border border-slate-800 bg-slate-950/60 text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
-                }`}
+    <section aria-label="Live Log Viewer">
+      <Card>
+        <CardHeader
+          icon={<Terminal className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
+          title="Live Logs"
+          description="Real-time server-sent event stream across build, systemd journald, and Nginx logs."
+          badge={<StatusBadge status={badgeStatus} label={badgeLabel} />}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={handleTogglePause}
+                leftIcon={
+                  paused ? (
+                    <Play className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+                  ) : (
+                    <Pause className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                  )
+                }
               >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+                {paused ? 'Resume' : 'Pause'}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={handleClear}
+                leftIcon={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}
+              >
+                Clear
+              </Button>
+            </div>
+          }
+        />
 
-        <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            aria-label="Filter logs"
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Filter log lines…"
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-3 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
-          />
-        </div>
-      </div>
+        <CardContent className="space-y-4">
+          {/* Source switcher & search filter */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Tabs
+              variant="segmented"
+              ariaLabel="Log source"
+              items={LOG_SOURCES}
+              activeTab={source}
+              onChange={setSource}
+            />
 
-      {/* Log output terminal */}
-      <div
-        role="log"
-        aria-live="polite"
-        className="hp-terminal mt-4 h-72 overflow-y-auto rounded-xl border border-slate-800 p-3 font-mono text-xs leading-relaxed"
-      >
-        {filteredLines.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-500">
-            <Radio className="h-4 w-4 text-slate-600" aria-hidden="true" />
-            <span>
-              {lines.length === 0
-                ? `Waiting for ${LOG_SOURCES.find((s) => s.id === source)?.label ?? source} log chunks…`
-                : 'No log lines match the current filter.'}
-            </span>
+            <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--hp-text-muted)]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="Filter logs"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Filter log lines…"
+                className="w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] py-1.5 pl-8 pr-3 font-mono text-xs text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none"
+              />
+            </div>
           </div>
-        ) : (
-          <div className="space-y-1">
-            {filteredLines.map((entry) => (
-              <div
-                key={entry.id}
-                className="flex items-start gap-2.5 rounded px-1.5 py-0.5 hover:bg-slate-900/90"
-              >
-                <span className="shrink-0 text-slate-500">{formatLogTime(entry.timestamp)}</span>
-                <span
-                  className={`shrink-0 rounded px-1 text-[10px] uppercase ${
-                    entry.stream === 'stderr'
-                      ? 'bg-rose-500/20 text-rose-300'
-                      : 'bg-slate-800 text-slate-400'
-                  }`}
-                >
-                  {entry.stream}
-                </span>
-                <span className="min-w-0 break-all whitespace-pre-wrap text-slate-100">
-                  {entry.line}
+
+          {/* Crisp dark log output container */}
+          <div
+            role="log"
+            aria-live="polite"
+            className="hp-terminal h-72 overflow-y-auto rounded-xl border p-3.5 font-mono text-xs leading-relaxed"
+          >
+            {filteredLines.length === 0 ? (
+              <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-400">
+                <Radio className="h-4 w-4 text-slate-500" aria-hidden="true" />
+                <span>
+                  {lines.length === 0
+                    ? `Waiting for ${LOG_SOURCES.find((s) => s.id === source)?.label ?? source} log chunks…`
+                    : 'No log lines match the current filter.'}
                 </span>
               </div>
-            ))}
+            ) : (
+              <div className="space-y-1">
+                {filteredLines.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="flex items-start gap-2.5 rounded px-1.5 py-0.5 hover:bg-slate-800/50"
+                  >
+                    <span className="hp-num shrink-0 text-slate-400">
+                      {formatLogTime(entry.timestamp)}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase ${
+                        entry.stream === 'stderr'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : 'bg-slate-800 text-slate-300'
+                      }`}
+                    >
+                      {entry.stream}
+                    </span>
+                    <span className="min-w-0 break-all whitespace-pre-wrap text-slate-100">
+                      {entry.line}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      <div className="mt-2 flex items-center justify-between font-mono text-[11px] text-slate-500">
-        <span>
-          Showing {filteredLines.length} of {lines.length} lines
-        </span>
-        <span>Source: {source}</span>
-      </div>
+          <div className="hp-num flex items-center justify-between text-xs text-[var(--hp-text-secondary)]">
+            <span>
+              Showing {filteredLines.length} of {lines.length} lines
+            </span>
+            <span className="font-mono">Source: {source}</span>
+          </div>
+        </CardContent>
+      </Card>
     </section>
   );
 }

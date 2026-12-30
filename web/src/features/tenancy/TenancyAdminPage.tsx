@@ -2,14 +2,26 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, Layers, Plus, Shield, Trash2, Users } from 'lucide-react';
 import { api } from '../../lib/api';
+import { formatCPU, formatMemory, formatRoleLabel } from '../../lib/formatters';
 import { queryKeys, useApiMutation } from '../../lib/queryClient';
 import { useScope } from '../../lib/scope';
 import type { Role, ScopeType } from '../../lib/types';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { StatusBadge } from '../../components/StatusBadge';
+import {
+  Button,
+  Card,
+  CardContent,
+  CardHeader,
+  Drawer,
+  EmptyState,
+} from '../../components/ui';
 
 const GLOBAL_ROLES: Role[] = ['global_admin', 'global_auditor'];
 const SCOPED_ROLES: Role[] = ['owner', 'operator', 'viewer'];
+
+const INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
 
 function parseCsvList(raw: string): string[] | undefined {
   const items = raw
@@ -30,23 +42,21 @@ export function TenancyAdminPage() {
   // Fail-closed: non-global_admin callers MUST NEVER see Zone/Subzone/RBAC admin controls.
   if (!effectiveScope.isGlobalAdmin) {
     return (
-      <div className="space-y-4">
-        <div
-          role="alert"
-          className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-6 text-amber-100"
-        >
-          <div className="flex items-center gap-2 font-semibold text-amber-200">
-            <Shield className="h-5 w-5 text-amber-400" aria-hidden="true" />
-            <span>Administrator Access Required</span>
-          </div>
-          <p className="mt-2 text-sm text-amber-200/85">
-            Zone, Subzone, and 4-scope RBAC management requires the{' '}
-            <code className="rounded bg-amber-900/50 px-1.5 py-0.5 font-mono text-xs">
-              global_admin
-            </code>{' '}
-            role. Scoped users only interact with their explicitly authorized scopes.
-          </p>
+      <div
+        role="alert"
+        className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-6 text-[var(--hp-text)]"
+      >
+        <div className="flex items-center gap-2 font-semibold text-[var(--hp-text-strong)]">
+          <Shield className="h-5 w-5 text-amber-500" aria-hidden="true" />
+          <span>Administrator Access Required</span>
         </div>
+        <p className="mt-2 text-sm text-[var(--hp-text-secondary)]">
+          Zone, Subzone, and 4-scope RBAC management requires the{' '}
+          <code className="rounded bg-[var(--hp-subtle)] px-1.5 py-0.5 font-mono text-xs text-[var(--hp-text-strong)]">
+            global_admin
+          </code>{' '}
+          role. Scoped users only interact with their explicitly authorized scopes.
+        </p>
       </div>
     );
   }
@@ -84,6 +94,11 @@ function TenancyAdminWorkspace() {
     queryKey: queryKeys.tenancy.roleBindings(),
     queryFn: () => api.tenancy.listRoleBindings(),
   });
+
+  // --- Drawer visibility ---
+  const [zoneDrawerOpen, setZoneDrawerOpen] = useState(false);
+  const [subzoneDrawerOpen, setSubzoneDrawerOpen] = useState(false);
+  const [bindingDrawerOpen, setBindingDrawerOpen] = useState(false);
 
   // --- Create Zone form state ---
   const [zoneSlug, setZoneSlug] = useState('');
@@ -164,6 +179,7 @@ function TenancyAdminWorkspace() {
       setZoneName('');
       setZoneDomains('');
       setZoneNodes('');
+      setZoneDrawerOpen(false);
     },
   });
 
@@ -198,6 +214,7 @@ function TenancyAdminWorkspace() {
       setSubzoneSlug('');
       setSubzoneName('');
       setSubzoneDomains('');
+      setSubzoneDrawerOpen(false);
     },
   });
 
@@ -223,6 +240,7 @@ function TenancyAdminWorkspace() {
     invalidateKeys: [queryKeys.tenancy.roleBindings()],
     onSuccess: () => {
       setRbUserId('');
+      setBindingDrawerOpen(false);
     },
   });
 
@@ -268,257 +286,794 @@ function TenancyAdminWorkspace() {
   const availableRoles = rbScopeType === 'global' ? GLOBAL_ROLES : SCOPED_ROLES;
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm">
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-slate-50">
-            Zones, Subzones &amp; 4-Scope RBAC
-          </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Manage top-level hosting Zones, hard-reserved Subzone quotas, and composable
-            fail-closed role bindings.
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--hp-text-strong)]">
+            Zones, Subzones &amp; Access Control
+          </h1>
+          <p className="mt-1 text-sm text-[var(--hp-text-secondary)]">
+            Partition infrastructure into hosting zones, reserve subzone quotas, and assign
+            scoped team roles.
           </p>
         </div>
-        <div className="hp-num flex items-center gap-2 font-mono text-xs text-slate-300">
-          <span className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5">
-            {zones.length} Zones
+        <div className="hp-num flex items-center gap-2 text-xs text-[var(--hp-text-secondary)]">
+          <span className="rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-1 font-medium">
+            {zones.length} {zones.length === 1 ? 'Zone' : 'Zones'}
           </span>
-          <span className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5">
-            {bindings.length} Role Bindings
+          <span className="rounded-full border border-[var(--hp-border)] bg-[var(--hp-surface)] px-3 py-1 font-medium">
+            {bindings.length} {bindings.length === 1 ? 'Binding' : 'Bindings'}
           </span>
         </div>
       </div>
 
       <ErrorBanner error={activeError} />
 
-      {/* 1. ZONES MANAGEMENT */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <section
-          aria-label="Zones Inventory"
-          className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-5 lg:col-span-7"
-        >
-          <div className="mb-4 flex items-center gap-2">
-            <Building2 className="h-4 w-4 text-sky-400" aria-hidden="true" />
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
-              Hosting Zones
-            </h3>
-          </div>
+      {/* 1. ZONES LIST */}
+      <section aria-label="Zones Inventory">
+        <Card>
+          <CardHeader
+            icon={<Building2 className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
+            title="Hosting Zones"
+            description="Top-level tenant boundaries with dedicated domain allowances and resource quotas."
+            badge={
+              <span className="hp-num rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--hp-text-secondary)]">
+                {zones.length}
+              </span>
+            }
+            actions={
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => {
+                  createZoneMutation.reset();
+                  setZoneDrawerOpen(true);
+                }}
+              >
+                Create Zone
+              </Button>
+            }
+          />
 
-          {zones.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-sm text-slate-500">
-              No Zones configured yet. Create your first Zone to start partitioning workloads.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-800 text-xs uppercase tracking-wider text-slate-400">
-                    <th className="pb-2.5 pr-4">Zone</th>
-                    <th className="pb-2.5 pr-4">Status</th>
-                    <th className="pb-2.5 pr-4">Quota (Apps / CPU / RAM / Disk)</th>
-                    <th className="pb-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {zones.map((z) => (
-                    <tr key={z.id} className="hover:bg-slate-800/30">
-                      <td className="py-3 pr-4">
-                        <div className="font-medium text-slate-100">{z.name}</div>
-                        <div className="font-mono text-xs text-slate-400">
-                          {z.slug}
-                          {z.allowed_domains && z.allowed_domains.length > 0
-                            ? ` · ${z.allowed_domains.join(', ')}`
-                            : ''}
-                        </div>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <StatusBadge status={z.status} />
-                      </td>
-                      <td className="py-3 pr-4 font-mono text-xs text-slate-300">
-                        {z.quota.max_apps} apps · {z.quota.cpu_millicores}m · {z.quota.memory_mb}MB
-                        · {z.quota.disk_gb}GB
-                      </td>
-                      <td className="py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => deleteZoneMutation.mutate(z.id)}
-                          disabled={deleteZoneMutation.isPending}
-                          aria-label={`Delete zone ${z.slug}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Delete
-                        </button>
-                      </td>
+          <CardContent>
+            {zones.length === 0 ? (
+              <EmptyState
+                icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
+                title="No zones configured yet"
+                description="Create your first hosting zone to partition sites, domains, and resource limits."
+                action={
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                    onClick={() => setZoneDrawerOpen(true)}
+                  >
+                    Create Zone
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] text-xs font-medium text-[var(--hp-text-secondary)]">
+                      <th className="px-4 py-3">Zone</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Resource Quota</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--hp-border)]">
+                    {zones.map((z) => (
+                      <tr
+                        key={z.id}
+                        className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                      >
+                        <td className="px-4 py-3.5">
+                          <div className="font-medium text-[var(--hp-text-strong)]">{z.name}</div>
+                          <div className="mt-0.5 font-mono text-xs text-[var(--hp-text-secondary)]">
+                            {z.slug}
+                            {z.allowed_domains && z.allowed_domains.length > 0
+                              ? ` · ${z.allowed_domains.join(', ')}`
+                              : ''}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <StatusBadge status={z.status} />
+                        </td>
+                        <td className="hp-num px-4 py-3.5 text-xs text-[var(--hp-text)]">
+                          {z.quota.max_apps} sites · {formatCPU(z.quota.cpu_millicores)} ·{' '}
+                          {formatMemory(z.quota.memory_mb)} · {z.quota.disk_gb} GB
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <Button
+                            size="xs"
+                            variant="danger"
+                            onClick={() => deleteZoneMutation.mutate(z.id)}
+                            disabled={deleteZoneMutation.isPending}
+                            aria-label={`Delete zone ${z.slug}`}
+                            leftIcon={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                          >
+                            Delete
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </section>
 
-        <section
-          aria-label="Create Zone"
-          className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-5 lg:col-span-5"
-        >
-          <div className="mb-4 flex items-center gap-2">
-            <Plus className="h-4 w-4 text-sky-400" aria-hidden="true" />
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
+      {/* 2. SUBZONES LIST */}
+      <section aria-label="Subzones Inventory">
+        <Card>
+          <CardHeader
+            icon={<Layers className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
+            title="Subzones"
+            description="Hard-reserved capacity slices allocated inside a parent zone."
+            badge={
+              <span className="hp-num rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--hp-text-secondary)]">
+                {subzones.length}
+              </span>
+            }
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                {zones.length > 0 && (
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="subzone-parent-filter"
+                      className="text-xs font-medium text-[var(--hp-text-secondary)]"
+                    >
+                      Parent Zone
+                    </label>
+                    <select
+                      id="subzone-parent-filter"
+                      value={selectedZoneId}
+                      onChange={(e) => setSelectedZoneId(e.target.value)}
+                      className="h-8 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 text-xs font-medium text-[var(--hp-text-strong)] focus:border-[var(--hp-accent)] focus:outline-none"
+                    >
+                      {zones.map((z) => (
+                        <option key={z.id} value={z.id}>
+                          {z.name} ({z.slug})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!selectedZoneId}
+                  leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => {
+                    createSubzoneMutation.reset();
+                    setSubzoneDrawerOpen(true);
+                  }}
+                >
+                  Create Subzone
+                </Button>
+              </div>
+            }
+          />
+
+          <CardContent>
+            {!selectedZoneId ? (
+              <EmptyState
+                icon={<Layers className="h-5 w-5" aria-hidden="true" />}
+                title="Create a zone first"
+                description="Subzones reserve dedicated slices of CPU, memory, disk, and domains from a parent zone."
+              />
+            ) : subzones.length === 0 ? (
+              <EmptyState
+                icon={<Layers className="h-5 w-5" aria-hidden="true" />}
+                title="No subzones reserved under this zone"
+                description="Create a subzone to delegate isolated quotas to a team or environment."
+                action={
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                    onClick={() => setSubzoneDrawerOpen(true)}
+                  >
+                    Create Subzone
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] text-xs font-medium text-[var(--hp-text-secondary)]">
+                      <th className="px-4 py-3">Subzone</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Reserved Quota</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--hp-border)]">
+                    {subzones.map((sz) => (
+                      <tr
+                        key={sz.id}
+                        className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                      >
+                        <td className="px-4 py-3.5">
+                          <div className="font-medium text-[var(--hp-text-strong)]">{sz.name}</div>
+                          <div className="mt-0.5 font-mono text-xs text-[var(--hp-text-secondary)]">
+                            {sz.slug}
+                            {sz.allowed_domains && sz.allowed_domains.length > 0
+                              ? ` · ${sz.allowed_domains.join(', ')}`
+                              : ''}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <StatusBadge status={sz.status} />
+                        </td>
+                        <td className="hp-num px-4 py-3.5 text-xs text-[var(--hp-text)]">
+                          {sz.quota.max_apps} sites · {formatCPU(sz.quota.cpu_millicores)} ·{' '}
+                          {formatMemory(sz.quota.memory_mb)} · {sz.quota.disk_gb} GB
+                        </td>
+                        <td className="px-4 py-3.5 text-right">
+                          <Button
+                            size="xs"
+                            variant="danger"
+                            onClick={() =>
+                              deleteSubzoneMutation.mutate({
+                                zoneId: sz.zone_id,
+                                subzoneId: sz.id,
+                              })
+                            }
+                            disabled={deleteSubzoneMutation.isPending}
+                            aria-label={`Delete subzone ${sz.slug}`}
+                            leftIcon={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                          >
+                            Delete
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* 3. ROLE BINDINGS LIST */}
+      <section aria-label="Role Bindings Inventory">
+        <Card>
+          <CardHeader
+            icon={<Users className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
+            title="Role Bindings"
+            description="Composable 4-scope RBAC assignments across global, zone, and subzone boundaries."
+            badge={
+              <span className="hp-num rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--hp-text-secondary)]">
+                {bindings.length}
+              </span>
+            }
+            actions={
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => {
+                  createBindingMutation.reset();
+                  setBindingDrawerOpen(true);
+                }}
+              >
+                Assign Role Binding
+              </Button>
+            }
+          />
+
+          <CardContent>
+            {bindings.length === 0 ? (
+              <EmptyState
+                icon={<Users className="h-5 w-5" aria-hidden="true" />}
+                title="No role bindings assigned"
+                description="Grant operators or viewers scoped access to a zone or subzone."
+                action={
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                    onClick={() => setBindingDrawerOpen(true)}
+                  >
+                    Assign Role Binding
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] text-xs font-medium text-[var(--hp-text-secondary)]">
+                      <th className="px-4 py-3">User ID</th>
+                      <th className="px-4 py-3">Scope</th>
+                      <th className="px-4 py-3">Target</th>
+                      <th className="px-4 py-3">Role</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--hp-border)]">
+                    {bindings.map((b) => {
+                      const zName = b.zone_id ? (zoneById.get(b.zone_id)?.slug ?? b.zone_id) : '—';
+                      const target =
+                        b.scope_type === 'global'
+                          ? 'Platform Global'
+                          : b.scope_type === 'subzone_only'
+                            ? `${zName} / ${b.subzone_id ?? ''}`
+                            : zName;
+
+                      return (
+                        <tr
+                          key={b.id}
+                          className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                        >
+                          <td className="px-4 py-3.5 font-mono text-xs text-[var(--hp-text-strong)]">
+                            {b.user_id}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <StatusBadge status={b.scope_type} />
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-xs text-[var(--hp-text-secondary)]">
+                            {target}
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <span className="inline-flex items-center rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2.5 py-0.5 text-xs font-medium text-[var(--hp-text)]">
+                              {formatRoleLabel(b.role)}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            <Button
+                              size="xs"
+                              variant="danger"
+                              onClick={() => revokeBindingMutation.mutate(b.id)}
+                              disabled={revokeBindingMutation.isPending}
+                              aria-label={`Revoke binding ${b.id}`}
+                              leftIcon={<Trash2 className="h-3.5 w-3.5" aria-hidden="true" />}
+                            >
+                              Revoke
+                            </Button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </section>
+
+      {/* DRAWER: CREATE ZONE */}
+      <Drawer
+        open={zoneDrawerOpen}
+        onClose={() => setZoneDrawerOpen(false)}
+        title="Create Zone"
+        description="Define a new hosting zone with allowed domains and aggregate CPU, memory, and disk limits."
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setZoneDrawerOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="create-zone-form"
+              variant="primary"
+              size="sm"
+              loading={createZoneMutation.isPending}
+              disabled={!zoneSlug.trim() || !zoneName.trim()}
+            >
               Create Zone
-            </h3>
+            </Button>
+          </>
+        }
+      >
+        <form id="create-zone-form" onSubmit={handleCreateZone} className="space-y-4">
+          {createZoneMutation.error && <ErrorBanner error={createZoneMutation.error} />}
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="create-zone-slug"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Zone Slug
+              </label>
+              <input
+                id="create-zone-slug"
+                type="text"
+                required
+                value={zoneSlug}
+                onChange={(e) => setZoneSlug(e.target.value)}
+                placeholder="acme-prod"
+                className={`${INPUT_CLASS} font-mono`}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="create-zone-name"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Zone Name
+              </label>
+              <input
+                id="create-zone-name"
+                type="text"
+                required
+                value={zoneName}
+                onChange={(e) => setZoneName(e.target.value)}
+                placeholder="Acme Production"
+                className={INPUT_CLASS}
+              />
+            </div>
           </div>
 
-          <form onSubmit={handleCreateZone} className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="create-zone-slug" className="block text-xs text-slate-400">
-                  Zone Slug
-                </label>
-                <input
-                  id="create-zone-slug"
-                  type="text"
-                  required
-                  value={zoneSlug}
-                  onChange={(e) => setZoneSlug(e.target.value)}
-                  placeholder="acme-prod"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="create-zone-name" className="block text-xs text-slate-400">
-                  Zone Name
-                </label>
-                <input
-                  id="create-zone-name"
-                  type="text"
-                  required
-                  value={zoneName}
-                  onChange={(e) => setZoneName(e.target.value)}
-                  placeholder="Acme Production"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="create-zone-domains"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Allowed Domains (CSV)
+              </label>
+              <input
+                id="create-zone-domains"
+                type="text"
+                value={zoneDomains}
+                onChange={(e) => setZoneDomains(e.target.value)}
+                placeholder="acme.com, *.acme.com"
+                className={`${INPUT_CLASS} font-mono text-xs`}
+              />
             </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="create-zone-domains" className="block text-xs text-slate-400">
-                  Allowed Domains (CSV)
-                </label>
-                <input
-                  id="create-zone-domains"
-                  type="text"
-                  value={zoneDomains}
-                  onChange={(e) => setZoneDomains(e.target.value)}
-                  placeholder="acme.com, *.acme.com"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="create-zone-nodes" className="block text-xs text-slate-400">
-                  Assigned Node IDs (CSV)
-                </label>
-                <input
-                  id="create-zone-nodes"
-                  type="text"
-                  value={zoneNodes}
-                  onChange={(e) => setZoneNodes(e.target.value)}
-                  placeholder="node-1, node-2"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
+            <div>
+              <label
+                htmlFor="create-zone-nodes"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Assigned Node IDs (CSV)
+              </label>
+              <input
+                id="create-zone-nodes"
+                type="text"
+                value={zoneNodes}
+                onChange={(e) => setZoneNodes(e.target.value)}
+                placeholder="node-1, node-2"
+                className={`${INPUT_CLASS} font-mono text-xs`}
+              />
             </div>
+          </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div>
-                <label htmlFor="create-zone-max-apps" className="block text-xs text-slate-400">
-                  Max Apps
-                </label>
-                <input
-                  id="create-zone-max-apps"
-                  type="number"
-                  min={0}
-                  value={zoneMaxApps}
-                  onChange={(e) => setZoneMaxApps(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="create-zone-cpu" className="block text-xs text-slate-400">
-                  CPU (millicores)
-                </label>
-                <input
-                  id="create-zone-cpu"
-                  type="number"
-                  min={0}
-                  value={zoneCpu}
-                  onChange={(e) => setZoneCpu(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="create-zone-mem" className="block text-xs text-slate-400">
-                  Memory (MB)
-                </label>
-                <input
-                  id="create-zone-mem"
-                  type="number"
-                  min={0}
-                  value={zoneMemory}
-                  onChange={(e) => setZoneMemory(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="create-zone-disk" className="block text-xs text-slate-400">
-                  Disk (GB)
-                </label>
-                <input
-                  id="create-zone-disk"
-                  type="number"
-                  min={0}
-                  value={zoneDisk}
-                  onChange={(e) => setZoneDisk(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
-                />
-              </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="create-zone-max-apps"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Max Apps
+              </label>
+              <input
+                id="create-zone-max-apps"
+                type="number"
+                min={0}
+                value={zoneMaxApps}
+                onChange={(e) => setZoneMaxApps(e.target.value)}
+                className={`${INPUT_CLASS} hp-num font-mono`}
+              />
             </div>
+            <div>
+              <label
+                htmlFor="create-zone-cpu"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                CPU (millicores)
+              </label>
+              <input
+                id="create-zone-cpu"
+                type="number"
+                min={0}
+                value={zoneCpu}
+                onChange={(e) => setZoneCpu(e.target.value)}
+                className={`${INPUT_CLASS} hp-num font-mono`}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="create-zone-mem"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Memory (MB)
+              </label>
+              <input
+                id="create-zone-mem"
+                type="number"
+                min={0}
+                value={zoneMemory}
+                onChange={(e) => setZoneMemory(e.target.value)}
+                className={`${INPUT_CLASS} hp-num font-mono`}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="create-zone-disk"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Disk (GB)
+              </label>
+              <input
+                id="create-zone-disk"
+                type="number"
+                min={0}
+                value={zoneDisk}
+                onChange={(e) => setZoneDisk(e.target.value)}
+                className={`${INPUT_CLASS} hp-num font-mono`}
+              />
+            </div>
+          </div>
+        </form>
+      </Drawer>
 
-            <button
+      {/* DRAWER: CREATE SUBZONE */}
+      <Drawer
+        open={subzoneDrawerOpen}
+        onClose={() => setSubzoneDrawerOpen(false)}
+        title="Create Subzone"
+        description="Reserve a hard quota slice within the selected parent zone."
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setSubzoneDrawerOpen(false)}>
+              Cancel
+            </Button>
+            <Button
               type="submit"
-              disabled={createZoneMutation.isPending || !zoneSlug.trim() || !zoneName.trim()}
-              className="w-full rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"
+              form="create-subzone-form"
+              variant="primary"
+              size="sm"
+              loading={createSubzoneMutation.isPending}
+              disabled={!selectedZoneId || !subzoneSlug.trim() || !subzoneName.trim()}
             >
-              {createZoneMutation.isPending ? 'Creating Zone…' : 'Create Zone'}
-            </button>
-          </form>
-        </section>
-      </div>
+              Create Subzone
+            </Button>
+          </>
+        }
+      >
+        <form id="create-subzone-form" onSubmit={handleCreateSubzone} className="space-y-4">
+          {createSubzoneMutation.error && <ErrorBanner error={createSubzoneMutation.error} />}
 
-      {/* 2. SUBZONES MANAGEMENT (HARD QUOTA RESERVATION) */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <section
-          aria-label="Subzones Inventory"
-          className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-5 lg:col-span-7"
-        >
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-teal-400" aria-hidden="true" />
-              <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
-                Subzones (Hard Quota Reservation)
-              </h3>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="create-subzone-slug"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Subzone Slug
+              </label>
+              <input
+                id="create-subzone-slug"
+                type="text"
+                required
+                value={subzoneSlug}
+                onChange={(e) => setSubzoneSlug(e.target.value)}
+                placeholder="payments"
+                className={`${INPUT_CLASS} font-mono`}
+              />
             </div>
-            <div className="flex items-center gap-2">
-              <label htmlFor="subzone-parent-filter" className="text-xs text-slate-400">
-                Parent Zone
+            <div>
+              <label
+                htmlFor="create-subzone-name"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Subzone Name
+              </label>
+              <input
+                id="create-subzone-name"
+                type="text"
+                required
+                value={subzoneName}
+                onChange={(e) => setSubzoneName(e.target.value)}
+                placeholder="Payments Team"
+                className={INPUT_CLASS}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="create-subzone-domains"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+            >
+              Allowed Domains Subset (CSV)
+            </label>
+            <input
+              id="create-subzone-domains"
+              type="text"
+              value={subzoneDomains}
+              onChange={(e) => setSubzoneDomains(e.target.value)}
+              placeholder="pay.acme.com"
+              className={`${INPUT_CLASS} font-mono text-xs`}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="create-subzone-max-apps"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Max Apps
+              </label>
+              <input
+                id="create-subzone-max-apps"
+                type="number"
+                min={0}
+                value={subzoneMaxApps}
+                onChange={(e) => setSubzoneMaxApps(e.target.value)}
+                className={`${INPUT_CLASS} hp-num font-mono`}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="create-subzone-cpu"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                CPU (millicores)
+              </label>
+              <input
+                id="create-subzone-cpu"
+                type="number"
+                min={0}
+                value={subzoneCpu}
+                onChange={(e) => setSubzoneCpu(e.target.value)}
+                className={`${INPUT_CLASS} hp-num font-mono`}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="create-subzone-mem"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Memory (MB)
+              </label>
+              <input
+                id="create-subzone-mem"
+                type="number"
+                min={0}
+                value={subzoneMemory}
+                onChange={(e) => setSubzoneMemory(e.target.value)}
+                className={`${INPUT_CLASS} hp-num font-mono`}
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="create-subzone-disk"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Disk (GB)
+              </label>
+              <input
+                id="create-subzone-disk"
+                type="number"
+                min={0}
+                value={subzoneDisk}
+                onChange={(e) => setSubzoneDisk(e.target.value)}
+                className={`${INPUT_CLASS} hp-num font-mono`}
+              />
+            </div>
+          </div>
+        </form>
+      </Drawer>
+
+      {/* DRAWER: ASSIGN ROLE BINDING */}
+      <Drawer
+        open={bindingDrawerOpen}
+        onClose={() => setBindingDrawerOpen(false)}
+        title="Assign Role Binding"
+        description="Grant a user scoped access across global, zone, or subzone boundaries."
+        footer={
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setBindingDrawerOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="assign-binding-form"
+              variant="primary"
+              size="sm"
+              loading={createBindingMutation.isPending}
+              disabled={
+                !rbUserId.trim() ||
+                (rbScopeType !== 'global' && !rbZoneId) ||
+                (rbScopeType === 'subzone_only' && !rbSubzoneId)
+              }
+            >
+              Assign Binding
+            </Button>
+          </>
+        }
+      >
+        <form id="assign-binding-form" onSubmit={handleCreateBinding} className="space-y-4">
+          {createBindingMutation.error && <ErrorBanner error={createBindingMutation.error} />}
+
+          <div>
+            <label
+              htmlFor="rb-user-id"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+            >
+              User ID
+            </label>
+            <input
+              id="rb-user-id"
+              type="text"
+              required
+              value={rbUserId}
+              onChange={(e) => setRbUserId(e.target.value)}
+              placeholder="user-uuid"
+              className={`${INPUT_CLASS} font-mono`}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="rb-scope-type"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Scope Type
               </label>
               <select
-                id="subzone-parent-filter"
-                value={selectedZoneId}
-                onChange={(e) => setSelectedZoneId(e.target.value)}
-                disabled={zones.length === 0}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                id="rb-scope-type"
+                value={rbScopeType}
+                onChange={(e) => setRbScopeType(e.target.value as ScopeType)}
+                className={INPUT_CLASS}
+              >
+                <option value="global">Global</option>
+                <option value="zone_cascade">Zone (Cascade)</option>
+                <option value="zone_only">Zone (Direct)</option>
+                <option value="subzone_only">Subzone</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="rb-role"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Role
+              </label>
+              <select
+                id="rb-role"
+                value={rbRole}
+                onChange={(e) => setRbRole(e.target.value as Role)}
+                className={INPUT_CLASS}
+              >
+                {availableRoles.map((r) => (
+                  <option key={r} value={r}>
+                    {formatRoleLabel(r)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {rbScopeType !== 'global' && (
+            <div>
+              <label
+                htmlFor="rb-zone-id"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Target Zone
+              </label>
+              <select
+                id="rb-zone-id"
+                value={rbZoneId}
+                onChange={(e) => setRbZoneId(e.target.value)}
+                className={INPUT_CLASS}
               >
                 {zones.map((z) => (
                   <option key={z.id} value={z.id}>
@@ -527,392 +1082,36 @@ function TenancyAdminWorkspace() {
                 ))}
               </select>
             </div>
-          </div>
+          )}
 
-          {!selectedZoneId ? (
-            <p className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-sm text-slate-500">
-              Create a Zone first to partition Subzones.
-            </p>
-          ) : subzones.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-sm text-slate-500">
-              No Subzones reserved under this Zone yet.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-800 text-xs uppercase tracking-wider text-slate-400">
-                    <th className="pb-2.5 pr-4">Subzone</th>
-                    <th className="pb-2.5 pr-4">Status</th>
-                    <th className="pb-2.5 pr-4">Reserved Quota</th>
-                    <th className="pb-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {subzones.map((sz) => (
-                    <tr key={sz.id} className="hover:bg-slate-800/30">
-                      <td className="py-3 pr-4">
-                        <div className="font-medium text-slate-100">{sz.name}</div>
-                        <div className="font-mono text-xs text-slate-400">
-                          {sz.slug}
-                          {sz.allowed_domains && sz.allowed_domains.length > 0
-                            ? ` · ${sz.allowed_domains.join(', ')}`
-                            : ''}
-                        </div>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <StatusBadge status={sz.status} />
-                      </td>
-                      <td className="py-3 pr-4 font-mono text-xs text-slate-300">
-                        {sz.quota.max_apps} apps · {sz.quota.cpu_millicores}m ·{' '}
-                        {sz.quota.memory_mb}MB · {sz.quota.disk_gb}GB
-                      </td>
-                      <td className="py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            deleteSubzoneMutation.mutate({
-                              zoneId: sz.zone_id,
-                              subzoneId: sz.id,
-                            })
-                          }
-                          disabled={deleteSubzoneMutation.isPending}
-                          aria-label={`Delete subzone ${sz.slug}`}
-                          className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          {rbScopeType === 'subzone_only' && (
+            <div>
+              <label
+                htmlFor="rb-subzone-id"
+                className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Target Subzone
+              </label>
+              <select
+                id="rb-subzone-id"
+                value={rbSubzoneId}
+                onChange={(e) => setRbSubzoneId(e.target.value)}
+                className={INPUT_CLASS}
+              >
+                {rbSubzones.length === 0 ? (
+                  <option value="">No subzones in selected zone</option>
+                ) : (
+                  rbSubzones.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.slug})
+                    </option>
+                  ))
+                )}
+              </select>
             </div>
           )}
-        </section>
-
-        <section
-          aria-label="Create Subzone"
-          className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-5 lg:col-span-5"
-        >
-          <div className="mb-4 flex items-center gap-2">
-            <Plus className="h-4 w-4 text-teal-400" aria-hidden="true" />
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
-              Create Subzone
-            </h3>
-          </div>
-
-          <form onSubmit={handleCreateSubzone} className="space-y-3">
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="create-subzone-slug" className="block text-xs text-slate-400">
-                  Subzone Slug
-                </label>
-                <input
-                  id="create-subzone-slug"
-                  type="text"
-                  required
-                  value={subzoneSlug}
-                  onChange={(e) => setSubzoneSlug(e.target.value)}
-                  placeholder="payments"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-sm text-slate-100 focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="create-subzone-name" className="block text-xs text-slate-400">
-                  Subzone Name
-                </label>
-                <input
-                  id="create-subzone-name"
-                  type="text"
-                  required
-                  value={subzoneName}
-                  onChange={(e) => setSubzoneName(e.target.value)}
-                  placeholder="Payments Team"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="create-subzone-domains" className="block text-xs text-slate-400">
-                Allowed Domains Subset (CSV)
-              </label>
-              <input
-                id="create-subzone-domains"
-                type="text"
-                value={subzoneDomains}
-                onChange={(e) => setSubzoneDomains(e.target.value)}
-                placeholder="pay.acme.com"
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-teal-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div>
-                <label htmlFor="create-subzone-max-apps" className="block text-xs text-slate-400">
-                  Max Apps
-                </label>
-                <input
-                  id="create-subzone-max-apps"
-                  type="number"
-                  min={0}
-                  value={subzoneMaxApps}
-                  onChange={(e) => setSubzoneMaxApps(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm text-slate-100 focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="create-subzone-cpu" className="block text-xs text-slate-400">
-                  CPU (millicores)
-                </label>
-                <input
-                  id="create-subzone-cpu"
-                  type="number"
-                  min={0}
-                  value={subzoneCpu}
-                  onChange={(e) => setSubzoneCpu(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm text-slate-100 focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="create-subzone-mem" className="block text-xs text-slate-400">
-                  Memory (MB)
-                </label>
-                <input
-                  id="create-subzone-mem"
-                  type="number"
-                  min={0}
-                  value={subzoneMemory}
-                  onChange={(e) => setSubzoneMemory(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm text-slate-100 focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="create-subzone-disk" className="block text-xs text-slate-400">
-                  Disk (GB)
-                </label>
-                <input
-                  id="create-subzone-disk"
-                  type="number"
-                  min={0}
-                  value={subzoneDisk}
-                  onChange={(e) => setSubzoneDisk(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-sm text-slate-100 focus:border-teal-500 focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={
-                createSubzoneMutation.isPending ||
-                !selectedZoneId ||
-                !subzoneSlug.trim() ||
-                !subzoneName.trim()
-              }
-              className="w-full rounded-lg bg-teal-500 px-4 py-2 text-sm font-semibold text-slate-950 transition-colors hover:bg-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {createSubzoneMutation.isPending ? 'Creating Subzone…' : 'Create Subzone'}
-            </button>
-          </form>
-        </section>
-      </div>
-
-      {/* 3. COMPOSABLE 4-SCOPE RBAC ROLE BINDINGS */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        <section
-          aria-label="Role Bindings Inventory"
-          className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-5 lg:col-span-7"
-        >
-          <div className="mb-4 flex items-center gap-2">
-            <Users className="h-4 w-4 text-violet-400" aria-hidden="true" />
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
-              Active 4-Scope RBAC Bindings
-            </h3>
-          </div>
-
-          {bindings.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-slate-800 p-6 text-center text-sm text-slate-500">
-              No role bindings found.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-800 text-xs uppercase tracking-wider text-slate-400">
-                    <th className="pb-2.5 pr-4">User ID</th>
-                    <th className="pb-2.5 pr-4">Scope Type</th>
-                    <th className="pb-2.5 pr-4">Target</th>
-                    <th className="pb-2.5 pr-4">Role</th>
-                    <th className="pb-2.5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {bindings.map((b) => {
-                    const zName = b.zone_id ? (zoneById.get(b.zone_id)?.slug ?? b.zone_id) : '—';
-                    const target =
-                      b.scope_type === 'global'
-                        ? 'Platform Global'
-                        : b.scope_type === 'subzone_only'
-                          ? `${zName} / ${b.subzone_id ?? ''}`
-                          : zName;
-
-                    return (
-                      <tr key={b.id} className="hover:bg-slate-800/30">
-                        <td className="py-3 pr-4 font-mono text-xs text-slate-200">{b.user_id}</td>
-                        <td className="py-3 pr-4">
-                          <StatusBadge status={b.scope_type} />
-                        </td>
-                        <td className="py-3 pr-4 font-mono text-xs text-slate-300">{target}</td>
-                        <td className="py-3 pr-4">
-                          <StatusBadge status={b.role} />
-                        </td>
-                        <td className="py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => revokeBindingMutation.mutate(b.id)}
-                            disabled={revokeBindingMutation.isPending}
-                            aria-label={`Revoke binding ${b.id}`}
-                            className="inline-flex items-center gap-1 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            Revoke
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-
-        <section
-          aria-label="Assign Role Binding"
-          className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-5 lg:col-span-5"
-        >
-          <div className="mb-4 flex items-center gap-2">
-            <Shield className="h-4 w-4 text-violet-400" aria-hidden="true" />
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-200">
-              Assign Role Binding
-            </h3>
-          </div>
-
-          <form onSubmit={handleCreateBinding} className="space-y-3">
-            <div>
-              <label htmlFor="rb-user-id" className="block text-xs text-slate-400">
-                User ID
-              </label>
-              <input
-                id="rb-user-id"
-                type="text"
-                required
-                value={rbUserId}
-                onChange={(e) => setRbUserId(e.target.value)}
-                placeholder="user-uuid"
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-sm text-slate-100 focus:border-violet-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label htmlFor="rb-scope-type" className="block text-xs text-slate-400">
-                  Scope Type
-                </label>
-                <select
-                  id="rb-scope-type"
-                  value={rbScopeType}
-                  onChange={(e) => setRbScopeType(e.target.value as ScopeType)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 focus:border-violet-500 focus:outline-none"
-                >
-                  <option value="global">global</option>
-                  <option value="zone_cascade">zone_cascade</option>
-                  <option value="zone_only">zone_only</option>
-                  <option value="subzone_only">subzone_only</option>
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="rb-role" className="block text-xs text-slate-400">
-                  Role
-                </label>
-                <select
-                  id="rb-role"
-                  value={rbRole}
-                  onChange={(e) => setRbRole(e.target.value as Role)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 focus:border-violet-500 focus:outline-none"
-                >
-                  {availableRoles.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {rbScopeType !== 'global' && (
-              <div>
-                <label htmlFor="rb-zone-id" className="block text-xs text-slate-400">
-                  Target Zone
-                </label>
-                <select
-                  id="rb-zone-id"
-                  value={rbZoneId}
-                  onChange={(e) => setRbZoneId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 focus:border-violet-500 focus:outline-none"
-                >
-                  {zones.map((z) => (
-                    <option key={z.id} value={z.id}>
-                      {z.name} ({z.slug})
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {rbScopeType === 'subzone_only' && (
-              <div>
-                <label htmlFor="rb-subzone-id" className="block text-xs text-slate-400">
-                  Target Subzone
-                </label>
-                <select
-                  id="rb-subzone-id"
-                  value={rbSubzoneId}
-                  onChange={(e) => setRbSubzoneId(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-slate-100 focus:border-violet-500 focus:outline-none"
-                >
-                  {rbSubzones.length === 0 ? (
-                    <option value="">No subzones in selected zone</option>
-                  ) : (
-                    rbSubzones.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.slug})
-                      </option>
-                    ))
-                  )}
-                </select>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={
-                createBindingMutation.isPending ||
-                !rbUserId.trim() ||
-                (rbScopeType !== 'global' && !rbZoneId) ||
-                (rbScopeType === 'subzone_only' && !rbSubzoneId)
-              }
-              className="w-full rounded-lg bg-violet-500 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {createBindingMutation.isPending ? 'Assigning…' : 'Assign Binding'}
-            </button>
-          </form>
-        </section>
-      </div>
+        </form>
+      </Drawer>
     </div>
   );
 }

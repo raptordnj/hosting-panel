@@ -166,21 +166,21 @@ export function ChmodModal({ open, appId, entries, onClose, onSuccess }: ChmodMo
         {error ? <ErrorBanner error={error} onDismiss={() => setError(null)} /> : null}
 
         {/* Target paths preview */}
-        <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+        <div className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-3.5 py-2.5">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--hp-text-secondary)]">
             Target{entries.length > 1 ? `s (${entries.length})` : ''}
           </div>
-          <div className="mt-1 flex flex-wrap gap-1.5">
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
             {entries.slice(0, 6).map((entry) => (
               <span
                 key={entry.rel_path}
-                className="inline-flex items-center rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 font-mono text-xs text-slate-200"
+                className="inline-flex items-center rounded-md border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2 py-0.5 font-mono text-xs text-[var(--hp-text-strong)]"
               >
                 {entry.rel_path}
               </span>
             ))}
             {entries.length > 6 && (
-              <span className="inline-flex items-center rounded-md bg-slate-800 px-2 py-0.5 text-xs text-slate-400">
+              <span className="inline-flex items-center rounded-md bg-[var(--hp-subtle)] px-2 py-0.5 text-xs text-[var(--hp-text-secondary)]">
                 +{entries.length - 6} more
               </span>
             )}
@@ -188,29 +188,29 @@ export function ChmodModal({ open, appId, entries, onClose, onSuccess }: ChmodMo
         </div>
 
         {/* 3x3 Owner / Group / Other R-W-X Checkbox Matrix */}
-        <div className="overflow-hidden rounded-xl border border-slate-800 bg-slate-950/50">
+        <div className="overflow-hidden rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)]">
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-800 bg-slate-900/80 text-[11px] uppercase tracking-wider text-slate-400">
+              <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] text-[11px] font-medium uppercase tracking-wider text-[var(--hp-text-secondary)]">
                 <th className="px-3.5 py-2.5">Scope</th>
                 {BITS.map((bit) => (
                   <th key={bit.key} className="px-3 py-2.5 text-center">
                     {bit.label}
                   </th>
                 ))}
-                <th className="px-3 py-2.5 text-right">Digit</th>
+                <th className="px-3.5 py-2.5 text-right">Digit</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/70">
+            <tbody className="divide-y divide-[var(--hp-border)]">
               {SUBJECTS.map((subj) => {
                 const row = matrix[subj.key];
                 const digit =
                   (row.read ? 4 : 0) + (row.write ? 2 : 0) + (row.execute ? 1 : 0);
                 return (
-                  <tr key={subj.key} className="hover:bg-slate-800/30">
+                  <tr key={subj.key} className="hover:bg-[var(--hp-elevated)]">
                     <td className="px-3.5 py-2.5">
-                      <div className="font-medium text-slate-200">{subj.label}</div>
-                      <div className="text-[11px] text-slate-500">{subj.hint}</div>
+                      <div className="font-medium text-[var(--hp-text-strong)]">{subj.label}</div>
+                      <div className="text-[11px] text-[var(--hp-text-secondary)]">{subj.hint}</div>
                     </td>
                     {BITS.map((bit) => {
                       const label = `${subj.label} ${bit.key}`;
@@ -222,13 +222,13 @@ export function ChmodModal({ open, appId, entries, onClose, onSuccess }: ChmodMo
                               aria-label={label}
                               checked={row[bit.key]}
                               onChange={() => handleToggleBit(subj.key, bit.key)}
-                              className="h-4 w-4 cursor-pointer rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-2 focus:ring-sky-500/40"
+                              className="h-4 w-4 cursor-pointer rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)] focus:ring-2 focus:ring-[var(--hp-ring)]"
                             />
                           </label>
                         </td>
                       );
                     })}
-                    <td className="hp-num px-3 py-2.5 text-right font-mono font-semibold text-sky-300">
+                    <td className="hp-num px-3.5 py-2.5 text-right font-mono font-semibold text-[var(--hp-accent-text)]">
                       {digit}
                     </td>
                   </tr>
@@ -243,7 +243,7 @@ export function ChmodModal({ open, appId, entries, onClose, onSuccess }: ChmodMo
           <div>
             <label
               htmlFor="chmod-octal-input"
-              className="block text-xs font-medium text-slate-300"
+              className="block text-xs font-medium text-[var(--hp-text)]"
             >
               Numeric Octal Mode
             </label>
@@ -256,21 +256,21 @@ export function ChmodModal({ open, appId, entries, onClose, onSuccess }: ChmodMo
               onChange={(e) => handleOctalChange(e.target.value)}
               placeholder="0640"
               aria-invalid={!parsed.valid}
-              className={`hp-num mt-1.5 w-full rounded-lg border bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 outline-none transition-colors focus:ring-2 ${
+              className={`hp-num mt-1.5 w-full rounded-lg border bg-[var(--hp-surface)] px-3 py-2 font-mono text-sm text-[var(--hp-text-strong)] outline-none transition-colors focus:ring-2 ${
                 parsed.valid
-                  ? 'border-slate-700 focus:border-sky-500 focus:ring-sky-500/30'
-                  : 'border-rose-500/70 focus:border-rose-400 focus:ring-rose-500/30'
+                  ? 'border-[var(--hp-border-strong)] focus:border-[var(--hp-accent)] focus:ring-[var(--hp-ring)]'
+                  : 'border-rose-500/70 focus:border-rose-500 focus:ring-rose-500/25'
               }`}
             />
           </div>
 
           <div>
-            <div className="text-xs font-medium text-slate-300">Symbolic Representation</div>
-            <div className="mt-1.5 flex h-[38px] items-center justify-between rounded-lg border border-slate-800 bg-slate-950/70 px-3 font-mono text-sm">
-              <span className="text-slate-200" data-testid="chmod-symbolic">
+            <div className="text-xs font-medium text-[var(--hp-text)]">Symbolic Representation</div>
+            <div className="mt-1.5 flex h-[38px] items-center justify-between rounded-lg border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-3 font-mono text-sm">
+              <span className="text-[var(--hp-text-strong)]" data-testid="chmod-symbolic">
                 {parsed.valid ? modeToSymbolic(parsed.mode) : '---------'}
               </span>
-              <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[11px] text-sky-300">
+              <span className="rounded bg-[var(--hp-subtle)] px-1.5 py-0.5 text-[11px] text-[var(--hp-accent-text)]">
                 {parsed.valid ? parsed.octal : 'invalid'}
               </span>
             </div>
@@ -280,7 +280,7 @@ export function ChmodModal({ open, appId, entries, onClose, onSuccess }: ChmodMo
         {!parsed.valid && parsed.error && (
           <div
             role="alert"
-            className="flex items-start gap-2 rounded-lg border border-rose-500/40 bg-rose-950/35 px-3 py-2 text-xs text-rose-200"
+            className="flex items-start gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
           >
             <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
             <span>{parsed.error}</span>
@@ -289,7 +289,7 @@ export function ChmodModal({ open, appId, entries, onClose, onSuccess }: ChmodMo
 
         {/* Quick Presets */}
         <div className="space-y-1.5">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--hp-text-secondary)]">
             Common Presets
           </div>
           <div className="flex flex-wrap gap-1.5">
@@ -302,8 +302,8 @@ export function ChmodModal({ open, appId, entries, onClose, onSuccess }: ChmodMo
                   onClick={() => applyPreset(preset.octal)}
                   className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] transition-colors ${
                     active
-                      ? 'border-sky-500/60 bg-sky-500/15 text-sky-300'
-                      : 'border-slate-800 bg-slate-950/60 text-slate-300 hover:border-slate-700 hover:bg-slate-800/70'
+                      ? 'border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
+                      : 'border-[var(--hp-border)] bg-[var(--hp-elevated)] text-[var(--hp-text)] hover:border-[var(--hp-border-strong)] hover:bg-[var(--hp-subtle)]'
                   }`}
                 >
                   {preset.label}
@@ -314,18 +314,18 @@ export function ChmodModal({ open, appId, entries, onClose, onSuccess }: ChmodMo
         </div>
 
         {/* Recursive toggle */}
-        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-800 bg-slate-950/50 p-3">
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-3">
           <input
             type="checkbox"
             checked={recursive}
             onChange={(e) => setRecursive(e.target.checked)}
-            className="mt-0.5 h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-2 focus:ring-sky-500/40"
+            className="mt-0.5 h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)] focus:ring-2 focus:ring-[var(--hp-ring)]"
           />
           <div className="space-y-0.5">
-            <div className="text-xs font-medium text-slate-200">
+            <div className="text-xs font-medium text-[var(--hp-text-strong)]">
               Apply recursively to subdirectories and files
             </div>
-            <p className="text-[11px] text-slate-400">
+            <p className="text-[11px] text-[var(--hp-text-secondary)]">
               {hasDirectory
                 ? 'Updates permissions across every nested file and folder inside selected directories.'
                 : 'Applies only to directories; has no extra effect on individual files.'}
@@ -334,10 +334,10 @@ export function ChmodModal({ open, appId, entries, onClose, onSuccess }: ChmodMo
         </label>
 
         {/* Explicit security note on blocked special bits */}
-        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/35 bg-amber-950/25 px-3.5 py-2.5 text-xs text-amber-200">
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-300">
           <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
           <div>
-            <span className="font-semibold text-amber-100">Security Guard:</span> Special POSIX
+            <span className="font-semibold text-amber-200">Security Guard:</span> Special POSIX
             permission bits (<strong>setuid</strong>, <strong>setgid</strong>, and{' '}
             <strong>sticky</strong>) are strictly blocked by both the UI and server jail
             enforcement. Only standard <code className="font-mono">0001–0777</code> modes are

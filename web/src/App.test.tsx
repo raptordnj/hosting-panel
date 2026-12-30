@@ -497,11 +497,21 @@ describe('App Shell Route Wiring & Admin Gating', () => {
 
     render(<App queryClient={createQueryClient()} />);
 
-    // Default / renders the new Executive Dashboard with live server health & site fleet
+    // Default / renders the Calm Dashboard with live server health strip & hosted sites list
     expect(
-      await screen.findByRole('heading', { name: /executive infrastructure dashboard/i }),
+      await screen.findByRole('heading', { name: /your infrastructure/i }),
     ).toBeInTheDocument();
+    expect(screen.getByText(/all healthy/i)).toBeInTheDocument();
     expect(await screen.findByText('Billing API')).toBeInTheDocument();
+
+    // Simplified 5-item sidebar is visible for global_admin (Overview, Sites + New Site, Monitoring, Activity, Server)
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(within(primaryNav).getByRole('button', { name: 'Overview' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Sites' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'New Site' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Monitoring' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Activity' })).toBeInTheDocument();
+    expect(within(primaryNav).getByRole('button', { name: 'Server' })).toBeInTheDocument();
 
     // Navigate from Dashboard -> /apps/:id via Manage
     await user.click(screen.getByRole('button', { name: /^manage$/i }));
@@ -509,61 +519,90 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     expect(await screen.findByRole('heading', { name: 'Billing API' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /process supervision/i })).toBeInTheDocument();
 
-    // Staging clone on AppDetailPage navigates to cloned /apps/:id
-    await user.click(screen.getByRole('button', { name: /clone to staging/i }));
+    // Verify uncluttered 7-tab Site Control Deck
+    const deckTabs = screen.getByRole('tablist', { name: /site control deck tabs/i });
+    for (const label of [
+      'Overview',
+      'Files',
+      'SSH & FTP',
+      'Deployments',
+      'Domains & Web',
+      'Data & Automation',
+      'Security & Logs',
+    ]) {
+      expect(within(deckTabs).getByRole('tab', { name: label })).toBeInTheDocument();
+    }
+
+    // Staging clone lives under Deployments -> Staging sub-tab and navigates to cloned /apps/:id
+    await user.click(within(deckTabs).getByRole('tab', { name: 'Deployments' }));
+    await user.click(screen.getByRole('tab', { name: 'Staging' }));
+    await user.click(await screen.findByRole('button', { name: /clone to staging/i }));
     await waitFor(() => {
       expect(window.location.pathname).toBe('/apps/app-1-staging');
     });
     expect(await screen.findByRole('heading', { name: 'Billing API Staging' })).toBeInTheDocument();
 
-    // Back button returns to /apps (Sites & Apps fleet view)
-    await user.click(screen.getByRole('button', { name: /^back$/i }));
+    // Calm header Sites back button returns to /apps (Sites directory view)
+    const siteHeader = screen.getByRole('region', { name: /site header/i });
+    await user.click(within(siteHeader).getByRole('button', { name: /^sites$/i }));
     expect(window.location.pathname).toBe('/apps');
     expect(await screen.findByText('Billing API')).toBeInTheDocument();
 
-    // Create Application button navigates to /wizard
-    await user.click(screen.getByRole('button', { name: /create application/i }));
+    // Primary New Site button in Sites view navigates to /wizard (Quick Create default + 10-Step toggle)
+    await user.click(
+      within(screen.getByRole('main')).getByRole('button', { name: /new site/i }),
+    );
     expect(window.location.pathname).toBe('/wizard');
+    expect(
+      await screen.findByRole('heading', { name: /create new site/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /quick create/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await user.click(screen.getByRole('tab', { name: /full 10-step wizard/i }));
     expect(
       await screen.findByRole('heading', { name: /10-step application creation wizard/i }),
     ).toBeInTheDocument();
 
     // Sidebar -> /observability (verifies backend metrics summary normalization too!)
-    await user.click(screen.getByRole('button', { name: 'Monitoring' }));
+    await user.click(within(primaryNav).getByRole('button', { name: 'Monitoring' }));
     expect(window.location.pathname).toBe('/observability');
     expect(
-      await screen.findByRole('heading', { name: /observability, live logs & alerting/i }),
+      await screen.findByRole('heading', { name: /monitoring & logs/i }),
     ).toBeInTheDocument();
     expect(await screen.findByText('27.5%')).toBeInTheDocument();
     expect(screen.getByText('1.75%')).toBeInTheDocument();
     expect(screen.getByText('0.45%')).toBeInTheDocument();
     expect(screen.getByText(/8,420 requests/i)).toBeInTheDocument();
 
-    // Sidebar -> /audit (Audit Log, API Keys & Panel 2FA)
-    await user.click(screen.getByRole('button', { name: 'Activity' }));
+    // Sidebar -> /audit (Activity, API Keys & Panel 2FA)
+    await user.click(within(primaryNav).getByRole('button', { name: 'Activity' }));
     expect(window.location.pathname).toBe('/audit');
-    expect(await screen.findByRole('heading', { name: /audit log & api keys/i })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: /activity & api keys/i }),
+    ).toBeInTheDocument();
     expect(await screen.findByText(/panel two-factor authentication/i)).toBeInTheDocument();
 
     // Sidebar -> /runtimes (admin-gated under Server)
-    await user.click(screen.getByRole('button', { name: 'Runtimes' }));
+    await user.click(within(primaryNav).getByRole('button', { name: 'Runtimes' }));
     expect(window.location.pathname).toBe('/runtimes');
     expect(
-      await screen.findByRole('heading', { name: /runtimes & 15-gate compatibility matrix/i }),
+      await screen.findByRole('heading', { name: /runtimes & compatibility/i }),
     ).toBeInTheDocument();
 
     // Sidebar -> /nodes (admin-gated under Server)
-    await user.click(screen.getByRole('button', { name: 'Nodes' }));
+    await user.click(within(primaryNav).getByRole('button', { name: 'Nodes' }));
     expect(window.location.pathname).toBe('/nodes');
     expect(
       await screen.findByRole('heading', { name: /nodes & drift reconciliation/i }),
     ).toBeInTheDocument();
 
     // Sidebar -> /tenancy (admin-gated under Server)
-    await user.click(screen.getByRole('button', { name: 'Zones & Access' }));
+    await user.click(within(primaryNav).getByRole('button', { name: 'Zones & Access' }));
     expect(window.location.pathname).toBe('/tenancy');
     expect(
-      await screen.findByRole('heading', { name: /zones, subzones & 4-scope rbac/i }),
+      await screen.findByRole('heading', { name: /zones, subzones & access control/i }),
     ).toBeInTheDocument();
 
     // Browser popstate back to /apps
@@ -595,13 +634,13 @@ describe('App Shell Route Wiring & Admin Gating', () => {
 
       // Admin page headings MUST NOT render
       expect(
-        screen.queryByRole('heading', { name: /runtimes & 15-gate compatibility matrix/i }),
+        screen.queryByRole('heading', { name: /runtimes & compatibility/i }),
       ).not.toBeInTheDocument();
       expect(
         screen.queryByRole('heading', { name: /nodes & drift reconciliation/i }),
       ).not.toBeInTheDocument();
       expect(
-        screen.queryByRole('heading', { name: /zones, subzones & 4-scope rbac/i }),
+        screen.queryByRole('heading', { name: /zones, subzones & access control/i }),
       ).not.toBeInTheDocument();
 
       unmount();
@@ -611,16 +650,17 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     render(<App queryClient={createQueryClient()} initialPath="/apps" />);
     expect(await screen.findByText('Billing API')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'New Site' }));
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary' });
+    await user.click(within(primaryNav).getByRole('button', { name: 'New Site' }));
     expect(window.location.pathname).toBe('/wizard');
     expect(
-      await screen.findByRole('heading', { name: /10-step application creation wizard/i }),
+      await screen.findByRole('heading', { name: /create new site/i }),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Monitoring' }));
+    await user.click(within(primaryNav).getByRole('button', { name: 'Monitoring' }));
     expect(window.location.pathname).toBe('/observability');
     expect(
-      await screen.findByRole('heading', { name: /observability, live logs & alerting/i }),
+      await screen.findByRole('heading', { name: /monitoring & logs/i }),
     ).toBeInTheDocument();
   });
 
@@ -689,21 +729,48 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     });
   });
 
-  it('navigates from /wizard to /apps/:id upon provisioning completion', async () => {
+  it('navigates from /wizard to /apps/:id via Quick Create default and supports Full 10-Step Wizard toggle', async () => {
     vi.stubGlobal('fetch', createShellFetchMock(adminSession));
     const user = userEvent.setup();
 
+    // 1. Default Quick Create 1-page flow
+    const quickRender = render(<App queryClient={createQueryClient()} initialPath="/wizard" />);
+
+    expect(
+      await screen.findByRole('heading', { name: /create new site/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('quick-create-view')).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/site name/i), 'Quick Launch');
+    const createBtn = screen.getByRole('button', { name: /create site/i });
+    await waitFor(() => {
+      expect(createBtn).toBeEnabled();
+    });
+    await user.click(createBtn);
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/apps/app-created-1');
+    });
+    expect(await screen.findByRole('heading', { name: 'Quick Launch' })).toBeInTheDocument();
+    quickRender.unmount();
+
+    // 2. Toggle to Full 10-Step Guided Wizard and provision from Step 10
+    vi.stubGlobal('fetch', createShellFetchMock(adminSession));
     render(<App queryClient={createQueryClient()} initialPath="/wizard" />);
 
+    expect(
+      await screen.findByRole('heading', { name: /create new site/i }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /full 10-step wizard/i }));
     expect(
       await screen.findByRole('heading', { name: /10-step application creation wizard/i }),
     ).toBeInTheDocument();
 
-    // Jump to Step 2 to set name, then jump to Step 10 and provision
-    await user.click(screen.getByRole('button', { name: /02\s*scope/i }));
+    const stepper = screen.getByRole('navigation', { name: /wizard steps/i });
+    await user.click(within(stepper).getByRole('button', { name: /2\s*scope/i }));
     await user.type(screen.getByLabelText(/application name/i), 'Launch App');
 
-    await user.click(screen.getByRole('button', { name: /10\s*review/i }));
+    await user.click(within(stepper).getByRole('button', { name: /10\s*review/i }));
     await waitFor(() => {
       expect(screen.getByTestId('preflight-checklist')).toBeInTheDocument();
     });
@@ -822,12 +889,31 @@ describe('App Shell Route Wiring & Admin Gating', () => {
     expect(screen.queryByText(/backup storage targets/i)).not.toBeInTheDocument();
     backupsRender.unmount();
 
-    // ?tab=logs alias maps cleanly to the Logs & Metrics tab
-    const logsAliasRender = render(
-      <App queryClient={createQueryClient()} initialPath="/apps/app-1?tab=logs" />,
-    );
-    const logsTab = await screen.findByRole('tab', { name: 'Logs & Metrics' });
-    expect(logsTab).toHaveAttribute('aria-selected', 'true');
-    logsAliasRender.unmount();
+    // Legacy ?tab= query-param backward compatibility across the 7-tab Site Control Deck
+    vi.stubGlobal('fetch', createShellFetchMock(adminSession));
+    const legacyTabCases: ReadonlyArray<{
+      query: string;
+      topTab: string;
+      subTab: string;
+    }> = [
+      { query: 'logs', topTab: 'Security & Logs', subTab: 'Logs & Metrics' },
+      { query: 'secrets', topTab: 'Deployments', subTab: 'Env & Secrets' },
+      { query: 'staging', topTab: 'Deployments', subTab: 'Staging' },
+      { query: 'nginx', topTab: 'Domains & Web', subTab: 'Nginx & Cache' },
+      { query: 'databases', topTab: 'Data & Automation', subTab: 'Databases' },
+      { query: 'backups', topTab: 'Data & Automation', subTab: 'Backups' },
+      { query: 'cron', topTab: 'Data & Automation', subTab: 'Cron Jobs' },
+    ];
+
+    for (const tc of legacyTabCases) {
+      const aliasRender = render(
+        <App queryClient={createQueryClient()} initialPath={`/apps/app-1?tab=${tc.query}`} />,
+      );
+      const top = await screen.findByRole('tab', { name: tc.topTab });
+      expect(top).toHaveAttribute('aria-selected', 'true');
+      const sub = await screen.findByRole('tab', { name: tc.subTab });
+      expect(sub).toHaveAttribute('aria-selected', 'true');
+      aliasRender.unmount();
+    }
   }, 15_000);
 });

@@ -371,11 +371,15 @@ function renderWizard(opts?: {
   return { ...utils, queryClient, invalidateSpy, onProvisioned };
 }
 
+async function switchToFullWizard(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('tab', { name: /full 10-step wizard/i }));
+}
+
 async function advanceStep(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: /next step/i }));
 }
 
-describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () => {
+describe('WizardPage — Quick Create (1-Page Default) & Full 10-Step Guided Wizard', () => {
   beforeEach(() => {
     clearCsrfToken();
     setCsrfToken('wizard-csrf-token');
@@ -388,11 +392,157 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     vi.unstubAllGlobals();
   });
 
-  it('walks through all 10 steps for Node.js (PM2 option, .env secret masking, WebSocket toggle, split build node, preflight, createApp+setSecrets+attachDB+deploy & SSE stream)', async () => {
+  it('defaults to serene 1-page Quick Create with all 7 runtimes, smart defaults, collapsible customization, and single Create Site CTA', async () => {
     const fetchMock = createApiFetchMock();
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
     const { invalidateSpy, onProvisioned } = renderWizard();
+
+    // Quick Create is active by default
+    expect(screen.getByTestId('quick-create-view')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /quick create/i })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByRole('tab', { name: /full 10-step wizard/i })).toHaveAttribute(
+      'aria-selected',
+      'false',
+    );
+
+    // All 7 runtime cards render cleanly
+    for (const id of ['php', 'nodejs', 'python', 'go', 'dotnet', 'static', 'proxy']) {
+      expect(screen.getByTestId(`provider-card-${id}`)).toBeInTheDocument();
+    }
+
+    // Smart defaults strip shows pre-populated Zone, Server, Resources & Auto SSL
+    const defaultsStrip = screen.getByTestId('quick-smart-defaults');
+    await waitFor(() => {
+      expect(defaultsStrip).toHaveTextContent('Acme Production');
+      expect(defaultsStrip).toHaveTextContent('prod-runtime-01');
+    });
+    expect(defaultsStrip).toHaveTextContent(/1 vCPU/i);
+    expect(defaultsStrip).toHaveTextContent(/512 MB/i);
+    expect(defaultsStrip).toHaveTextContent(/Auto SSL/i);
+
+    // Pick PHP, fill Site Name, Primary Domain, and Git URL
+    await user.click(screen.getByTestId('provider-card-php'));
+    await user.type(screen.getByLabelText(/site name/i), 'Marketing Site');
+    await user.type(screen.getByLabelText(/primary domain/i), 'www.acme.example');
+    await user.type(
+      screen.getByLabelText(/git repository url/i),
+      'https://git.acme.example/org/marketing.git',
+    );
+
+    // Expand collapsible disclosure panel and verify build/env/resources/database controls
+    const customizeToggle = screen.getByTestId('quick-customize-toggle');
+    expect(customizeToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(customizeToggle);
+    expect(customizeToggle).toHaveAttribute('aria-expanded', 'true');
+    const panel = screen.getByTestId('quick-customize-panel');
+    expect(within(panel).getByRole('tab', { name: /build & start/i })).toBeInTheDocument();
+    expect(within(panel).getByRole('tab', { name: /environment/i })).toBeInTheDocument();
+    expect(within(panel).getByRole('tab', { name: /database/i })).toBeInTheDocument();
+
+    // Add a secret via Environment tab inside Quick Create disclosure panel
+    await user.click(within(panel).getByRole('tab', { name: /environment/i }));
+    await user.type(within(panel).getByLabelText(/variable key/i), 'APP_KEY');
+    await user.type(within(panel).getByLabelText(/variable value/i), 'base64:secret123');
+    await user.click(within(panel).getByRole('button', { name: /^add$/i }));
+    expect(within(panel).getByTestId('env-masked-APP_KEY')).toHaveTextContent('********');
+
+    // Click single primary Create Site CTA -> runs preflight, creates app, sets secrets, deploys & opens SSE stream
+    await user.click(screen.getByRole('button', { name: /create site/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('live-provisioning-panel')).toBeInTheDocument();
+    });
+
+    const preflightCall = fetchMock.mock.calls.find(
+      ([u, o]) => u === '/api/v1/apps/preflight' && o?.method === 'POST',
+    );
+    expect(preflightCall).toBeDefined();
+    expect(JSON.parse(String(preflightCall?.[1]?.body))).toMatchObject({
+      provider_id: 'php',
+      primary_domain: 'www.acme.example',
+      zone_id: 'zone-1',
+      target_node_id: 'node-runtime-1',
+    });
+
+    const createCall = fetchMock.mock.calls.find(
+      ([u, o]) => u === '/api/v1/apps' && o?.method === 'POST',
+    );
+    expect(createCall).toBeDefined();
+    expect(JSON.parse(String(createCall?.[1]?.body))).toMatchObject({
+      name: 'Marketing Site',
+      slug: 'marketing-site',
+      provider_id: 'php',
+    });
+
+    const secretsCall = fetchMock.mock.calls.find(
+      ([u, o]) => u === '/api/v1/apps/app-created-1/secrets' && o?.method === 'PUT',
+    );
+    expect(secretsCall).toBeDefined();
+    expect(JSON.parse(String(secretsCall?.[1]?.body))).toEqual({
+      APP_KEY: 'base64:secret123',
+    });
+
+    const deployCall = fetchMock.mock.calls.find(
+      ([u, o]) => u === '/api/v1/apps/app-created-1/deploy' && o?.method === 'POST',
+    );
+    expect(deployCall).toBeDefined();
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.apps.all });
+    expect(onProvisioned).toHaveBeenCalledTimes(1);
+    expect(MockEventSource.instances).toHaveLength(1);
+  });
+
+  it('blocks Quick Create when preflight reports failures without creating the app, and preserves draft when switching modes', async () => {
+    const failedPreflight: PreflightReport = {
+      ready: false,
+      checks: [
+        { name: 'scope_auth', passed: true, message: 'authorized' },
+        {
+          name: 'domain_ownership',
+          passed: false,
+          code: 'DOMAIN_NOT_ALLOWED',
+          message: 'domain is outside allowed zone patterns',
+        },
+      ],
+    };
+    const fetchMock = createApiFetchMock({ preflightReport: failedPreflight });
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    renderWizard();
+
+    await waitFor(() => {
+      expect(screen.getByTestId('quick-smart-defaults')).toHaveTextContent('prod-runtime-01');
+    });
+
+    await user.type(screen.getByLabelText(/site name/i), 'Blocked App');
+    await user.type(screen.getByLabelText(/primary domain/i), 'bad.outside.example');
+    await user.click(screen.getByRole('button', { name: /create site/i }));
+
+    const issues = await screen.findByTestId('quick-preflight-issues');
+    expect(issues).toHaveTextContent('DOMAIN_NOT_ALLOWED');
+    expect(
+      fetchMock.mock.calls.find(([u, o]) => u === '/api/v1/apps' && o?.method === 'POST'),
+    ).toBeUndefined();
+
+    // Switch to Full 10-Step Wizard and verify draft fields are preserved
+    await switchToFullWizard(user);
+    expect(screen.getByTestId('full-wizard-view')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /2\s*scope & node/i }));
+    expect(screen.getByLabelText(/application name/i)).toHaveValue('Blocked App');
+    expect(screen.getByLabelText(/primary domain/i)).toHaveValue('bad.outside.example');
+  });
+
+  it('walks through all 10 steps for Node.js in Full 10-Step Wizard mode (PM2 option, .env secret masking, WebSocket toggle, split build node, preflight, createApp+setSecrets+attachDB+deploy & SSE stream)', async () => {
+    const fetchMock = createApiFetchMock();
+    vi.stubGlobal('fetch', fetchMock);
+    const user = userEvent.setup();
+    const { invalidateSpy, onProvisioned } = renderWizard();
+
+    await switchToFullWizard(user);
 
     // Step 1: Application Type -> Node.js / Bun
     expect(await screen.findByText(/live api schema/i)).toBeInTheDocument();
@@ -595,6 +745,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     vi.stubGlobal('fetch', createApiFetchMock());
     const user = userEvent.setup();
     renderWizard();
+    await switchToFullWizard(user);
 
     await user.click(screen.getByTestId('provider-card-php'));
     // Step 2..5
@@ -643,6 +794,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     vi.stubGlobal('fetch', fetchMock);
     const user = userEvent.setup();
     renderWizard();
+    await switchToFullWizard(user);
 
     await user.click(screen.getByTestId('provider-card-go'));
     await advanceStep(user); // Step 2
@@ -663,7 +815,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     expect(screen.queryByLabelText(/install command/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/build command/i)).not.toBeInTheDocument();
 
-    // Jump to Step 10 and confirm skip_runtime_check: true sent in preflight
+    // Jump to Step 10 via breathable stepper and confirm skip_runtime_check: true sent in preflight
     await user.click(screen.getByRole('button', { name: /10\s*review/i }));
     await waitFor(() => {
       const pf = fetchMock.mock.calls.find(
@@ -681,6 +833,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     vi.stubGlobal('fetch', createApiFetchMock());
     const user = userEvent.setup();
     renderWizard();
+    await switchToFullWizard(user);
 
     await user.click(screen.getByTestId('provider-card-static'));
     await advanceStep(user); // Step 2
@@ -692,7 +845,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     expect(screen.getByText(/zero production runtime required/i)).toBeInTheDocument();
 
     // Step 7: Zero background process footprint notice, no port / PM2 / CPU controls
-    await user.click(screen.getByRole('button', { name: /07\s*resources/i }));
+    await user.click(screen.getByRole('button', { name: /7\s*resources/i }));
     expect(screen.getByTestId('zero-footprint-notice')).toHaveTextContent(
       /Zero Background Process Footprint/i,
     );
@@ -700,7 +853,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     expect(screen.queryByLabelText(/process manager/i)).not.toBeInTheDocument();
 
     // Step 9: SPA fallback toggle visible, WebSocket toggle hidden
-    await user.click(screen.getByRole('button', { name: /09\s*ssl & nginx/i }));
+    await user.click(screen.getByRole('button', { name: /9\s*ssl & nginx/i }));
     expect(screen.getByTestId('static-nginx-options')).toBeInTheDocument();
     expect(screen.getByLabelText(/spa fallback/i)).toBeChecked();
     expect(screen.queryByLabelText(/websocket proxying/i)).not.toBeInTheDocument();
@@ -717,6 +870,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     vi.stubGlobal('fetch', createApiFetchMock());
     const user = userEvent.setup();
     renderWizard();
+    await switchToFullWizard(user);
 
     await user.click(screen.getByTestId('provider-card-proxy'));
     await advanceStep(user); // Step 2
@@ -724,11 +878,11 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     await user.type(screen.getByLabelText(/primary domain/i), 'gw.acme.example');
 
     // Step 7: Zero background process footprint notice
-    await user.click(screen.getByRole('button', { name: /07\s*resources/i }));
+    await user.click(screen.getByRole('button', { name: /7\s*resources/i }));
     expect(screen.getByTestId('zero-footprint-notice')).toBeInTheDocument();
 
     // Step 9: Upstream pool & rate limit controls
-    await user.click(screen.getByRole('button', { name: /09\s*ssl & nginx/i }));
+    await user.click(screen.getByRole('button', { name: /9\s*ssl & nginx/i }));
     expect(screen.getByTestId('proxy-nginx-options')).toBeInTheDocument();
     await user.type(screen.getByLabelText(/upstream server address/i), '10.0.1.12:8080');
     await user.click(screen.getByRole('button', { name: /add upstream/i }));
@@ -766,6 +920,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
       zones: [zone1, zone2],
       subzones: [sub1, sub2],
     });
+    await switchToFullWizard(user);
 
     await advanceStep(user); // Step 2
     const scopeSelect = screen.getByLabelText(/target scope/i);
@@ -805,6 +960,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
       zones: [zone1, zone2],
       subzones: [sub1, sub2],
     });
+    await switchToFullWizard(user);
 
     await advanceStep(user); // Step 2
     const scopeSelect = screen.getByLabelText(/target scope/i);
@@ -850,6 +1006,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
       zones: [zone1, zone2],
       subzones: [sub1, sub2],
     });
+    await switchToFullWizard(user);
 
     await advanceStep(user); // Step 2
     const scopeSelect = screen.getByLabelText(/target scope/i);
@@ -866,8 +1023,9 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
 
     // Global admin one-click runtime install in Step 3
     const { invalidateSpy } = renderWizard();
+    await switchToFullWizard(user);
     await user.click(screen.getByTestId('provider-card-python'));
-    await user.click(screen.getByRole('button', { name: /03\s*runtime/i }));
+    await user.click(screen.getByRole('button', { name: /3\s*runtime/i }));
     const installBtn = await screen.findByRole('button', {
       name: /one-click install runtime/i,
     });
@@ -890,7 +1048,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     });
 
     // Verify Python/Django Step 5 MANUAL_ONLY migration safety & isolated venv invariant
-    await user.click(screen.getByRole('button', { name: /05\s*build & start/i }));
+    await user.click(screen.getByRole('button', { name: /5\s*build & start/i }));
     expect(screen.getByLabelText(/framework preset/i)).toHaveValue('django');
     expect(screen.getByLabelText(/migration policy/i)).toHaveValue('MANUAL_ONLY');
     expect(screen.getByText(/isolated virtualenv invariant/i)).toBeInTheDocument();
@@ -912,6 +1070,7 @@ describe('WizardPage — Schema-Driven 10-Step Application Creation Wizard', () 
     vi.stubGlobal('fetch', createApiFetchMock({ preflightReport: failedPreflight }));
     const user = userEvent.setup();
     renderWizard();
+    await switchToFullWizard(user);
 
     await user.click(screen.getByRole('button', { name: /10\s*review/i }));
 

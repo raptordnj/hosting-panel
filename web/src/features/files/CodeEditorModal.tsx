@@ -257,61 +257,61 @@ export function CodeEditorModal({
       aria-label={`Code Editor: ${filePath}`}
     >
       <div
-        className="hp-animate-fade fixed inset-0 bg-black/75 backdrop-blur-xs"
+        className="hp-animate-fade fixed inset-0 bg-black/40 backdrop-blur-[2px] dark:bg-black/65"
         onClick={handleRequestClose}
         aria-hidden="true"
       />
 
-      <div className="hp-animate-slide-up relative z-10 flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
+      <div className="hp-animate-slide-up relative z-10 flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] shadow-[var(--hp-shadow-overlay)]">
         {/* Top Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950/70 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] px-4 py-3">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-400">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]">
               <FileCode2 className="h-4 w-4" aria-hidden="true" />
             </div>
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="truncate font-mono text-sm font-semibold text-slate-100">
+                <h2 className="truncate font-mono text-sm font-semibold text-[var(--hp-text-strong)]">
                   {filePath}
                 </h2>
                 {isDirty && (
                   <span
                     data-testid="editor-dirty-indicator"
-                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-400"
                   >
-                    <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden="true" />
                     Unsaved
                   </span>
                 )}
                 {isReadOnly && !fileData?.is_binary && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-[11px] text-[var(--hp-text-secondary)]">
                     <Lock className="h-3 w-3" aria-hidden="true" />
                     Read-only
                   </span>
                 )}
               </div>
 
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
-                <span className="hp-num rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-slate-300">
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--hp-text-secondary)]">
+                <span className="hp-num rounded border border-[var(--hp-border)] bg-[var(--hp-surface)] px-1.5 py-0.5 font-mono text-[var(--hp-text)]">
                   {formatBytes(displaySize)}
                 </span>
                 {displayPerms && (
                   <span
                     data-testid="editor-perms-badge"
-                    className="hp-num rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-slate-300"
+                    className="hp-num rounded border border-[var(--hp-border)] bg-[var(--hp-surface)] px-1.5 py-0.5 font-mono text-[var(--hp-text)]"
                   >
                     {displayPerms}
                   </span>
                 )}
                 <span
                   data-testid="editor-language-badge"
-                  className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-medium text-sky-300"
+                  className="rounded border border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] px-1.5 py-0.5 font-medium text-[var(--hp-accent-text)]"
                 >
                   {lang.label}
                 </span>
                 {fileData?.mime_type && (
-                  <span className="hidden font-mono text-slate-500 sm:inline">
+                  <span className="hidden font-mono text-[var(--hp-text-muted)] sm:inline">
                     {fileData.mime_type}
                   </span>
                 )}
@@ -334,7 +334,7 @@ export function CodeEditorModal({
               type="button"
               onClick={handleRequestClose}
               aria-label="Close editor"
-              className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100"
+              className="rounded-lg p-1.5 text-[var(--hp-text-secondary)] transition-colors hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -343,9 +343,9 @@ export function CodeEditorModal({
 
         {/* Unsaved discard confirmation bar */}
         {confirmDiscard && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-950/40 px-4 py-2 text-xs text-amber-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
             <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <AlertTriangle className="h-4 w-4 text-amber-500" aria-hidden="true" />
               <span>You have unsaved changes to this file. Discard them and close?</span>
             </div>
             <div className="flex items-center gap-2">
@@ -368,11 +368,11 @@ export function CodeEditorModal({
 
         {/* Secondary Action Toolbar (hidden when binary file refusal is shown) */}
         {!loading && fileData && !fileData.is_binary && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800/90 bg-slate-900 px-4 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] px-4 py-2">
             {/* Edit / Diff Preview toggle */}
             <div className="flex flex-wrap items-center gap-2">
               <div
-                className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5"
+                className="inline-flex rounded-lg border border-[var(--hp-border)] bg-[var(--hp-subtle)] p-0.5"
                 role="tablist"
                 aria-label="Editor view mode"
               >
@@ -383,8 +383,8 @@ export function CodeEditorModal({
                   onClick={() => setViewMode('edit')}
                   className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                     viewMode === 'edit'
-                      ? 'bg-slate-800 text-slate-100 shadow-xs'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-[var(--hp-surface)] text-[var(--hp-text-strong)] shadow-[var(--hp-shadow-xs)]'
+                      : 'text-[var(--hp-text-secondary)] hover:text-[var(--hp-text-strong)]'
                   }`}
                 >
                   Editor
@@ -396,8 +396,8 @@ export function CodeEditorModal({
                   onClick={() => setViewMode('diff')}
                   className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                     viewMode === 'diff'
-                      ? 'bg-slate-800 text-slate-100 shadow-xs'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-[var(--hp-surface)] text-[var(--hp-text-strong)] shadow-[var(--hp-shadow-xs)]'
+                      : 'text-[var(--hp-text-secondary)] hover:text-[var(--hp-text-strong)]'
                   }`}
                 >
                   <GitCompareArrows className="h-3.5 w-3.5" aria-hidden="true" />
@@ -406,14 +406,14 @@ export function CodeEditorModal({
               </div>
 
               {viewMode === 'diff' && (
-                <div className="inline-flex rounded-lg border border-slate-800 bg-slate-950 p-0.5">
+                <div className="inline-flex rounded-lg border border-[var(--hp-border)] bg-[var(--hp-subtle)] p-0.5">
                   <button
                     type="button"
                     onClick={() => setDiffLayout('unified')}
                     className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium ${
                       diffLayout === 'unified'
-                        ? 'bg-slate-800 text-sky-300'
-                        : 'text-slate-400 hover:text-slate-200'
+                        ? 'bg-[var(--hp-surface)] text-[var(--hp-accent-text)] shadow-[var(--hp-shadow-xs)]'
+                        : 'text-[var(--hp-text-secondary)] hover:text-[var(--hp-text-strong)]'
                     }`}
                   >
                     <Rows2 className="h-3 w-3" aria-hidden="true" />
@@ -424,8 +424,8 @@ export function CodeEditorModal({
                     onClick={() => setDiffLayout('split')}
                     className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium ${
                       diffLayout === 'split'
-                        ? 'bg-slate-800 text-sky-300'
-                        : 'text-slate-400 hover:text-slate-200'
+                        ? 'bg-[var(--hp-surface)] text-[var(--hp-accent-text)] shadow-[var(--hp-shadow-xs)]'
+                        : 'text-[var(--hp-text-secondary)] hover:text-[var(--hp-text-strong)]'
                     }`}
                   >
                     <Columns2 className="h-3 w-3" aria-hidden="true" />
@@ -436,24 +436,24 @@ export function CodeEditorModal({
 
               {viewMode === 'diff' && (
                 <div className="hp-num flex items-center gap-2 font-mono text-xs">
-                  <span className="text-emerald-400">+{diffResult.additions}</span>
-                  <span className="text-rose-400">-{diffResult.deletions}</span>
+                  <span className="text-emerald-500">+{diffResult.additions}</span>
+                  <span className="text-rose-500">-{diffResult.deletions}</span>
                 </div>
               )}
             </div>
 
             {/* Backup toggle + Save */}
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-300">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[var(--hp-text)]">
                 <input
                   type="checkbox"
                   checked={createBackup}
                   onChange={(e) => setCreateBackup(e.target.checked)}
                   disabled={isReadOnly || saving}
-                  className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-950 text-sky-500 focus:ring-2 focus:ring-sky-500/40"
+                  className="h-3.5 w-3.5 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)] focus:ring-2 focus:ring-[var(--hp-ring)]"
                 />
                 <span>
-                  Create <code className="font-mono text-slate-200">.bak</code> backup
+                  Create <code className="font-mono text-[var(--hp-text-strong)]">.bak</code> backup
                 </span>
               </label>
 
@@ -466,7 +466,7 @@ export function CodeEditorModal({
                 leftIcon={<Save className="h-3.5 w-3.5" aria-hidden="true" />}
               >
                 Save Changes
-                <kbd className="ml-1 hidden rounded bg-slate-950/25 px-1 py-0.5 font-mono text-[10px] sm:inline">
+                <kbd className="ml-1 hidden rounded bg-white/15 px-1 py-0.5 font-mono text-[10px] sm:inline">
                   Ctrl+S
                 </kbd>
               </Button>
@@ -476,14 +476,14 @@ export function CodeEditorModal({
 
         {/* Error banner & Truncated warning */}
         {error ? (
-          <div className="border-b border-slate-800 px-4 py-2.5">
+          <div className="border-b border-[var(--hp-border)] px-4 py-2.5">
             <ErrorBanner error={error} onDismiss={() => setError(null)} />
           </div>
         ) : null}
 
         {fileData?.truncated && !fileData.is_binary && (
-          <div className="flex items-center gap-2 border-b border-amber-500/35 bg-amber-950/30 px-4 py-2 text-xs text-amber-200">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <div className="flex items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-300">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
             <span>
               This file exceeds the 16 MiB inline editor limit ({formatBytes(fileData.total_size_bytes)}).
               Showing a truncated read-only preview to prevent accidental data loss.
@@ -495,8 +495,11 @@ export function CodeEditorModal({
         <div className="relative min-h-0 flex-1 overflow-hidden">
           {loading ? (
             <div className="space-y-3 p-6">
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <Loader2 className="h-4 w-4 animate-spin text-sky-400" aria-hidden="true" />
+              <div className="flex items-center gap-2 text-xs text-[var(--hp-text-secondary)]">
+                <Loader2
+                  className="h-4 w-4 animate-spin text-[var(--hp-accent)]"
+                  aria-hidden="true"
+                />
                 <span>Loading file contents…</span>
               </div>
               <Skeleton className="h-4 w-3/4" />
@@ -510,15 +513,16 @@ export function CodeEditorModal({
               data-testid="binary-file-guard"
               className="flex h-full flex-col items-center justify-center p-8 text-center"
             >
-              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-500/35 bg-amber-500/10 text-amber-400">
+              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10 text-amber-500">
                 <FileWarning className="h-7 w-7" aria-hidden="true" />
               </div>
-              <h3 className="text-base font-semibold text-slate-100">
+              <h3 className="text-base font-semibold text-[var(--hp-text-strong)]">
                 Binary File Cannot Be Edited Inline
               </h3>
-              <p className="mt-1.5 max-w-md text-xs text-slate-400">
-                <code className="font-mono text-slate-200">{filePath}</code> was detected as
-                non-UTF-8 binary data ({fileData.mime_type || 'application/octet-stream'},{' '}
+              <p className="mt-1.5 max-w-md text-xs text-[var(--hp-text-secondary)]">
+                <code className="font-mono text-[var(--hp-text-strong)]">{filePath}</code> was
+                detected as non-UTF-8 binary data (
+                {fileData.mime_type || 'application/octet-stream'},{' '}
                 {formatBytes(fileData.total_size_bytes)}). Inline editing is disabled to prevent
                 file corruption.
               </p>
@@ -548,8 +552,11 @@ export function CodeEditorModal({
             viewMode === 'edit' ? (
               <Suspense
                 fallback={
-                  <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-slate-400">
-                    <Loader2 className="h-5 w-5 animate-spin text-sky-400" aria-hidden="true" />
+                  <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-[var(--hp-text-secondary)]">
+                    <Loader2
+                      className="h-5 w-5 animate-spin text-[var(--hp-accent)]"
+                      aria-hidden="true"
+                    />
                     <span>Loading CodeMirror 6 editor…</span>
                   </div>
                 }
@@ -567,12 +574,17 @@ export function CodeEditorModal({
               /* Diff Preview Surface */
               <div
                 data-testid="editor-diff-preview"
-                className="h-full overflow-auto bg-slate-950/90 font-mono text-xs"
+                className="h-full overflow-auto bg-[var(--hp-elevated)] font-mono text-xs"
               >
                 {!isDirty ? (
-                  <div className="flex h-full flex-col items-center justify-center p-8 text-center text-slate-400">
-                    <GitCompareArrows className="mb-2 h-6 w-6 text-slate-500" aria-hidden="true" />
-                    <p className="text-sm font-medium text-slate-200">No unsaved changes</p>
+                  <div className="flex h-full flex-col items-center justify-center p-8 text-center text-[var(--hp-text-secondary)]">
+                    <GitCompareArrows
+                      className="mb-2 h-6 w-6 text-[var(--hp-text-muted)]"
+                      aria-hidden="true"
+                    />
+                    <p className="text-sm font-medium text-[var(--hp-text-strong)]">
+                      No unsaved changes
+                    </p>
                     <p className="mt-1 text-xs">
                       Modify the file in Editor mode to preview line-by-line diffs before saving.
                     </p>
@@ -583,18 +595,18 @@ export function CodeEditorModal({
                       {diffResult.lines.map((line, idx) => {
                         const rowCls =
                           line.type === 'added'
-                            ? 'bg-emerald-500/15 text-emerald-200'
+                            ? 'bg-emerald-500/12 text-emerald-300'
                             : line.type === 'removed'
-                              ? 'bg-rose-500/15 text-rose-200'
-                              : 'text-slate-300';
+                              ? 'bg-rose-500/12 text-rose-300'
+                              : 'text-[var(--hp-text)]';
                         const sign =
                           line.type === 'added' ? '+' : line.type === 'removed' ? '-' : ' ';
                         return (
                           <tr key={idx} className={rowCls}>
-                            <td className="hp-num w-12 select-none border-r border-slate-800/70 px-2 py-0.5 text-right text-slate-500">
+                            <td className="hp-num w-12 select-none border-r border-[var(--hp-border)] px-2 py-0.5 text-right text-[var(--hp-text-muted)]">
                               {line.oldLineNo ?? ''}
                             </td>
-                            <td className="hp-num w-12 select-none border-r border-slate-800/70 px-2 py-0.5 text-right text-slate-500">
+                            <td className="hp-num w-12 select-none border-r border-[var(--hp-border)] px-2 py-0.5 text-right text-[var(--hp-text-muted)]">
                               {line.newLineNo ?? ''}
                             </td>
                             <td className="w-6 select-none px-1.5 py-0.5 text-center font-bold">
@@ -609,9 +621,9 @@ export function CodeEditorModal({
                 ) : (
                   <table className="w-full table-fixed border-collapse">
                     <thead>
-                      <tr className="sticky top-0 border-b border-slate-800 bg-slate-900 text-[11px] uppercase tracking-wider text-slate-400">
+                      <tr className="sticky top-0 border-b border-[var(--hp-border)] bg-[var(--hp-surface)] text-[11px] uppercase tracking-wider text-[var(--hp-text-secondary)]">
                         <th className="w-12 px-2 py-1.5 text-right">Old</th>
-                        <th className="w-1/2 border-r border-slate-800 px-2 py-1.5 text-left">
+                        <th className="w-1/2 border-r border-[var(--hp-border)] px-2 py-1.5 text-left">
                           Original
                         </th>
                         <th className="w-12 px-2 py-1.5 text-right">New</th>
@@ -620,26 +632,26 @@ export function CodeEditorModal({
                     </thead>
                     <tbody>
                       {splitRows.map((row, idx) => (
-                        <tr key={idx} className="border-b border-slate-900/60">
+                        <tr key={idx} className="border-b border-[var(--hp-border)]">
                           <td
-                            className={`hp-num select-none px-2 py-0.5 text-right text-slate-500 ${
-                              row.left?.type === 'removed' ? 'bg-rose-500/15' : ''
+                            className={`hp-num select-none px-2 py-0.5 text-right text-[var(--hp-text-muted)] ${
+                              row.left?.type === 'removed' ? 'bg-rose-500/12' : ''
                             }`}
                           >
                             {row.left?.oldLineNo ?? ''}
                           </td>
                           <td
-                            className={`overflow-x-auto whitespace-pre border-r border-slate-800 px-2 py-0.5 ${
+                            className={`overflow-x-auto whitespace-pre border-r border-[var(--hp-border)] px-2 py-0.5 ${
                               row.left?.type === 'removed'
-                                ? 'bg-rose-500/15 text-rose-200'
-                                : 'text-slate-300'
+                                ? 'bg-rose-500/12 text-rose-300'
+                                : 'text-[var(--hp-text)]'
                             }`}
                           >
                             {row.left?.text ?? ''}
                           </td>
                           <td
-                            className={`hp-num select-none px-2 py-0.5 text-right text-slate-500 ${
-                              row.right?.type === 'added' ? 'bg-emerald-500/15' : ''
+                            className={`hp-num select-none px-2 py-0.5 text-right text-[var(--hp-text-muted)] ${
+                              row.right?.type === 'added' ? 'bg-emerald-500/12' : ''
                             }`}
                           >
                             {row.right?.newLineNo ?? ''}
@@ -647,8 +659,8 @@ export function CodeEditorModal({
                           <td
                             className={`overflow-x-auto whitespace-pre px-2 py-0.5 ${
                               row.right?.type === 'added'
-                                ? 'bg-emerald-500/15 text-emerald-200'
-                                : 'text-slate-300'
+                                ? 'bg-emerald-500/12 text-emerald-300'
+                                : 'text-[var(--hp-text)]'
                             }`}
                           >
                             {row.right?.text ?? ''}
@@ -661,14 +673,14 @@ export function CodeEditorModal({
               </div>
             )
           ) : (
-            <div className="flex h-full items-center justify-center p-6 text-xs text-slate-400">
+            <div className="flex h-full items-center justify-center p-6 text-xs text-[var(--hp-text-secondary)]">
               Unable to load file content.
             </div>
           )}
         </div>
 
         {/* Bottom Status Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 bg-slate-950/80 px-4 py-2 text-[11px] text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hp-border)] bg-[var(--hp-elevated)] px-4 py-2 text-[11px] text-[var(--hp-text-secondary)]">
           <div className="hp-num flex flex-wrap items-center gap-3 font-mono">
             <span>Encoding: {fileData?.encoding?.toUpperCase() || 'UTF-8'}</span>
             <span>Lines: {lineCount}</span>
@@ -682,7 +694,7 @@ export function CodeEditorModal({
             {lastBackupPath && (
               <span className="font-mono text-emerald-400">Backup: {lastBackupPath}</span>
             )}
-            <span>Theme: {theme === 'dark' ? 'One Dark' : 'Light'}</span>
+            <span>Theme: {theme === 'dark' ? 'Soft Slate Dark' : 'Calm Light'}</span>
           </div>
         </div>
       </div>

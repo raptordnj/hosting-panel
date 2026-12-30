@@ -213,16 +213,21 @@ export function UploadDropzone({
     >
       <div className="space-y-4">
         {/* Destination & optional mode */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-3.5 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-3.5 py-2.5 text-xs">
           <div className="min-w-0">
-            <div className="text-[11px] uppercase tracking-wider text-slate-400">
+            <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--hp-text-secondary)]">
               Target Directory
             </div>
-            <div className="truncate font-mono text-slate-200">/{currentPath || ''}</div>
+            <div className="truncate font-mono text-[var(--hp-text-strong)]">
+              /{currentPath || ''}
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <label htmlFor="upload-mode-select" className="text-[11px] text-slate-400">
+            <label
+              htmlFor="upload-mode-select"
+              className="text-[11px] text-[var(--hp-text-secondary)]"
+            >
               Mode
             </label>
             <select
@@ -230,7 +235,7 @@ export function UploadDropzone({
               value={mode}
               onChange={(e) => setMode(e.target.value)}
               disabled={uploading}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 font-mono text-xs text-slate-200 outline-none focus:border-sky-500"
+              className="rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2 py-1 font-mono text-xs text-[var(--hp-text-strong)] outline-none focus:border-[var(--hp-accent)]"
             >
               <option value="">Default</option>
               <option value="0644">0644</option>
@@ -251,17 +256,17 @@ export function UploadDropzone({
           onDrop={handleDrop}
           className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-8 text-center transition-colors ${
             dragging
-              ? 'border-sky-400 bg-sky-500/10'
-              : 'border-slate-700/80 bg-slate-950/40 hover:border-slate-600'
+              ? 'border-[var(--hp-accent)] bg-[var(--hp-accent-soft)]'
+              : 'border-[var(--hp-border-strong)] bg-[var(--hp-elevated)] hover:border-[var(--hp-accent-border)]'
           }`}
         >
-          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-sky-400">
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl border border-[var(--hp-border)] bg-[var(--hp-surface)] text-[var(--hp-accent-text)] shadow-[var(--hp-shadow-xs)]">
             <FileUp className="h-5 w-5" aria-hidden="true" />
           </div>
-          <p className="text-sm font-medium text-slate-200">
+          <p className="text-sm font-medium text-[var(--hp-text-strong)]">
             Drag and drop files here to upload
           </p>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs text-[var(--hp-text-secondary)]">
             Multi-file atomic writes inside app jail · Up to 64 MiB per file
           </p>
           <input
@@ -286,7 +291,7 @@ export function UploadDropzone({
         {/* Queue list with per-file progress bars */}
         {queue.length > 0 && (
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between text-xs text-slate-400">
+            <div className="flex items-center justify-between text-xs text-[var(--hp-text-secondary)]">
               <span>
                 Queue ({queue.length} file{queue.length === 1 ? '' : 's'})
               </span>
@@ -297,34 +302,34 @@ export function UploadDropzone({
               {queue.map((item) => (
                 <li
                   key={item.id}
-                  className="rounded-xl border border-slate-800 bg-slate-950/70 p-3"
+                  className="rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-3"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
                         {item.status === 'done' && (
                           <CheckCircle2
-                            className="h-4 w-4 shrink-0 text-emerald-400"
+                            className="h-4 w-4 shrink-0 text-emerald-500"
                             aria-hidden="true"
                           />
                         )}
                         {item.status === 'uploading' && (
                           <Loader2
-                            className="h-4 w-4 shrink-0 animate-spin text-sky-400"
+                            className="h-4 w-4 shrink-0 animate-spin text-[var(--hp-accent)]"
                             aria-hidden="true"
                           />
                         )}
                         {item.status === 'error' && (
                           <AlertCircle
-                            className="h-4 w-4 shrink-0 text-rose-400"
+                            className="h-4 w-4 shrink-0 text-rose-500"
                             aria-hidden="true"
                           />
                         )}
-                        <span className="truncate font-mono text-xs font-medium text-slate-100">
+                        <span className="truncate font-mono text-xs font-medium text-[var(--hp-text-strong)]">
                           {item.file.name}
                         </span>
                       </div>
-                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-slate-400">
+                      <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--hp-text-secondary)]">
                         <span className="hp-num font-mono">{formatBytes(item.file.size)}</span>
                         <span>·</span>
                         <span className="capitalize">
@@ -344,7 +349,7 @@ export function UploadDropzone({
                         type="button"
                         onClick={() => removeItem(item.id)}
                         aria-label={`Remove ${item.file.name}`}
-                        className="rounded p-1 text-slate-500 transition-colors hover:bg-slate-800 hover:text-slate-200"
+                        className="rounded p-1 text-[var(--hp-text-muted)] transition-colors hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -358,22 +363,22 @@ export function UploadDropzone({
                     aria-valuenow={item.progress}
                     aria-valuemin={0}
                     aria-valuemax={100}
-                    className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800"
+                    className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--hp-subtle)]"
                   >
                     <div
                       className={`h-full rounded-full transition-all duration-200 ${
                         item.status === 'done'
-                          ? 'bg-emerald-400'
+                          ? 'bg-emerald-500'
                           : item.status === 'error'
-                            ? 'bg-rose-400'
-                            : 'bg-sky-400'
+                            ? 'bg-rose-500'
+                            : 'bg-[var(--hp-accent)]'
                       }`}
                       style={{ width: `${item.progress}%` }}
                     />
                   </div>
 
                   {item.error && (
-                    <p className="mt-1.5 text-[11px] text-rose-300">{item.error}</p>
+                    <p className="mt-1.5 text-[11px] text-rose-400">{item.error}</p>
                   )}
                 </li>
               ))}

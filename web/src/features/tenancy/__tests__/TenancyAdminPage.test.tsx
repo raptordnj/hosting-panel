@@ -84,7 +84,7 @@ describe('TenancyAdminPage', () => {
     expect(screen.queryByText('Acme Production')).not.toBeInTheDocument();
   });
 
-  it('creates Zone, creates Subzone with quotas, assigns 4-scope RoleBinding, and revokes binding with immediate TanStack Query invalidation', async () => {
+  it('creates Zone, creates Subzone with quotas, assigns 4-scope RoleBinding via Drawers, and revokes binding with immediate TanStack Query invalidation', async () => {
     let zonesList: Zone[] = [initialZone];
     let subzonesList: Subzone[] = [initialSubzone];
     let bindingsList: RoleBinding[] = [adminBinding, subzoneBinding];
@@ -175,33 +175,36 @@ describe('TenancyAdminPage', () => {
     );
 
     expect(await screen.findByText('Acme Production')).toBeInTheDocument();
+    expect(screen.getByText(/8 vCPU · 16 GB/i)).toBeInTheDocument();
 
-    // 1. Create a Zone
-    const zoneSection = screen.getByRole('region', { name: /create zone/i });
-    await user.type(within(zoneSection).getByLabelText(/zone slug/i), 'staging-z');
-    await user.type(within(zoneSection).getByLabelText(/zone name/i), 'Staging Zone');
-    await user.clear(within(zoneSection).getByLabelText(/max apps/i));
-    await user.type(within(zoneSection).getByLabelText(/max apps/i), '12');
-    await user.click(within(zoneSection).getByRole('button', { name: /create zone/i }));
+    // 1. Create a Zone via Drawer
+    await user.click(screen.getByRole('button', { name: /create zone/i }));
+    const zoneDrawer = screen.getByRole('dialog', { name: /create zone/i });
+    await user.type(within(zoneDrawer).getByLabelText(/zone slug/i), 'staging-z');
+    await user.type(within(zoneDrawer).getByLabelText(/zone name/i), 'Staging Zone');
+    await user.clear(within(zoneDrawer).getByLabelText(/max apps/i));
+    await user.type(within(zoneDrawer).getByLabelText(/max apps/i), '12');
+    await user.click(within(zoneDrawer).getByRole('button', { name: /create zone/i }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.tenancy.zones });
     });
     expect(await screen.findByText('Staging Zone')).toBeInTheDocument();
 
-    // 2. Create a Subzone with hard-reservation quota inputs
-    const subzoneSection = screen.getByRole('region', { name: /create subzone/i });
-    await user.type(within(subzoneSection).getByLabelText(/subzone slug/i), 'billing');
-    await user.type(within(subzoneSection).getByLabelText(/subzone name/i), 'Billing Team');
-    await user.clear(within(subzoneSection).getByLabelText(/max apps/i));
-    await user.type(within(subzoneSection).getByLabelText(/max apps/i), '4');
-    await user.clear(within(subzoneSection).getByLabelText(/cpu \(millicores\)/i));
-    await user.type(within(subzoneSection).getByLabelText(/cpu \(millicores\)/i), '1500');
-    await user.clear(within(subzoneSection).getByLabelText(/memory \(mb\)/i));
-    await user.type(within(subzoneSection).getByLabelText(/memory \(mb\)/i), '2048');
-    await user.clear(within(subzoneSection).getByLabelText(/disk \(gb\)/i));
-    await user.type(within(subzoneSection).getByLabelText(/disk \(gb\)/i), '25');
-    await user.click(within(subzoneSection).getByRole('button', { name: /create subzone/i }));
+    // 2. Create a Subzone via Drawer with hard-reservation quota inputs
+    await user.click(screen.getByRole('button', { name: /create subzone/i }));
+    const subzoneDrawer = screen.getByRole('dialog', { name: /create subzone/i });
+    await user.type(within(subzoneDrawer).getByLabelText(/subzone slug/i), 'billing');
+    await user.type(within(subzoneDrawer).getByLabelText(/subzone name/i), 'Billing Team');
+    await user.clear(within(subzoneDrawer).getByLabelText(/max apps/i));
+    await user.type(within(subzoneDrawer).getByLabelText(/max apps/i), '4');
+    await user.clear(within(subzoneDrawer).getByLabelText(/cpu \(millicores\)/i));
+    await user.type(within(subzoneDrawer).getByLabelText(/cpu \(millicores\)/i), '1500');
+    await user.clear(within(subzoneDrawer).getByLabelText(/memory \(mb\)/i));
+    await user.type(within(subzoneDrawer).getByLabelText(/memory \(mb\)/i), '2048');
+    await user.clear(within(subzoneDrawer).getByLabelText(/disk \(gb\)/i));
+    await user.type(within(subzoneDrawer).getByLabelText(/disk \(gb\)/i), '25');
+    await user.click(within(subzoneDrawer).getByRole('button', { name: /create subzone/i }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({
@@ -210,12 +213,13 @@ describe('TenancyAdminPage', () => {
     });
     expect(await screen.findByText('Billing Team')).toBeInTheDocument();
 
-    // 3. Assign composable 4-scope RoleBinding (`zone_only` on zone-1)
-    const rbacSection = screen.getByRole('region', { name: /assign role binding/i });
-    await user.type(within(rbacSection).getByLabelText(/user id/i), 'u-ops');
-    await user.selectOptions(within(rbacSection).getByLabelText(/scope type/i), 'zone_only');
-    await user.selectOptions(within(rbacSection).getByLabelText(/role/i), 'operator');
-    await user.click(within(rbacSection).getByRole('button', { name: /assign binding/i }));
+    // 3. Assign composable 4-scope RoleBinding via Drawer (`zone_only` on zone-1)
+    await user.click(screen.getByRole('button', { name: /assign role binding/i }));
+    const rbacDrawer = screen.getByRole('dialog', { name: /assign role binding/i });
+    await user.type(within(rbacDrawer).getByLabelText(/user id/i), 'u-ops');
+    await user.selectOptions(within(rbacDrawer).getByLabelText(/scope type/i), 'zone_only');
+    await user.selectOptions(within(rbacDrawer).getByLabelText(/role/i), 'operator');
+    await user.click(within(rbacDrawer).getByRole('button', { name: /assign binding/i }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({
@@ -302,15 +306,16 @@ describe('TenancyAdminPage', () => {
 
     expect(await screen.findByText('Acme Production')).toBeInTheDocument();
 
-    // Assign subzone_only binding: verifies both zone_id and subzone_id are submitted
-    const rbacSection = screen.getByRole('region', { name: /assign role binding/i });
-    await user.type(within(rbacSection).getByLabelText(/user id/i), 'u-sub-member');
-    await user.selectOptions(within(rbacSection).getByLabelText(/scope type/i), 'subzone_only');
+    // Assign subzone_only binding via Drawer: verifies both zone_id and subzone_id are submitted
+    await user.click(screen.getByRole('button', { name: /assign role binding/i }));
+    const rbacDrawer = screen.getByRole('dialog', { name: /assign role binding/i });
+    await user.type(within(rbacDrawer).getByLabelText(/user id/i), 'u-sub-member');
+    await user.selectOptions(within(rbacDrawer).getByLabelText(/scope type/i), 'subzone_only');
     await waitFor(() => {
-      expect(within(rbacSection).getByLabelText(/target subzone/i)).toHaveValue('sub-1');
+      expect(within(rbacDrawer).getByLabelText(/target subzone/i)).toHaveValue('sub-1');
     });
-    await user.selectOptions(within(rbacSection).getByLabelText(/role/i), 'viewer');
-    await user.click(within(rbacSection).getByRole('button', { name: /assign binding/i }));
+    await user.selectOptions(within(rbacDrawer).getByLabelText(/role/i), 'viewer');
+    await user.click(within(rbacDrawer).getByRole('button', { name: /assign binding/i }));
 
     await waitFor(() => {
       const postRb = fetchMock.mock.calls.find(
@@ -326,13 +331,14 @@ describe('TenancyAdminPage', () => {
       });
     });
 
-    // Trigger 422 Quota Exceeded on Subzone creation and verify ErrorBanner renders it
-    const subzoneSection = screen.getByRole('region', { name: /create subzone/i });
-    await user.type(within(subzoneSection).getByLabelText(/subzone slug/i), 'oversized');
-    await user.type(within(subzoneSection).getByLabelText(/subzone name/i), 'Oversized');
-    await user.click(within(subzoneSection).getByRole('button', { name: /create subzone/i }));
+    // Trigger 422 Quota Exceeded on Subzone creation via Drawer and verify ErrorBanner renders it
+    await user.click(screen.getByRole('button', { name: /create subzone/i }));
+    const subzoneDrawer = screen.getByRole('dialog', { name: /create subzone/i });
+    await user.type(within(subzoneDrawer).getByLabelText(/subzone slug/i), 'oversized');
+    await user.type(within(subzoneDrawer).getByLabelText(/subzone name/i), 'Oversized');
+    await user.click(within(subzoneDrawer).getByRole('button', { name: /create subzone/i }));
 
-    const alert = await screen.findByRole('alert');
+    const alert = await within(subzoneDrawer).findByRole('alert');
     expect(alert).toHaveTextContent(/Quota Exceeded/i);
     expect(alert).toHaveTextContent(/exceed parent zone memory_mb/i);
   });

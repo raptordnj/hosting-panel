@@ -13,6 +13,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../../lib/api';
+import { formatRelativeDate } from '../../lib/formatters';
 import { queryKeys, useApiMutation } from '../../lib/queryClient';
 import { useScope } from '../../lib/scope';
 import type { APIToken, AuditLogFilter, CreateAPITokenResponse } from '../../lib/types';
@@ -20,6 +21,7 @@ import { ErrorBanner } from '../../components/ErrorBanner';
 import { StatusBadge } from '../../components/StatusBadge';
 import {
   Button,
+  Card,
   CopyField,
   EmptyState,
   Modal,
@@ -34,6 +36,9 @@ const LazyTwoFactorCard = lazy(() =>
 );
 
 type AuditSectionTab = 'audit' | 'tokens';
+
+const INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 text-xs text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
 
 const PRESET_SCOPES: ReadonlyArray<{ id: string; label: string; description: string }> = [
   { id: 'apps:read', label: 'apps:read', description: 'Read sites, configs & status' },
@@ -53,13 +58,6 @@ const TTL_OPTIONS: ReadonlyArray<{ label: string; seconds: number }> = [
   { label: '90 days', seconds: 90 * 86400 },
   { label: '1 year', seconds: 365 * 86400 },
 ];
-
-function formatTimestamp(iso?: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toISOString().replace('T', ' ').slice(0, 19) + 'Z';
-}
 
 function getTokenStatus(tok: APIToken): { status: string; label: string } {
   if (tok.revoked_at) return { status: 'disabled', label: 'Revoked' };
@@ -193,12 +191,11 @@ export function AuditAndTokensPage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-slate-50">
-            Audit Log &amp; API Keys
-          </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Immutable security audit trail, scoped personal bearer tokens for CLI and CI/CD
-            automation, and account Two-Factor Authentication (2FA).
+          <h1 className="text-xl font-semibold tracking-tight text-[var(--hp-text-strong)]">
+            Activity &amp; API Keys
+          </h1>
+          <p className="mt-1 text-sm text-[var(--hp-text-secondary)]">
+            Security audit trail, scoped personal API tokens, and Two-Factor Authentication.
           </p>
         </div>
 
@@ -232,47 +229,6 @@ export function AuditAndTokensPage() {
         </div>
       </div>
 
-      {/* KPI Strip */}
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4">
-          <div className="text-xs text-slate-400">Audit Events Loaded</div>
-          <div className="hp-num mt-1 font-mono text-2xl font-semibold text-slate-50">
-            {auditLogs.length}
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            {effectiveScope.hasAllAccess ? 'Cluster-wide audit scope' : 'Personal actor scope'}
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4">
-          <div className="text-xs text-slate-400">Active API Tokens</div>
-          <div className="hp-num mt-1 font-mono text-2xl font-semibold text-emerald-300">
-            {activeTokenCount}
-          </div>
-          <div className="hp-num mt-1 text-[11px] text-slate-500">
-            {tokens.length} total token{tokens.length === 1 ? '' : 's'} issued
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4">
-          <div className="text-xs text-slate-400">Token Storage</div>
-          <div className="mt-1 font-mono text-sm font-semibold text-sky-300">SHA-256 Hashed</div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            Raw secrets shown once at issuance
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-slate-800/90 bg-slate-900/75 p-4">
-          <div className="text-xs text-slate-400">Cache Policy</div>
-          <div className="mt-1 font-mono text-sm font-semibold text-amber-300">
-            Strict no-store
-          </div>
-          <div className="mt-1 text-[11px] text-slate-500">
-            Zero L1/L2 or browser caching
-          </div>
-        </div>
-      </div>
-
       <ErrorBanner error={activeError} />
 
       {/* One-Time Raw Token Reveal Banner */}
@@ -280,22 +236,22 @@ export function AuditAndTokensPage() {
         <div
           role="status"
           data-testid="raw-token-banner"
-          className="space-y-3 rounded-2xl border border-emerald-500/45 bg-emerald-950/30 p-5"
+          className="space-y-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-5"
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" aria-hidden="true" />
+              <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" aria-hidden="true" />
               <div>
-                <div className="text-sm font-semibold text-emerald-200">
+                <div className="text-sm font-semibold text-[var(--hp-text-strong)]">
                   API Token &ldquo;{createdToken.token.name}&rdquo; Issued — Copy Secret Now
                 </div>
-                <p className="mt-0.5 text-xs text-emerald-200/85">
-                  For security, Hosting Panel only stores the SHA-256 hash. This raw bearer token
-                  cannot be retrieved again after you dismiss this notice.
+                <p className="mt-0.5 text-xs text-[var(--hp-text-secondary)]">
+                  Only the SHA-256 hash is stored. This bearer token cannot be shown again after you
+                  dismiss this banner.
                 </p>
               </div>
             </div>
-            <Button size="xs" variant="outline" onClick={() => setCreatedToken(null)}>
+            <Button size="xs" variant="secondary" onClick={() => setCreatedToken(null)}>
               I&apos;ve Saved It
             </Button>
           </div>
@@ -310,6 +266,7 @@ export function AuditAndTokensPage() {
 
       {/* Section Tabs */}
       <Tabs
+        variant="segmented"
         ariaLabel="Audit and API token views"
         activeTab={activeTab}
         onChange={setActiveTab}
@@ -331,309 +288,336 @@ export function AuditAndTokensPage() {
 
       {/* TAB 1: AUDIT TRAIL */}
       {activeTab === 'audit' && (
-        <section
-          aria-label="Audit Trail"
-          className="space-y-4 rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm"
-        >
-          {/* Filters */}
-          <div className="grid gap-3 md:grid-cols-12">
-            <div className="md:col-span-4">
-              <label htmlFor="audit-filter-action" className="block text-[11px] text-slate-400">
-                Action
-              </label>
-              <input
-                id="audit-filter-action"
-                type="text"
-                value={actionFilter}
-                onChange={(e) => {
-                  setActionFilter(e.target.value);
-                  setOffset(0);
-                }}
-                placeholder="e.g. auth.api_token.created"
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="md:col-span-3">
-              <label htmlFor="audit-filter-resource" className="block text-[11px] text-slate-400">
-                Resource Type
-              </label>
-              <select
-                id="audit-filter-resource"
-                value={resourceFilter}
-                onChange={(e) => {
-                  setResourceFilter(e.target.value);
-                  setOffset(0);
-                }}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-              >
-                <option value="">All resource types</option>
-                <option value="session">session</option>
-                <option value="api_token">api_token</option>
-                <option value="app">app</option>
-                <option value="deployment">deployment</option>
-                <option value="zone">zone</option>
-                <option value="subzone">subzone</option>
-                <option value="node">node</option>
-              </select>
-            </div>
-
-            {effectiveScope.hasAllAccess && (
-              <div className="md:col-span-3">
-                <label htmlFor="audit-filter-actor" className="block text-[11px] text-slate-400">
-                  Actor User ID
+        <section aria-label="Audit Trail">
+          <Card className="space-y-5">
+            {/* Filters */}
+            <div className="grid gap-3 md:grid-cols-12">
+              <div className="md:col-span-4">
+                <label
+                  htmlFor="audit-filter-action"
+                  className="mb-1 block text-xs font-medium text-[var(--hp-text-secondary)]"
+                >
+                  Action
                 </label>
                 <input
-                  id="audit-filter-actor"
+                  id="audit-filter-action"
                   type="text"
-                  value={actorFilter}
+                  value={actionFilter}
                   onChange={(e) => {
-                    setActorFilter(e.target.value);
+                    setActionFilter(e.target.value);
                     setOffset(0);
                   }}
-                  placeholder="All users"
-                  className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  placeholder="e.g. auth.api_token.created"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
+              </div>
+
+              <div className="md:col-span-3">
+                <label
+                  htmlFor="audit-filter-resource"
+                  className="mb-1 block text-xs font-medium text-[var(--hp-text-secondary)]"
+                >
+                  Resource Type
+                </label>
+                <select
+                  id="audit-filter-resource"
+                  value={resourceFilter}
+                  onChange={(e) => {
+                    setResourceFilter(e.target.value);
+                    setOffset(0);
+                  }}
+                  className={INPUT_CLASS}
+                >
+                  <option value="">All resource types</option>
+                  <option value="session">session</option>
+                  <option value="api_token">api_token</option>
+                  <option value="app">app</option>
+                  <option value="deployment">deployment</option>
+                  <option value="zone">zone</option>
+                  <option value="subzone">subzone</option>
+                  <option value="node">node</option>
+                </select>
+              </div>
+
+              {effectiveScope.hasAllAccess && (
+                <div className="md:col-span-3">
+                  <label
+                    htmlFor="audit-filter-actor"
+                    className="mb-1 block text-xs font-medium text-[var(--hp-text-secondary)]"
+                  >
+                    Actor User ID
+                  </label>
+                  <input
+                    id="audit-filter-actor"
+                    type="text"
+                    value={actorFilter}
+                    onChange={(e) => {
+                      setActorFilter(e.target.value);
+                      setOffset(0);
+                    }}
+                    placeholder="All users"
+                    className={`${INPUT_CLASS} font-mono`}
+                  />
+                </div>
+              )}
+
+              <div className={effectiveScope.hasAllAccess ? 'md:col-span-2' : 'md:col-span-5'}>
+                <label
+                  htmlFor="audit-filter-limit"
+                  className="mb-1 block text-xs font-medium text-[var(--hp-text-secondary)]"
+                >
+                  Page Size
+                </label>
+                <select
+                  id="audit-filter-limit"
+                  value={limit}
+                  onChange={(e) => {
+                    setLimit(Number(e.target.value));
+                    setOffset(0);
+                  }}
+                  className={`${INPUT_CLASS} font-mono`}
+                >
+                  <option value={25}>25 rows</option>
+                  <option value={50}>50 rows</option>
+                  <option value={100}>100 rows</option>
+                </select>
+              </div>
+            </div>
+
+            {auditQuery.isLoading ? (
+              <SkeletonTable rows={6} columns={5} />
+            ) : auditLogs.length === 0 ? (
+              <EmptyState
+                icon={<FileSearch className="h-5 w-5" aria-hidden="true" />}
+                title="No audit events match the current filter"
+                description="Clear the action or resource filters to inspect recent security events."
+              />
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
+                      <th className="px-4 py-3">When</th>
+                      <th className="px-4 py-3">Action</th>
+                      <th className="px-4 py-3">Actor</th>
+                      <th className="px-4 py-3">Resource</th>
+                      <th className="px-4 py-3">Client IP</th>
+                      <th className="px-4 py-3">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--hp-border)]">
+                    {auditLogs.map((log) => (
+                      <tr
+                        key={log.id}
+                        className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                      >
+                        <td
+                          title={log.created_at}
+                          className="hp-num whitespace-nowrap px-4 py-3 text-[var(--hp-text-secondary)]"
+                        >
+                          {formatRelativeDate(log.created_at)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusBadge status={actionTone(log.action)} label={log.action} />
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="font-medium text-[var(--hp-text-strong)]">
+                            {log.actor_email || '—'}
+                          </div>
+                          {log.actor_user_id && (
+                            <div className="font-mono text-[11px] text-[var(--hp-text-muted)]">
+                              {log.actor_user_id}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-[var(--hp-text)]">
+                          {log.resource_type ? (
+                            <span>
+                              {log.resource_type}
+                              {log.resource_id ? (
+                                <span className="text-[var(--hp-text-muted)]">
+                                  {' '}
+                                  / {log.resource_id}
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="hp-num px-4 py-3 font-mono text-[var(--hp-text-secondary)]">
+                          {log.ip_address || '—'}
+                        </td>
+                        <td className="px-4 py-3">
+                          {log.metadata && Object.keys(log.metadata).length > 0 ? (
+                            <div className="flex flex-wrap gap-1.5">
+                              {Object.entries(log.metadata).map(([k, v]) => (
+                                <span
+                                  key={k}
+                                  className="rounded-md border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--hp-text-secondary)]"
+                                >
+                                  {k}={v}
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <span className="text-[var(--hp-text-muted)]">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
 
-            <div className={effectiveScope.hasAllAccess ? 'md:col-span-2' : 'md:col-span-5'}>
-              <label htmlFor="audit-filter-limit" className="block text-[11px] text-slate-400">
-                Page Size
-              </label>
-              <select
-                id="audit-filter-limit"
-                value={limit}
-                onChange={(e) => {
-                  setLimit(Number(e.target.value));
-                  setOffset(0);
-                }}
-                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-              >
-                <option value={25}>25 rows</option>
-                <option value={50}>50 rows</option>
-                <option value={100}>100 rows</option>
-              </select>
+            {/* Pagination */}
+            <div className="flex items-center justify-between border-t border-[var(--hp-border)] pt-4 text-xs text-[var(--hp-text-secondary)]">
+              <span className="hp-num">
+                Showing {auditLogs.length} event{auditLogs.length === 1 ? '' : 's'} (offset {offset})
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  disabled={offset === 0}
+                  leftIcon={<ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => setOffset((prev) => Math.max(0, prev - limit))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  disabled={auditLogs.length < limit}
+                  rightIcon={<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
+                  onClick={() => setOffset((prev) => prev + limit)}
+                >
+                  Next
+                </Button>
+              </div>
             </div>
-          </div>
-
-          {auditQuery.isLoading ? (
-            <SkeletonTable rows={6} columns={5} />
-          ) : auditLogs.length === 0 ? (
-            <EmptyState
-              icon={<FileSearch className="h-5 w-5" aria-hidden="true" />}
-              title="No audit events match the current filter"
-              description="Clear the action or resource filters to inspect recent security events."
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
-                    <th className="pb-2.5 pr-3">Timestamp</th>
-                    <th className="pb-2.5 pr-3">Action</th>
-                    <th className="pb-2.5 pr-3">Actor</th>
-                    <th className="pb-2.5 pr-3">Resource</th>
-                    <th className="pb-2.5 pr-3">Client IP</th>
-                    <th className="pb-2.5">Metadata</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {auditLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-slate-800/30">
-                      <td className="hp-num whitespace-nowrap py-2.5 pr-3 font-mono text-[11px] text-slate-400">
-                        {formatTimestamp(log.created_at)}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <StatusBadge status={actionTone(log.action)} label={log.action} />
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <div className="font-medium text-slate-200">
-                          {log.actor_email || '—'}
-                        </div>
-                        {log.actor_user_id && (
-                          <div className="font-mono text-[10px] text-slate-500">
-                            {log.actor_user_id}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono text-[11px] text-slate-300">
-                        {log.resource_type ? (
-                          <span>
-                            {log.resource_type}
-                            {log.resource_id ? (
-                              <span className="text-slate-500"> / {log.resource_id}</span>
-                            ) : null}
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="hp-num py-2.5 pr-3 font-mono text-[11px] text-slate-400">
-                        {log.ip_address || '—'}
-                      </td>
-                      <td className="py-2.5">
-                        {log.metadata && Object.keys(log.metadata).length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {Object.entries(log.metadata).map(([k, v]) => (
-                              <span
-                                key={k}
-                                className="rounded bg-slate-800/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
-                              >
-                                {k}={v}
-                              </span>
-                            ))}
-                          </div>
-                        ) : (
-                          <span className="text-slate-600">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Pagination */}
-          <div className="flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs text-slate-400">
-            <span className="hp-num font-mono">
-              Showing offset {offset} · {auditLogs.length} event{auditLogs.length === 1 ? '' : 's'}
-            </span>
-            <div className="flex items-center gap-2">
-              <Button
-                size="xs"
-                variant="secondary"
-                disabled={offset === 0}
-                leftIcon={<ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />}
-                onClick={() => setOffset((prev) => Math.max(0, prev - limit))}
-              >
-                Previous
-              </Button>
-              <Button
-                size="xs"
-                variant="secondary"
-                disabled={auditLogs.length < limit}
-                rightIcon={<ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />}
-                onClick={() => setOffset((prev) => prev + limit)}
-              >
-                Next
-              </Button>
-            </div>
-          </div>
+          </Card>
         </section>
       )}
 
       {/* TAB 2: PERSONAL API TOKENS */}
       {activeTab === 'tokens' && (
-        <section
-          aria-label="Personal API Tokens"
-          className="space-y-4 rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-100">
-                Personal Bearer API Tokens
-              </h3>
-              <p className="text-xs text-slate-400">
-                Use scoped tokens for CI/CD deploys, Terraform providers, or headless scripting.
-                Requires an interactive session to issue or revoke.
-              </p>
+        <section aria-label="Personal API Tokens">
+          <Card className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[15px] font-semibold text-[var(--hp-text-strong)]">
+                  Personal API Tokens
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--hp-text-secondary)]">
+                  Scoped bearer tokens for CLI and CI/CD automation.
+                </p>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                onClick={() => setCreateModalOpen(true)}
+              >
+                New Token
+              </Button>
             </div>
-            <Button
-              variant="primary"
-              size="xs"
-              leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
-              onClick={() => setCreateModalOpen(true)}
-            >
-              New Token
-            </Button>
-          </div>
 
-          {tokensQuery.isLoading ? (
-            <SkeletonTable rows={4} columns={5} />
-          ) : tokens.length === 0 ? (
-            <EmptyState
-              icon={<KeyRound className="h-5 w-5" aria-hidden="true" />}
-              title="No API tokens created yet"
-              description="Generate a scoped bearer token to automate deployments and read telemetry from CI pipelines."
-              action={
-                <Button
-                  variant="primary"
-                  size="sm"
-                  leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
-                  onClick={() => setCreateModalOpen(true)}
-                >
-                  Create First API Token
-                </Button>
-              }
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-800 text-[11px] uppercase tracking-wider text-slate-400">
-                    <th className="pb-2.5 pr-3">Token Name</th>
-                    <th className="pb-2.5 pr-3">Prefix</th>
-                    <th className="pb-2.5 pr-3">Scopes</th>
-                    <th className="pb-2.5 pr-3">Status</th>
-                    <th className="pb-2.5 pr-3">Created / Expires</th>
-                    <th className="pb-2.5 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/70">
-                  {tokens.map((tok) => {
-                    const st = getTokenStatus(tok);
-                    const isRevoked = Boolean(tok.revoked_at);
-                    return (
-                      <tr key={tok.id} className="hover:bg-slate-800/30">
-                        <td className="py-3 pr-3 font-medium text-slate-100">{tok.name}</td>
-                        <td className="py-3 pr-3 font-mono text-sky-300">{tok.prefix}…</td>
-                        <td className="py-3 pr-3">
-                          <div className="flex flex-wrap gap-1">
-                            {(tok.scopes ?? []).map((sc) => (
-                              <span
-                                key={sc}
-                                className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300"
+            {tokensQuery.isLoading ? (
+              <SkeletonTable rows={4} columns={5} />
+            ) : tokens.length === 0 ? (
+              <EmptyState
+                icon={<KeyRound className="h-5 w-5" aria-hidden="true" />}
+                title="No API tokens created yet"
+                description="Generate a scoped bearer token to automate deployments and read telemetry from CI pipelines."
+                action={
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={<Plus className="h-3.5 w-3.5" aria-hidden="true" />}
+                    onClick={() => setCreateModalOpen(true)}
+                  >
+                    Create First API Token
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
+                      <th className="px-4 py-3">Token Name</th>
+                      <th className="px-4 py-3">Prefix</th>
+                      <th className="px-4 py-3">Scopes</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Created / Expires</th>
+                      <th className="px-4 py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--hp-border)]">
+                    {tokens.map((tok) => {
+                      const st = getTokenStatus(tok);
+                      const isRevoked = Boolean(tok.revoked_at);
+                      return (
+                        <tr
+                          key={tok.id}
+                          className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                        >
+                          <td className="px-4 py-3.5 font-medium text-[var(--hp-text-strong)]">
+                            {tok.name}
+                          </td>
+                          <td className="px-4 py-3.5 font-mono text-[var(--hp-text)]">
+                            {tok.prefix}…
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex flex-wrap gap-1.5">
+                              {(tok.scopes ?? []).map((sc) => (
+                                <span
+                                  key={sc}
+                                  className="rounded-md border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--hp-text-secondary)]"
+                                >
+                                  {sc}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <StatusBadge status={st.status} label={st.label} />
+                          </td>
+                          <td className="hp-num px-4 py-3.5 text-[var(--hp-text-secondary)]">
+                            <div title={tok.created_at}>{formatRelativeDate(tok.created_at)}</div>
+                            <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-[var(--hp-text-muted)]">
+                              <Clock className="h-3 w-3" aria-hidden="true" />
+                              {tok.expires_at
+                                ? `Expires ${formatRelativeDate(tok.expires_at)}`
+                                : 'Never expires'}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5 text-right">
+                            {!isRevoked ? (
+                              <Button
+                                size="xs"
+                                variant="danger"
+                                disabled={revokeTokenMutation.isPending}
+                                aria-label={`Revoke token ${tok.name}`}
+                                leftIcon={<Trash2 className="h-3 w-3" aria-hidden="true" />}
+                                onClick={() => revokeTokenMutation.mutate(tok.id)}
                               >
-                                {sc}
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="py-3 pr-3">
-                          <StatusBadge status={st.status} label={st.label} />
-                        </td>
-                        <td className="hp-num py-3 pr-3 font-mono text-[11px] text-slate-400">
-                          <div>{formatTimestamp(tok.created_at)}</div>
-                          <div className="inline-flex items-center gap-1 text-[10px] text-slate-500">
-                            <Clock className="h-2.5 w-2.5" aria-hidden="true" />
-                            {tok.expires_at ? `Exp ${formatTimestamp(tok.expires_at)}` : 'Never expires'}
-                          </div>
-                        </td>
-                        <td className="py-3 text-right">
-                          {!isRevoked ? (
-                            <Button
-                              size="xs"
-                              variant="danger"
-                              disabled={revokeTokenMutation.isPending}
-                              aria-label={`Revoke token ${tok.name}`}
-                              leftIcon={<Trash2 className="h-3 w-3" aria-hidden="true" />}
-                              onClick={() => revokeTokenMutation.mutate(tok.id)}
-                            >
-                              Revoke
-                            </Button>
-                          ) : (
-                            <span className="font-mono text-[11px] text-slate-500">Revoked</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+                                Revoke
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-[var(--hp-text-muted)]">Revoked</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         </section>
       )}
 
@@ -647,7 +631,7 @@ export function AuditAndTokensPage() {
         open={createModalOpen}
         onClose={() => setCreateModalOpen(false)}
         title="Create Personal API Token"
-        description="Tokens inherit your RBAC permissions, further constrained to the scopes selected below."
+        description="Tokens inherit your RBAC permissions, constrained to the scopes selected below."
         footer={
           <>
             <Button variant="ghost" size="sm" onClick={() => setCreateModalOpen(false)}>
@@ -668,7 +652,10 @@ export function AuditAndTokensPage() {
       >
         <form id="create-api-token-form" onSubmit={handleCreateTokenSubmit} className="space-y-4">
           <div>
-            <label htmlFor="api-token-name" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="api-token-name"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+            >
               Token Name
             </label>
             <input
@@ -678,14 +665,14 @@ export function AuditAndTokensPage() {
               value={tokenName}
               onChange={(e) => setTokenName(e.target.value)}
               placeholder="ci-github-actions"
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]"
             />
           </div>
 
           <div>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-300">Authorized Scopes</span>
-              <span className="hp-num font-mono text-[11px] text-slate-400">
+              <span className="text-xs font-medium text-[var(--hp-text)]">Authorized Scopes</span>
+              <span className="hp-num text-xs text-[var(--hp-text-secondary)]">
                 {selectedScopes.length} selected
               </span>
             </div>
@@ -697,19 +684,23 @@ export function AuditAndTokensPage() {
                     key={sc.id}
                     className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 transition-colors ${
                       checked
-                        ? 'border-sky-500/45 bg-sky-500/10'
-                        : 'border-slate-800 bg-slate-950/60 hover:border-slate-700'
+                        ? 'border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)]'
+                        : 'border-[var(--hp-border)] bg-[var(--hp-elevated)] hover:border-[var(--hp-border-strong)]'
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => handleToggleScope(sc.id)}
-                      className="mt-0.5 rounded border-slate-700 bg-slate-900 text-sky-500"
+                      className="mt-0.5 h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
                     />
                     <div className="min-w-0">
-                      <div className="font-mono text-xs font-medium text-slate-100">{sc.label}</div>
-                      <div className="text-[11px] text-slate-400">{sc.description}</div>
+                      <div className="font-mono text-xs font-medium text-[var(--hp-text-strong)]">
+                        {sc.label}
+                      </div>
+                      <div className="text-[11px] text-[var(--hp-text-secondary)]">
+                        {sc.description}
+                      </div>
                     </div>
                   </label>
                 );
@@ -718,7 +709,10 @@ export function AuditAndTokensPage() {
           </div>
 
           <div>
-            <label htmlFor="api-token-custom-scopes" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="api-token-custom-scopes"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+            >
               Additional Scopes (optional, comma-separated)
             </label>
             <input
@@ -727,19 +721,22 @@ export function AuditAndTokensPage() {
               value={customScope}
               onChange={(e) => setCustomScope(e.target.value)}
               placeholder="backups:write, cron:read"
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
 
           <div>
-            <label htmlFor="api-token-ttl" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="api-token-ttl"
+              className="mb-1.5 block text-xs font-medium text-[var(--hp-text)]"
+            >
               Expiration
             </label>
             <select
               id="api-token-ttl"
               value={ttlSeconds}
               onChange={(e) => setTtlSeconds(Number(e.target.value))}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+              className={INPUT_CLASS}
             >
               {TTL_OPTIONS.map((opt) => (
                 <option key={opt.label} value={opt.seconds}>
@@ -749,11 +746,11 @@ export function AuditAndTokensPage() {
             </select>
           </div>
 
-          <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-950/25 p-3 text-xs text-amber-200/90">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-[var(--hp-text-secondary)]">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
             <span>
-              Never embed bearer tokens in client-side code. Prefer short-lived tokens with the
-              narrowest required scopes.
+              Prefer short-lived tokens with the narrowest required scopes. Raw secrets are shown
+              once at issuance.
             </span>
           </div>
         </form>

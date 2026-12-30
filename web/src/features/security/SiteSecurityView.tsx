@@ -29,23 +29,26 @@ import {
   type SiteRuleKind,
 } from './securityApi';
 
+const INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
+
 const KIND_META: Record<
   SiteRuleKind,
   { label: string; badgeClass: string; Icon: typeof KeyRound }
 > = {
   basic_auth: {
     label: 'HTTP Basic Auth',
-    badgeClass: 'border-sky-500/35 bg-sky-500/12 text-sky-300',
+    badgeClass: 'border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] text-[var(--hp-text)]',
     Icon: KeyRound,
   },
   ip_allow: {
     label: 'IP Allow',
-    badgeClass: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300',
+    badgeClass: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-500',
     Icon: ShieldCheck,
   },
   ip_deny: {
     label: 'IP Deny',
-    badgeClass: 'border-rose-500/35 bg-rose-500/12 text-rose-300',
+    badgeClass: 'border-rose-500/25 bg-rose-500/10 text-rose-500',
     Icon: ShieldBan,
   },
 };
@@ -84,7 +87,10 @@ export function SiteSecurityView({ appId }: { appId: string }) {
       setActionError(null);
       setDrawerOpen(false);
       resetForm();
-      toast.success('Security rule added', `${KIND_META[created.kind].label} on ${created.path_prefix}`);
+      toast.success(
+        'Security rule added',
+        `${KIND_META[created.kind].label} on ${created.path_prefix}`,
+      );
     },
     onError: (err) => setActionError(err),
   });
@@ -136,10 +142,10 @@ export function SiteSecurityView({ appId }: { appId: string }) {
     <Card>
       <CardHeader
         title="Site Access Security"
-        description="Protect application routes with HTTP Basic Auth credentials and IP Allow/Deny CIDR access controls."
-        icon={<Shield className="h-4 w-4 text-sky-400" aria-hidden="true" />}
+        description="Protect site routes with HTTP Basic Auth credentials and IP Allow/Deny CIDR rules."
+        icon={<Shield className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
         badge={
-          <span className="rounded-full border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+          <span className="hp-num rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--hp-text-secondary)]">
             {rules.length}
           </span>
         }
@@ -183,7 +189,7 @@ export function SiteSecurityView({ appId }: { appId: string }) {
           <EmptyState
             icon={<Shield className="h-5 w-5" aria-hidden="true" />}
             title="No site security rules configured"
-            description="Add HTTP Basic Authentication for staging/admin paths or restrict traffic with IP Allow / IP Deny CIDR rules."
+            description="Add HTTP Basic Auth for staging/admin routes or restrict traffic with IP Allow / IP Deny rules."
             action={
               <Button
                 variant="primary"
@@ -196,37 +202,40 @@ export function SiteSecurityView({ appId }: { appId: string }) {
             }
           />
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-slate-800/90">
+          <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
             <table className="w-full border-collapse text-left text-xs">
-              <thead className="border-b border-slate-800 bg-slate-950/60 text-[11px] uppercase tracking-wider text-slate-400">
-                <tr>
-                  <th className="px-3.5 py-2.5 font-medium">Type</th>
-                  <th className="px-3.5 py-2.5 font-medium">Path Prefix</th>
-                  <th className="px-3.5 py-2.5 font-medium">Rule Target</th>
-                  <th className="px-3.5 py-2.5 font-medium">Label</th>
-                  <th className="px-3.5 py-2.5 text-right font-medium">Actions</th>
+              <thead>
+                <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
+                  <th className="px-4 py-3">Type</th>
+                  <th className="px-4 py-3">Path Prefix</th>
+                  <th className="px-4 py-3">Rule Target</th>
+                  <th className="px-4 py-3">Label</th>
+                  <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/70">
+              <tbody className="divide-y divide-[var(--hp-border)]">
                 {rules.map((rule) => {
                   const meta = KIND_META[rule.kind] ?? KIND_META.ip_deny;
                   const Icon = meta.Icon;
                   const deleting =
                     deleteMutation.isPending && deleteMutation.variables?.id === rule.id;
                   return (
-                    <tr key={rule.id} className="hover:bg-slate-800/35">
-                      <td className="px-3.5 py-3 align-middle">
+                    <tr
+                      key={rule.id}
+                      className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                    >
+                      <td className="px-4 py-3.5 align-middle">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badgeClass}`}
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${meta.badgeClass}`}
                         >
                           <Icon className="h-3 w-3" aria-hidden="true" />
                           {meta.label}
                         </span>
                       </td>
-                      <td className="px-3.5 py-3 align-middle font-mono text-slate-200">
+                      <td className="px-4 py-3.5 align-middle font-mono text-[var(--hp-text-strong)]">
                         {rule.path_prefix || '/'}
                       </td>
-                      <td className="px-3.5 py-3 align-middle font-mono text-slate-300">
+                      <td className="px-4 py-3.5 align-middle font-mono text-[var(--hp-text)]">
                         {rule.kind === 'basic_auth' ? (
                           <span>
                             {rule.username ? `${rule.username}:********` : rule.masked_value}
@@ -235,10 +244,10 @@ export function SiteSecurityView({ appId }: { appId: string }) {
                           <span>{rule.cidr || rule.masked_value}</span>
                         )}
                       </td>
-                      <td className="px-3.5 py-3 align-middle text-slate-400">
+                      <td className="px-4 py-3.5 align-middle text-[var(--hp-text-secondary)]">
                         {rule.label || '—'}
                       </td>
-                      <td className="px-3.5 py-3 text-right align-middle">
+                      <td className="px-4 py-3.5 text-right align-middle">
                         <Button
                           variant="danger"
                           size="xs"
@@ -265,7 +274,7 @@ export function SiteSecurityView({ appId }: { appId: string }) {
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         title="Add Site Security Rule"
-        description="Configure HTTP Basic Auth or IP Allow/Deny CIDR rules for this application."
+        description="Configure HTTP Basic Auth or IP Allow/Deny CIDR rules for this site."
         footer={
           <>
             <Button variant="ghost" size="sm" onClick={() => setDrawerOpen(false)}>
@@ -286,14 +295,17 @@ export function SiteSecurityView({ appId }: { appId: string }) {
       >
         <form id="add-site-rule-form" onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="site-rule-kind" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="site-rule-kind"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Rule Type
             </label>
             <select
               id="site-rule-kind"
               value={kind}
               onChange={(e) => setKind(e.target.value as SiteRuleKind)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className={INPUT_CLASS}
             >
               <option value="basic_auth">HTTP Basic Auth</option>
               <option value="ip_allow">IP Allow (CIDR)</option>
@@ -302,7 +314,10 @@ export function SiteSecurityView({ appId }: { appId: string }) {
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="site-rule-path" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="site-rule-path"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Path Prefix
             </label>
             <input
@@ -312,7 +327,7 @@ export function SiteSecurityView({ appId }: { appId: string }) {
               placeholder="/admin"
               value={pathPrefix}
               onChange={(e) => setPathPrefix(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
 
@@ -321,7 +336,7 @@ export function SiteSecurityView({ appId }: { appId: string }) {
               <div className="space-y-1.5">
                 <label
                   htmlFor="site-rule-username"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--hp-text)]"
                 >
                   Username
                 </label>
@@ -333,14 +348,14 @@ export function SiteSecurityView({ appId }: { appId: string }) {
                   placeholder="e.g. staging_user"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label
                   htmlFor="site-rule-password"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--hp-text)]"
                 >
                   Password
                 </label>
@@ -352,13 +367,16 @@ export function SiteSecurityView({ appId }: { appId: string }) {
                   placeholder="Strong password (stored as bcrypt hash)"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  className={`${INPUT_CLASS} font-mono`}
                 />
               </div>
             </>
           ) : (
             <div className="space-y-1.5">
-              <label htmlFor="site-rule-cidr" className="block text-xs font-medium text-slate-300">
+              <label
+                htmlFor="site-rule-cidr"
+                className="block text-xs font-medium text-[var(--hp-text)]"
+              >
                 IP Address or CIDR
               </label>
               <input
@@ -368,14 +386,17 @@ export function SiteSecurityView({ appId }: { appId: string }) {
                 placeholder="e.g. 203.0.113.0/24 or 198.51.100.10"
                 value={cidr}
                 onChange={(e) => setCidr(e.target.value)}
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                className={`${INPUT_CLASS} font-mono`}
               />
             </div>
           )}
 
           <div className="space-y-1.5">
-            <label htmlFor="site-rule-label" className="block text-xs font-medium text-slate-300">
-              Label <span className="font-normal text-slate-500">(optional)</span>
+            <label
+              htmlFor="site-rule-label"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
+              Label <span className="font-normal text-[var(--hp-text-muted)]">(optional)</span>
             </label>
             <input
               id="site-rule-label"
@@ -383,7 +404,7 @@ export function SiteSecurityView({ appId }: { appId: string }) {
               placeholder="e.g. Office VPN or Staging gate"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={INPUT_CLASS}
             />
           </div>
         </form>

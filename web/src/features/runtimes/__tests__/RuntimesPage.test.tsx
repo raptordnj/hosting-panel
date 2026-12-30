@@ -63,7 +63,7 @@ const sampleNode: NodeInfo = {
   cert_expires_at: '2027-12-29T00:00:00Z',
   last_heartbeat_at: '2026-12-29T05:00:00Z',
   created_at: '2026-12-29T00:00:00Z',
-  updated_at: '2026-12-29T05:00:00Z',
+  updated_at: '2026-12-29T00:00:00Z',
 };
 
 const matrixSnapshot: CompatibilityMatrixSnapshot = {
@@ -138,7 +138,7 @@ describe('RuntimesPage', () => {
     expect(screen.queryByRole('button', { name: /install runtime/i })).not.toBeInTheDocument();
   });
 
-  it('renders 15-gate compatibility matrix, installs runtime version, and displays actionable 409 Conflict ErrRuntimeInUse blocking-app banner on uninstall', async () => {
+  it('renders 15-gate compatibility matrix, installs runtime version via Drawer, and displays actionable 409 Conflict ErrRuntimeInUse blocking-app banner on uninstall', async () => {
     let installed: InstalledVersion[] = [
       {
         provider_id: 'nodejs',
@@ -232,12 +232,13 @@ describe('RuntimesPage', () => {
     expect(within(matrixSection).getByText('Degraded')).toBeInTheDocument();
     expect(within(matrixSection).getAllByText('Experimental').length).toBeGreaterThanOrEqual(1);
 
-    // 2. Install a new runtime version
+    // 2. Install a new runtime version via Drawer
     expect(await screen.findByText('20.18.0')).toBeInTheDocument();
-    const installSection = screen.getByRole('region', { name: /install or upgrade runtime/i });
-    await user.selectOptions(within(installSection).getByLabelText(/runtime provider/i), 'php');
-    await user.type(within(installSection).getByLabelText(/^version$/i), '8.3.14');
-    await user.click(within(installSection).getByRole('button', { name: /install runtime version/i }));
+    await user.click(screen.getByRole('button', { name: /install runtime/i }));
+    const installDrawer = screen.getByRole('dialog', { name: /install or upgrade runtime/i });
+    await user.selectOptions(within(installDrawer).getByLabelText(/runtime provider/i), 'php');
+    await user.type(within(installDrawer).getByLabelText(/^version$/i), '8.3.14');
+    await user.click(within(installDrawer).getByRole('button', { name: /install runtime version/i }));
 
     await waitFor(() => {
       expect(invalidateSpy).toHaveBeenCalledWith({
@@ -255,7 +256,7 @@ describe('RuntimesPage', () => {
     expect(banner).toHaveTextContent('app-web');
   });
 
-  it('supports selecting ASP.NET Core .NET 10.0.16 via quick-pick chip and Include .NET SDK option', async () => {
+  it('supports selecting ASP.NET Core .NET 10.0.16 via quick-pick chip and Include .NET SDK option in Drawer', async () => {
     const user = userEvent.setup();
     let capturedBody: Record<string, unknown> | null = null;
 
@@ -310,12 +311,18 @@ describe('RuntimesPage', () => {
       </QueryClientProvider>,
     );
 
-    const installSection = await screen.findByRole('region', { name: /install or upgrade runtime/i });
-    await user.selectOptions(within(installSection).getByLabelText(/runtime provider/i), 'dotnet');
-    const chip = await within(installSection).findByRole('button', { name: /10\.0\.16/i });
+    const installTrigger = await screen.findAllByRole('button', { name: /install runtime/i });
+    await waitFor(() => {
+      expect(installTrigger[0]).toBeEnabled();
+    });
+    await user.click(installTrigger[0]);
+
+    const installDrawer = screen.getByRole('dialog', { name: /install or upgrade runtime/i });
+    await user.selectOptions(within(installDrawer).getByLabelText(/runtime provider/i), 'dotnet');
+    const chip = await within(installDrawer).findByRole('button', { name: /10\.0\.16/i });
     await user.click(chip);
-    await user.click(within(installSection).getByLabelText(/include \.net sdk/i));
-    await user.click(within(installSection).getByRole('button', { name: /install runtime version/i }));
+    await user.click(within(installDrawer).getByLabelText(/include \.net sdk/i));
+    await user.click(within(installDrawer).getByRole('button', { name: /install runtime version/i }));
 
     await waitFor(() => {
       expect(capturedBody).not.toBeNull();

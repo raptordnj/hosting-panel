@@ -45,22 +45,13 @@ interface RevealCredentialsState {
   connectionDsn: string;
 }
 
-const ENGINE_META: Record<DatabaseEngine, { label: string; badgeClass: string; defaultPort: number }> = {
-  postgres: {
-    label: 'PostgreSQL',
-    badgeClass: 'border-sky-500/35 bg-sky-500/12 text-sky-300',
-    defaultPort: 5432,
-  },
-  mysql: {
-    label: 'MySQL',
-    badgeClass: 'border-amber-500/35 bg-amber-500/12 text-amber-300',
-    defaultPort: 3306,
-  },
-  mariadb: {
-    label: 'MariaDB',
-    badgeClass: 'border-teal-500/35 bg-teal-500/12 text-teal-300',
-    defaultPort: 3306,
-  },
+const INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
+
+const ENGINE_META: Record<DatabaseEngine, { label: string; defaultPort: number }> = {
+  postgres: { label: 'PostgreSQL', defaultPort: 5432 },
+  mysql: { label: 'MySQL', defaultPort: 3306 },
+  mariadb: { label: 'MariaDB', defaultPort: 3306 },
 };
 
 function formatBytes(bytes: number): string {
@@ -132,7 +123,10 @@ export function DatabasesView({ appId }: { appId: string }) {
         password: created.password,
         connectionDsn: created.connection_dsn,
       });
-      toast.success('Database provisioned', `${created.database_name} is ready on ${created.host}:${created.port}`);
+      toast.success(
+        'Database provisioned',
+        `${created.database_name} is ready on ${created.host}:${created.port}`,
+      );
     },
     onError: (err) => setActionError(err),
   });
@@ -175,7 +169,10 @@ export function DatabasesView({ appId }: { appId: string }) {
     onSuccess: (res) => {
       setActionError(null);
       setDumpResult(res);
-      toast.success('Database dump completed', `${formatBytes(res.size_bytes)} written to ${res.output_path}`);
+      toast.success(
+        'Database dump completed',
+        `${formatBytes(res.size_bytes)} written to ${res.output_path}`,
+      );
     },
     onError: (err) => setActionError(err),
   });
@@ -271,14 +268,14 @@ export function DatabasesView({ appId }: { appId: string }) {
   const databases = dbsQuery.data ?? [];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       <Card>
         <CardHeader
           title="Managed Databases"
-          description="Provision isolated PostgreSQL, MySQL, and MariaDB databases with encrypted credentials, rotation, and on-host SQL dump/restore."
-          icon={<Database className="h-4 w-4 text-sky-400" aria-hidden="true" />}
+          description="Isolated PostgreSQL, MySQL, and MariaDB databases with credential rotation and SQL dump/restore."
+          icon={<Database className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
           badge={
-            <span className="rounded-full border border-slate-700 bg-slate-800/80 px-2 py-0.5 font-mono text-[11px] text-slate-300">
+            <span className="hp-num rounded-full border border-[var(--hp-border)] bg-[var(--hp-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--hp-text-secondary)]">
               {databases.length}
             </span>
           }
@@ -320,7 +317,7 @@ export function DatabasesView({ appId }: { appId: string }) {
             <EmptyState
               icon={<Database className="h-5 w-5" aria-hidden="true" />}
               title="No databases provisioned yet"
-              description="Create a real PostgreSQL, MySQL, or MariaDB database and dedicated user for this application."
+              description="Create an isolated PostgreSQL, MySQL, or MariaDB database and dedicated user for this site."
               action={
                 <Button
                   variant="primary"
@@ -333,54 +330,58 @@ export function DatabasesView({ appId }: { appId: string }) {
               }
             />
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-slate-800/90">
+            <div className="overflow-x-auto rounded-xl border border-[var(--hp-border)]">
               <table className="w-full border-collapse text-left text-xs">
-                <thead className="border-b border-slate-800 bg-slate-950/60 text-[11px] uppercase tracking-wider text-slate-400">
-                  <tr>
-                    <th className="px-3.5 py-2.5 font-medium">Database</th>
-                    <th className="px-3.5 py-2.5 font-medium">Engine</th>
-                    <th className="px-3.5 py-2.5 font-medium">User &amp; Host</th>
-                    <th className="px-3.5 py-2.5 font-medium">Masked DSN</th>
-                    <th className="px-3.5 py-2.5 text-right font-medium">Actions</th>
+                <thead>
+                  <tr className="border-b border-[var(--hp-border)] bg-[var(--hp-elevated)] font-medium text-[var(--hp-text-secondary)]">
+                    <th className="px-4 py-3">Database</th>
+                    <th className="px-4 py-3">Engine</th>
+                    <th className="px-4 py-3">User &amp; Host</th>
+                    <th className="px-4 py-3">Masked DSN</th>
+                    <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/70">
+                <tbody className="divide-y divide-[var(--hp-border)]">
                   {databases.map((db) => {
                     const meta = ENGINE_META[db.engine] ?? ENGINE_META.postgres;
                     const isRotatingThis =
                       rotateMutation.isPending && rotateMutation.variables?.id === db.id;
                     return (
-                      <tr key={db.id} className="hover:bg-slate-800/35">
-                        <td className="px-3.5 py-3 align-top">
-                          <div className="font-mono font-semibold text-slate-100">
+                      <tr
+                        key={db.id}
+                        className="transition-colors hover:bg-[var(--hp-elevated)]/70"
+                      >
+                        <td className="px-4 py-3.5 align-top">
+                          <div className="font-mono font-semibold text-[var(--hp-text-strong)]">
                             {db.database_name}
                           </div>
-                          <div className="mt-0.5 text-[11px] text-slate-400">
-                            Env: <code className="text-slate-300">{db.env_var_name || 'DATABASE_URL'}</code>
+                          <div className="mt-0.5 text-[11px] text-[var(--hp-text-secondary)]">
+                            Env:{' '}
+                            <code className="font-mono text-[var(--hp-text)]">
+                              {db.env_var_name || 'DATABASE_URL'}
+                            </code>
                           </div>
                         </td>
-                        <td className="px-3.5 py-3 align-top">
-                          <span
-                            className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${meta.badgeClass}`}
-                          >
+                        <td className="px-4 py-3.5 align-top">
+                          <span className="inline-flex items-center rounded-full border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--hp-text)]">
                             {meta.label}
                           </span>
                         </td>
-                        <td className="px-3.5 py-3 align-top font-mono text-slate-300">
+                        <td className="px-4 py-3.5 align-top font-mono text-[var(--hp-text)]">
                           <div>{db.username}</div>
-                          <div className="mt-0.5 text-[11px] text-slate-400">
+                          <div className="mt-0.5 text-[11px] text-[var(--hp-text-secondary)]">
                             {db.host}:{db.port}
                           </div>
                         </td>
-                        <td className="max-w-xs px-3.5 py-3 align-top">
+                        <td className="max-w-xs px-4 py-3.5 align-top">
                           <code
                             title={db.masked_dsn}
-                            className="block truncate rounded border border-slate-800 bg-slate-950/70 px-2 py-1 font-mono text-[11px] text-slate-300"
+                            className="block truncate rounded-md border border-[var(--hp-border)] bg-[var(--hp-elevated)] px-2.5 py-1 font-mono text-[11px] text-[var(--hp-text-secondary)]"
                           >
                             {db.masked_dsn}
                           </code>
                         </td>
-                        <td className="px-3.5 py-3 align-top">
+                        <td className="px-4 py-3.5 align-top">
                           <div className="flex flex-wrap justify-end gap-1.5">
                             <Button
                               variant="secondary"
@@ -450,7 +451,7 @@ export function DatabasesView({ appId }: { appId: string }) {
         open={provisionOpen}
         onClose={() => setProvisionOpen(false)}
         title="Provision Database"
-        description="Creates a real database and isolated role on the application's target node."
+        description="Creates an isolated database and dedicated user on the site's host node."
         footer={
           <>
             <Button variant="ghost" size="sm" onClick={() => setProvisionOpen(false)}>
@@ -471,14 +472,17 @@ export function DatabasesView({ appId }: { appId: string }) {
       >
         <form id="provision-db-form" onSubmit={handleProvisionSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label htmlFor="db-engine-select" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="db-engine-select"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Database Engine
             </label>
             <select
               id="db-engine-select"
               value={engine}
               onChange={(e) => setEngine(e.target.value as DatabaseEngine)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className={INPUT_CLASS}
             >
               <option value="postgres">PostgreSQL (port 5432)</option>
               <option value="mysql">MySQL (port 3306)</option>
@@ -487,7 +491,10 @@ export function DatabasesView({ appId }: { appId: string }) {
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="db-name-input" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="db-name-input"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Database Name
             </label>
             <input
@@ -498,15 +505,18 @@ export function DatabasesView({ appId }: { appId: string }) {
               placeholder="e.g. app_prod_db"
               value={databaseName}
               onChange={(e) => setDatabaseName(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
-            <p className="text-[11px] text-slate-400">
-              Lowercase letters, digits, and underscores only (2–48 chars, must start with a letter).
+            <p className="text-xs text-[var(--hp-text-secondary)]">
+              Lowercase letters, digits, and underscores only (2–48 chars, starting with a letter).
             </p>
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="db-user-input" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="db-user-input"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Username
             </label>
             <input
@@ -517,12 +527,15 @@ export function DatabasesView({ appId }: { appId: string }) {
               placeholder="e.g. app_prod_user"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="db-env-var-input" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="db-env-var-input"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Environment Variable Name
             </label>
             <input
@@ -531,13 +544,17 @@ export function DatabasesView({ appId }: { appId: string }) {
               placeholder="DATABASE_URL"
               value={envVarName}
               onChange={(e) => setEnvVarName(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="db-engine-id-input" className="block text-xs font-medium text-slate-300">
-              Engine ID <span className="font-normal text-slate-500">(optional)</span>
+            <label
+              htmlFor="db-engine-id-input"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
+              Engine ID{' '}
+              <span className="font-normal text-[var(--hp-text-muted)]">(optional)</span>
             </label>
             <input
               id="db-engine-id-input"
@@ -545,7 +562,7 @@ export function DatabasesView({ appId }: { appId: string }) {
               placeholder="Leave blank to use default local host engine"
               value={engineId}
               onChange={(e) => setEngineId(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono`}
             />
           </div>
         </form>
@@ -566,8 +583,8 @@ export function DatabasesView({ appId }: { appId: string }) {
       >
         {revealCreds && (
           <div className="space-y-3.5">
-            <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-200">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-[var(--hp-text)]">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
               <span>
                 This password and connection string are returned <strong>once</strong> over a{' '}
                 <code>no-store</code> response. Closing this dialog clears them permanently from
@@ -631,9 +648,10 @@ export function DatabasesView({ appId }: { appId: string }) {
             <div className="space-y-1.5">
               <label
                 htmlFor="dump-output-path"
-                className="block text-xs font-medium text-slate-300"
+                className="block text-xs font-medium text-[var(--hp-text)]"
               >
-                Output Path <span className="font-normal text-slate-500">(optional)</span>
+                Output Path{' '}
+                <span className="font-normal text-[var(--hp-text-muted)]">(optional)</span>
               </label>
               <input
                 id="dump-output-path"
@@ -641,29 +659,29 @@ export function DatabasesView({ appId }: { appId: string }) {
                 placeholder={`/var/lib/hosting-panel/dumps/${appId}/backup.sql.gz`}
                 value={dumpOutputPath}
                 onChange={(e) => setDumpOutputPath(e.target.value)}
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                className={`${INPUT_CLASS} font-mono text-xs`}
               />
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-[var(--hp-text-secondary)]">
                 Leave empty to auto-generate a timestamped dump under the app dump directory.
               </p>
             </div>
 
-            <label className="flex items-center gap-2 text-xs text-slate-200">
+            <label className="flex items-center gap-2.5 text-xs text-[var(--hp-text)]">
               <input
                 type="checkbox"
                 checked={dumpGzip}
                 onChange={(e) => setDumpGzip(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-600 bg-slate-900 accent-sky-500"
+                className="h-4 w-4 rounded border-[var(--hp-border-strong)] accent-[var(--hp-accent)]"
               />
               Compress output with gzip (.sql.gz)
             </label>
           </form>
 
           {dumpResult && (
-            <div className="space-y-3 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5">
-              <div className="flex items-center justify-between text-xs font-semibold text-emerald-300">
+            <div className="space-y-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3.5">
+              <div className="flex items-center justify-between text-xs font-semibold text-emerald-500">
                 <span>Dump Complete</span>
-                <span className="font-mono text-[11px] text-emerald-200">
+                <span className="hp-num font-mono text-[11px] text-[var(--hp-text)]">
                   {formatBytes(dumpResult.size_bytes)} · {dumpResult.duration_ms} ms
                 </span>
               </div>
@@ -709,8 +727,8 @@ export function DatabasesView({ appId }: { appId: string }) {
         }
       >
         <form id="restore-db-form" onSubmit={handleRestoreSubmit} className="space-y-4">
-          <div className="flex items-start gap-2.5 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-rose-200">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+          <div className="flex items-start gap-2.5 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-[var(--hp-text)]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" aria-hidden="true" />
             <span>
               Restoring will overwrite existing tables and records in{' '}
               <strong className="font-mono">{restoreTarget?.database_name}</strong>.
@@ -718,7 +736,10 @@ export function DatabasesView({ appId }: { appId: string }) {
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="restore-input-path" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="restore-input-path"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               Dump File Path
             </label>
             <input
@@ -728,13 +749,17 @@ export function DatabasesView({ appId }: { appId: string }) {
               placeholder={`/var/lib/hosting-panel/dumps/${appId}/dump.sql.gz`}
               value={restoreInputPath}
               onChange={(e) => setRestoreInputPath(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono text-xs`}
             />
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="restore-sha256" className="block text-xs font-medium text-slate-300">
-              Expected SHA-256 <span className="font-normal text-slate-500">(optional)</span>
+            <label
+              htmlFor="restore-sha256"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
+              Expected SHA-256{' '}
+              <span className="font-normal text-[var(--hp-text-muted)]">(optional)</span>
             </label>
             <input
               id="restore-sha256"
@@ -742,7 +767,7 @@ export function DatabasesView({ appId }: { appId: string }) {
               placeholder="64-character hex checksum for integrity verification"
               value={restoreSha256}
               onChange={(e) => setRestoreSha256(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+              className={`${INPUT_CLASS} font-mono text-xs`}
             />
           </div>
         </form>
@@ -776,8 +801,8 @@ export function DatabasesView({ appId }: { appId: string }) {
       >
         {dropTarget && (
           <form id="drop-db-form" onSubmit={handleDropConfirm} className="space-y-4">
-            <div className="flex items-start gap-2.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+            <div className="flex items-start gap-2.5 rounded-lg border border-rose-500/35 bg-rose-500/10 p-3 text-xs text-[var(--hp-text)]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-500" aria-hidden="true" />
               <span>
                 This action is irreversible. All data in{' '}
                 <strong className="font-mono">{dropTarget.database_name}</strong> (user{' '}
@@ -787,8 +812,11 @@ export function DatabasesView({ appId }: { appId: string }) {
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="drop-db-confirm" className="block text-xs font-medium text-slate-300">
-                Type <code className="font-mono text-rose-300">{dropTarget.database_name}</code> to
+              <label
+                htmlFor="drop-db-confirm"
+                className="block text-xs font-medium text-[var(--hp-text)]"
+              >
+                Type <code className="font-mono text-rose-500">{dropTarget.database_name}</code> to
                 confirm
               </label>
               <input
@@ -798,7 +826,7 @@ export function DatabasesView({ appId }: { appId: string }) {
                 placeholder={dropTarget.database_name}
                 value={dropConfirmText}
                 onChange={(e) => setDropConfirmText(e.target.value)}
-                className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-rose-500 focus:outline-none"
+                className={`${INPUT_CLASS} font-mono`}
               />
             </div>
           </form>

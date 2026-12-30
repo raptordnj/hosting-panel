@@ -19,6 +19,7 @@ import {
   SkeletonCard,
   useToast,
 } from '../../components/ui';
+import { formatRelativeDate } from '../../lib/formatters';
 import { useApiMutation } from '../../lib/queryClient';
 import {
   securityApi,
@@ -26,6 +27,9 @@ import {
   type TOTPDisableRequest,
   type TOTPSetupResponse,
 } from './securityApi';
+
+const INPUT_CLASS =
+  'w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-2 font-mono text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]';
 
 export function TwoFactorCard() {
   const toast = useToast();
@@ -53,7 +57,10 @@ export function TwoFactorCard() {
       setActionError(null);
       setSetupData(res);
       setVerifyCode('');
-      toast.info('2FA enrollment started', 'Add the secret to your authenticator app and verify with a 6-digit code.');
+      toast.info(
+        '2FA enrollment started',
+        'Add the secret to your authenticator app and verify with a 6-digit code.',
+      );
     },
     onError: (err) => setActionError(err),
   });
@@ -106,8 +113,8 @@ export function TwoFactorCard() {
     <Card>
       <CardHeader
         title="Panel Two-Factor Authentication (2FA / TOTP)"
-        description="Protect your control plane operator account with RFC 6238 TOTP authenticator codes and single-use recovery codes."
-        icon={<Smartphone className="h-4 w-4 text-sky-400" aria-hidden="true" />}
+        description="Protect your account with TOTP authenticator codes and single-use recovery codes."
+        icon={<Smartphone className="h-4 w-4 text-[var(--hp-text-secondary)]" aria-hidden="true" />}
         badge={
           status ? (
             <StatusBadge
@@ -131,17 +138,17 @@ export function TwoFactorCard() {
         ) : status?.enabled ? (
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
             <div className="flex items-start gap-3">
-              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" aria-hidden="true" />
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-500" aria-hidden="true" />
               <div className="space-y-1 text-xs">
-                <div className="font-semibold text-emerald-200">
+                <div className="font-semibold text-[var(--hp-text-strong)]">
                   Two-factor authentication is active on your account
                 </div>
-                <div className="text-slate-400">
+                <div className="text-[var(--hp-text-secondary)]">
                   {status.verified_at
-                    ? `Verified on ${new Date(status.verified_at).toLocaleString()}`
+                    ? `Verified ${formatRelativeDate(status.verified_at)}`
                     : 'Verified'}
                   {' · '}
-                  <span className="font-mono text-slate-200">
+                  <span className="hp-num font-mono font-medium text-[var(--hp-text-strong)]">
                     {status.recovery_codes_remaining}
                   </span>{' '}
                   single-use recovery code{status.recovery_codes_remaining === 1 ? '' : 's'} remaining
@@ -164,9 +171,9 @@ export function TwoFactorCard() {
             </Button>
           </div>
         ) : setupData ? (
-          <div className="space-y-4 rounded-xl border border-sky-500/30 bg-slate-950/60 p-4">
-            <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-amber-200">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <div className="space-y-4 rounded-xl border border-[var(--hp-border-strong)] bg-[var(--hp-elevated)] p-5">
+            <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 p-3 text-xs text-[var(--hp-text)]">
+              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
               <span>
                 Store your base32 secret and 8 single-use recovery codes securely now. They are
                 returned <strong>once</strong> over a <code>no-store</code> response.
@@ -187,16 +194,14 @@ export function TwoFactorCard() {
             </div>
 
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                  Single-Use Recovery Codes ({setupData.recovery_codes.length})
-                </span>
-              </div>
+              <span className="text-xs font-medium text-[var(--hp-text-secondary)]">
+                Single-Use Recovery Codes ({setupData.recovery_codes.length})
+              </span>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {setupData.recovery_codes.map((code) => (
                   <code
                     key={code}
-                    className="rounded-md border border-slate-800 bg-slate-900/90 px-2.5 py-1.5 text-center font-mono text-xs text-slate-200"
+                    className="rounded-lg border border-[var(--hp-border)] bg-[var(--hp-surface)] px-2.5 py-1.5 text-center font-mono text-xs text-[var(--hp-text-strong)]"
                   >
                     {code}
                   </code>
@@ -211,12 +216,12 @@ export function TwoFactorCard() {
 
             <form
               onSubmit={handleVerifySubmit}
-              className="flex flex-wrap items-end gap-3 border-t border-slate-800/90 pt-4"
+              className="flex flex-wrap items-end gap-3 border-t border-[var(--hp-border)] pt-4"
             >
               <div className="min-w-[200px] flex-1 space-y-1.5">
                 <label
                   htmlFor="totp-verify-code"
-                  className="block text-xs font-medium text-slate-300"
+                  className="block text-xs font-medium text-[var(--hp-text)]"
                 >
                   Enter 6-digit verification code from your authenticator app
                 </label>
@@ -230,7 +235,7 @@ export function TwoFactorCard() {
                   placeholder="123456"
                   value={verifyCode}
                   onChange={(e) => setVerifyCode(e.target.value)}
-                  className="w-full max-w-xs rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm tracking-widest text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                  className={`${INPUT_CLASS} max-w-xs tracking-widest`}
                 />
               </div>
               <div className="flex items-center gap-2">
@@ -258,12 +263,12 @@ export function TwoFactorCard() {
             </form>
           </div>
         ) : (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800/90 bg-slate-950/40 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--hp-border)] bg-[var(--hp-elevated)] p-4">
             <div className="space-y-1 text-xs">
-              <div className="font-semibold text-slate-200">
+              <div className="font-semibold text-[var(--hp-text-strong)]">
                 Two-factor authentication is currently disabled
               </div>
-              <p className="text-slate-400">
+              <p className="text-[var(--hp-text-secondary)]">
                 Generate a TOTP secret and 8 single-use recovery codes compatible with 1Password,
                 Google Authenticator, Authy, and Bitwarden.
               </p>
@@ -335,7 +340,10 @@ export function TwoFactorCard() {
           </div>
 
           <div className="space-y-1.5">
-            <label htmlFor="disable-2fa-input" className="block text-xs font-medium text-slate-300">
+            <label
+              htmlFor="disable-2fa-input"
+              className="block text-xs font-medium text-[var(--hp-text)]"
+            >
               {disableMode === 'totp' ? 'Authenticator 6-Digit Code' : 'Single-Use Recovery Code'}
             </label>
             <input
@@ -346,7 +354,7 @@ export function TwoFactorCard() {
               placeholder={disableMode === 'totp' ? '123456' : 'XXXX-XXXX'}
               value={disableCode}
               onChange={(e) => setDisableCode(e.target.value)}
-              className="w-full rounded-lg border border-slate-700/80 bg-slate-950 px-3 py-2 font-mono text-sm text-slate-100 placeholder:text-slate-500 focus:border-rose-500 focus:outline-none"
+              className={INPUT_CLASS}
             />
           </div>
         </form>
