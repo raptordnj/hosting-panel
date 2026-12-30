@@ -38,7 +38,7 @@ export function ObservabilityPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-slate-50">
             Observability, Live Logs &amp; Alerting

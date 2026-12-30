@@ -7,7 +7,7 @@ import {
   type UseMutationResult,
 } from '@tanstack/react-query';
 import { ApiError } from './api';
-import type { MetricsWindow, RoleBindingFilter } from './types';
+import type { AuditLogFilter, MetricsWindow, RoleBindingFilter } from './types';
 
 /**
  * Canonical TanStack Query keys aligned with backend cache key namespaces.
@@ -17,6 +17,8 @@ export const queryKeys = {
     session: ['auth', 'session'] as const,
     tokens: ['auth', 'tokens'] as const,
     audit: ['auth', 'audit'] as const,
+    auditFiltered: (filter?: AuditLogFilter) =>
+      filter ? (['auth', 'audit', filter] as const) : (['auth', 'audit'] as const),
   },
   tenancy: {
     zones: ['tenancy', 'zones'] as const,

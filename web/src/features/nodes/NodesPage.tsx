@@ -136,7 +136,7 @@ function NodesAdminWorkspace() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-slate-50">
             Nodes &amp; Drift Reconciliation
@@ -147,7 +147,7 @@ function NodesAdminWorkspace() {
           </p>
         </div>
 
-        <span className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-400">
+        <span className="hp-num rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 font-mono text-xs text-slate-300">
           {nodes.length} Enrolled Node{nodes.length === 1 ? '' : 's'}
         </span>
       </div>

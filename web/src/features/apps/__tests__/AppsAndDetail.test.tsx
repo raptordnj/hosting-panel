@@ -493,7 +493,7 @@ describe('AppsPage & AppDetailPage', () => {
     expect(await screen.findByText(/wf-promote-1/i)).toBeInTheDocument();
   });
 
-  it('renders AppDetailPage integrating ProcessControlCard, SecretsEditorCard, StagingPanel, and DeploymentsPanel', async () => {
+  it('renders 12-tab AppDetailPage integrating Overview, Secrets, Deployments, Security, and lazy Wave 3 module tabs', async () => {
     const fetchMock = vi.fn<typeof fetch>(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url === '/api/v1/apps/app-direct') return jsonResponse(appZoneDirect);
@@ -516,11 +516,82 @@ describe('AppsPage & AppDetailPage', () => {
       if (url === '/api/v1/apps/app-direct/workflows') {
         return jsonResponse({ items: [] });
       }
+      if (url.startsWith('/api/v1/apps/app-direct/files')) {
+        return jsonResponse({
+          path: '',
+          entries: [
+            {
+              name: 'index.php',
+              rel_path: 'index.php',
+              is_dir: false,
+              is_symlink: false,
+              size_bytes: 256,
+              mode_octal: '0644',
+              mode: 0o644,
+              uid: 1000,
+              gid: 1000,
+              mod_time: '2026-12-30T08:00:00Z',
+              writable: true,
+            },
+          ],
+        });
+      }
+      if (url.startsWith('/api/v1/apps/app-direct/access/accounts')) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.startsWith('/api/v1/apps/app-direct/access/ssh-keys')) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.startsWith('/api/v1/apps/app-direct/access/sessions')) {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/v1/apps/app-direct/certificates') {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/v1/apps/app-direct/redirects') {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/v1/apps/app-direct/nginx') {
+        return jsonResponse({
+          app_id: 'app-direct',
+          http2_enabled: true,
+          http3_enabled: false,
+          gzip_enabled: true,
+          brotli_enabled: false,
+          websocket_enabled: true,
+          grpc_enabled: false,
+          fastcgi_cache_enabled: false,
+          cache_ttl_seconds: 60,
+          rate_limit_rps: 0,
+          client_max_body_mb: 64,
+          custom_directives: '',
+          updated_at: '2026-12-30T08:00:00Z',
+        });
+      }
+      if (url === '/api/v1/apps/app-direct/databases') {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/v1/apps/app-direct/cron') {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/v1/apps/app-direct/backups/policy') {
+        return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+      }
+      if (url === '/api/v1/apps/app-direct/backups') {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/v1/backup-targets') {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/v1/apps/app-direct/security/rules') {
+        return jsonResponse({ app_id: 'app-direct', rules: [] });
+      }
       return jsonResponse({ type: 'about:blank', title: 'Not Found', status: 404 }, 404);
     });
     vi.stubGlobal('fetch', fetchMock);
 
     const queryClient = createQueryClient();
+    const user = userEvent.setup();
     render(
       <QueryClientProvider client={queryClient}>
         <ScopeProvider
@@ -535,11 +606,85 @@ describe('AppsPage & AppDetailPage', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Acme Portal' })).toBeInTheDocument();
+
+    // Verify all 12 tabs render in the Site Control Deck
+    const tabLabels = [
+      'Overview',
+      'File Manager',
+      'SSH & FTP',
+      'Deployments',
+      'Env & Secrets',
+      'Domains & SSL',
+      'Nginx & Cache',
+      'Databases',
+      'Cron & Workers',
+      'Backups',
+      'Security',
+      'Logs & Metrics',
+    ];
+    for (const label of tabLabels) {
+      expect(screen.getByRole('tab', { name: label })).toBeInTheDocument();
+    }
+
+    // Overview tab integrates ProcessControlCard + StagingPanel
     expect(
       await within(screen.getByRole('region', { name: /process supervision/i })).findByText('9012'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: /encrypted secrets/i })).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: /deployments & rollback/i })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /staging & promotion/i })).toBeInTheDocument();
+
+    // File Manager tab loads real lazy FileManagerView
+    await user.click(screen.getByRole('tab', { name: 'File Manager' }));
+    expect(await screen.findByText('index.php')).toBeInTheDocument();
+
+    // SSH & FTP tab loads real lazy AccessManagerView
+    await user.click(screen.getByRole('tab', { name: 'SSH & FTP' }));
+    expect(await screen.findByRole('button', { name: /new account/i })).toBeInTheDocument();
+
+    // Deployments tab integrates DeploymentsPanel + StagingPanel
+    await user.click(screen.getByRole('tab', { name: 'Deployments' }));
+    expect(
+      await screen.findByRole('region', { name: /deployments & rollback/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /staging & promotion/i })).toBeInTheDocument();
+
+    // Env & Secrets tab integrates SecretsEditorCard
+    await user.click(screen.getByRole('tab', { name: 'Env & Secrets' }));
+    expect(await screen.findByRole('region', { name: /encrypted secrets/i })).toBeInTheDocument();
+
+    // Domains & SSL tab loads real lazy DomainsAndSSLView
+    await user.click(screen.getByRole('tab', { name: 'Domains & SSL' }));
+    expect(
+      (await screen.findAllByRole('button', { name: /issue let's encrypt acme/i })).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // Nginx & Cache tab loads real lazy NginxStudioView
+    await user.click(screen.getByRole('tab', { name: 'Nginx & Cache' }));
+    expect(
+      await screen.findByRole('button', { name: /test config \(nginx -t\)/i }),
+    ).toBeInTheDocument();
+
+    // Databases tab loads real lazy DatabasesView
+    await user.click(screen.getByRole('tab', { name: 'Databases' }));
+    expect(
+      (await screen.findAllByRole('button', { name: /provision database/i })).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // Cron & Workers tab loads real lazy CronJobsView
+    await user.click(screen.getByRole('tab', { name: 'Cron & Workers' }));
+    expect(
+      (await screen.findAllByRole('button', { name: /new cron job/i })).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // Backups tab loads real lazy BackupsView
+    await user.click(screen.getByRole('tab', { name: 'Backups' }));
+    expect(
+      (await screen.findAllByRole('button', { name: /backup now/i })).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // Security tab loads real lazy SiteSecurityView
+    await user.click(screen.getByRole('tab', { name: 'Security' }));
+    expect(
+      (await screen.findAllByRole('button', { name: /add security rule/i })).length,
+    ).toBeGreaterThanOrEqual(1);
   });
 });

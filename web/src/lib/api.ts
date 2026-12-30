@@ -553,6 +553,48 @@ export const api = {
     },
   },
 
+  audit: {
+    async list(filter: AuditLogFilter = {}): Promise<AuditLog[]> {
+      const q = buildQuery({
+        actor_user_id: filter.actor_user_id,
+        action: filter.action,
+        resource_type: filter.resource_type,
+        limit: filter.limit,
+        offset: filter.offset,
+      });
+      const res = await apiRequest<ItemsResponse<AuditLog>>(`/api/v1/audit${q}`, {
+        method: 'GET',
+        noStore: true,
+      });
+      return res.items ?? [];
+    },
+  },
+
+  tokens: {
+    async list(): Promise<APIToken[]> {
+      const res = await apiRequest<ItemsResponse<APIToken>>('/api/v1/auth/tokens', {
+        method: 'GET',
+        noStore: true,
+      });
+      return res.items ?? [];
+    },
+
+    create(req: CreateAPITokenRequest): Promise<CreateAPITokenResponse> {
+      return apiRequest<CreateAPITokenResponse>('/api/v1/auth/tokens', {
+        method: 'POST',
+        body: req,
+        noStore: true,
+      });
+    },
+
+    revoke(tokenId: string): Promise<void> {
+      return apiRequest<void>(`/api/v1/auth/tokens/${enc(tokenId)}`, {
+        method: 'DELETE',
+        noStore: true,
+      });
+    },
+  },
+
   tenancy: {
     async listZones(): Promise<Zone[]> {
       const res = await apiRequest<ItemsResponse<Zone>>('/api/v1/zones');
@@ -649,6 +691,11 @@ export const api = {
   },
 
   nodes: {
+    async list(): Promise<NodeInfo[]> {
+      const res = await apiRequest<NodesListResponse>('/api/v1/nodes');
+      return res.nodes ?? [];
+    },
+
     async listNodes(): Promise<NodeInfo[]> {
       const res = await apiRequest<NodesListResponse>('/api/v1/nodes');
       return res.nodes ?? [];

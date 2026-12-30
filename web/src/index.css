@@ -1,8 +1,169 @@
 @import "tailwindcss";
 
+/* ============================================================================
+   Hosting Panel Design System — Layered Dark-First + Full Light Theme
+   Inspired by Linear, CloudPanel, and Plesk Obsidian.
+   ============================================================================ */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Core layered surfaces */
+  --hp-canvas: #090d16;
+  --hp-surface: #101726;
+  --hp-elevated: #162033;
+  --hp-subtle: #1c2940;
+  --hp-header: rgba(9, 13, 22, 0.86);
+  --hp-sidebar: #0c1220;
+
+  /* Hairline borders */
+  --hp-border: rgba(148, 163, 184, 0.14);
+  --hp-border-strong: rgba(148, 163, 184, 0.24);
+  --hp-ring: rgba(56, 189, 248, 0.35);
+
+  /* Typography */
+  --hp-text: #f1f5f9;
+  --hp-text-secondary: #94a3b8;
+  --hp-text-muted: #64748b;
+
+  /* Brand & semantic accents */
+  --hp-accent: #38bdf8;
+  --hp-accent-hover: #7dd3fc;
+  --hp-accent-indigo: #818cf8;
+  --hp-accent-emerald: #34d399;
+  --hp-accent-amber: #fbbf24;
+  --hp-accent-rose: #fb7185;
+
+  /* Elevation shadows */
+  --hp-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --hp-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+  --hp-shadow-overlay: 0 24px 64px -12px rgba(0, 0, 0, 0.78);
+
+  /* Align Tailwind slate tokens cleanly to our layered dark palette */
+  --color-slate-950: #090d16;
+  --color-slate-900: #101726;
+  --color-slate-800: #162033;
+  --color-slate-700: #25344f;
+  --color-slate-600: #3a4c6b;
+  --color-slate-500: #64748b;
+  --color-slate-400: #94a3b8;
+  --color-slate-300: #cbd5e1;
+  --color-slate-200: #e2e8f0;
+  --color-slate-100: #f1f5f9;
+  --color-slate-50: #f8fafc;
+
+  /* Scrollbar */
+  --hp-scroll-track: #0c1220;
+  --hp-scroll-thumb: #24334d;
+  --hp-scroll-thumb-hover: #364b70;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Crisp layered light surfaces */
+  --hp-canvas: #f3f6fb;
+  --hp-surface: #ffffff;
+  --hp-elevated: #f8fafd;
+  --hp-subtle: #edf2f9;
+  --hp-header: rgba(255, 255, 255, 0.88);
+  --hp-sidebar: #fbfcfe;
+
+  /* Crisp hairline borders */
+  --hp-border: rgba(15, 23, 42, 0.09);
+  --hp-border-strong: rgba(15, 23, 42, 0.17);
+  --hp-ring: rgba(2, 132, 199, 0.3);
+
+  /* Deep slate ink typography */
+  --hp-text: #0f172a;
+  --hp-text-secondary: #475569;
+  --hp-text-muted: #64748b;
+
+  /* Vibrant light-mode accents (WCAG-AA contrast) */
+  --hp-accent: #0284c7;
+  --hp-accent-hover: #0369a1;
+  --hp-accent-indigo: #4f46e5;
+  --hp-accent-emerald: #059669;
+  --hp-accent-amber: #d97706;
+  --hp-accent-rose: #e11d48;
+
+  /* Clean light shadows */
+  --hp-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --hp-shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06), 0 4px 16px -6px rgba(15, 23, 42, 0.06);
+  --hp-shadow-overlay: 0 24px 60px -12px rgba(15, 23, 42, 0.22);
+
+  /* Invert Tailwind slate & alert shade variables smoothly so EVERY page & wizard step looks native in light mode */
+  --color-slate-950: #f3f6fb;
+  --color-slate-900: #ffffff;
+  --color-slate-800: #e5ebf4;
+  --color-slate-700: #cbd5e1;
+  --color-slate-600: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-400: #475569;
+  --color-slate-300: #334155;
+  --color-slate-200: #1e293b;
+  --color-slate-100: #0f172a;
+  --color-slate-50: #090d16;
+
+  /* Accessible semantic tones in light mode */
+  --color-sky-950: #f0f9ff;
+  --color-sky-900: #e0f2fe;
+  --color-sky-500: #0284c7;
+  --color-sky-400: #0284c7;
+  --color-sky-300: #0369a1;
+  --color-sky-200: #075985;
+  --color-sky-100: #0c4a6e;
+
+  --color-indigo-950: #eef2ff;
+  --color-indigo-900: #e0e7ff;
+  --color-indigo-400: #4f46e5;
+  --color-indigo-300: #4338ca;
+  --color-indigo-200: #3730a3;
+
+  --color-violet-950: #f5f3ff;
+  --color-violet-400: #7c3aed;
+  --color-violet-300: #6d28d9;
+
+  --color-emerald-950: #ecfdf5;
+  --color-emerald-900: #d1fae5;
+  --color-emerald-500: #059669;
+  --color-emerald-400: #059669;
+  --color-emerald-300: #047857;
+  --color-emerald-200: #065f46;
+  --color-emerald-100: #064e3b;
+
+  --color-teal-950: #f0fdfa;
+  --color-teal-900: #ccfbf1;
+  --color-teal-500: #0d9488;
+  --color-teal-400: #0d9488;
+  --color-teal-300: #0f766e;
+  --color-teal-200: #115e59;
+
+  --color-amber-950: #fffbeb;
+  --color-amber-900: #fef3c7;
+  --color-amber-500: #d97706;
+  --color-amber-400: #d97706;
+  --color-amber-300: #b45309;
+  --color-amber-200: #92400e;
+  --color-amber-100: #78350f;
+
+  --color-rose-950: #fff1f2;
+  --color-rose-900: #ffe4e6;
+  --color-rose-500: #e11d48;
+  --color-rose-400: #e11d48;
+  --color-rose-300: #be123c;
+  --color-rose-200: #9f1239;
+  --color-rose-100: #881337;
+
+  /* Scrollbar */
+  --hp-scroll-track: #edf2f9;
+  --hp-scroll-thumb: #cbd5e1;
+  --hp-scroll-thumb-hover: #94a3b8;
+}
+
 @layer base {
   :root {
-    color-scheme: dark;
     font-family:
       "Inter",
       ui-sans-serif,
@@ -17,8 +178,16 @@
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #020617;
-    color: #f1f5f9;
+    background-color: var(--hp-canvas);
+    color: var(--hp-text);
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.015em;
   }
 
   code,
@@ -32,24 +201,109 @@
       Monaco,
       Consolas,
       monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  table,
+  td,
+  th {
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Custom sleek scrollbars for dark ops control plane */
+/* Tabular numerals helper for all KPIs, ports, resource bars, and timestamps */
+.hp-num,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Semantic surface classes */
+.hp-canvas {
+  background-color: var(--hp-canvas);
+  color: var(--hp-text);
+}
+
+.hp-surface {
+  background-color: var(--hp-surface);
+  border: 1px solid var(--hp-border);
+  box-shadow: var(--hp-shadow-card);
+}
+
+.hp-elevated {
+  background-color: var(--hp-elevated);
+  border: 1px solid var(--hp-border);
+}
+
+/* Keep terminal / log / code output surfaces crisp dark even in light mode */
+.hp-terminal {
+  --color-slate-950: #090d16;
+  --color-slate-900: #101726;
+  --color-slate-800: #162033;
+  --color-slate-700: #25344f;
+  --color-slate-500: #64748b;
+  --color-slate-400: #94a3b8;
+  --color-slate-300: #cbd5e1;
+  --color-slate-200: #e2e8f0;
+  --color-slate-100: #f1f5f9;
+  --color-sky-300: #7dd3fc;
+  --color-rose-300: #fda4af;
+  --color-emerald-300: #6ee7b7;
+  --color-amber-300: #fcd34d;
+  background-color: #0b1120;
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+/* Subtle dot-grid background for auth & header accent bands */
+.hp-bg-grid {
+  background-image: radial-gradient(var(--hp-border-strong) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+/* Crisp motion keyframes */
+@keyframes hp-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes hp-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.hp-animate-fade {
+  animation: hp-fade-in 150ms ease-out;
+}
+
+.hp-animate-slide-up {
+  animation: hp-slide-up 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Custom sleek scrollbars adapting to dark & light mode */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0f172a;
+  background: var(--hp-scroll-track);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 4px;
+  background: var(--hp-scroll-thumb);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: var(--hp-scroll-thumb-hover);
 }

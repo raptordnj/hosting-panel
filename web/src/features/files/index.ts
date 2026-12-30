@@ -1,0 +1,36 @@
+export { FileManagerView, type FileManagerViewProps } from './FileManagerView';
+export { CodeEditorModal, type CodeEditorModalProps } from './CodeEditorModal';
+export { ChmodModal, type ChmodModalProps } from './ChmodModal';
+export { UploadDropzone, type UploadDropzoneProps } from './UploadDropzone';
+export {
+  filesApi,
+  triggerBlobDownload,
+  DEFAULT_MAX_READ_BYTES,
+  MAX_UPLOAD_BYTES,
+  MAX_DOWNLOAD_BYTES,
+  FORBIDDEN_MODE_MASK,
+  MAX_PERM_MODE,
+  type ArchiveFormat,
+  type ChmodEntriesRequest,
+  type ChmodEntriesResponse,
+  type CompressEntriesRequest,
+  type CompressEntriesResponse,
+  type CopyEntryRequest,
+  type CopyEntryResponse,
+  type CreateEntryRequest,
+  type DeleteEntriesRequest,
+  type DeleteEntriesResponse,
+  type DownloadFileResponse,
+  type ExtractArchiveRequest,
+  type ExtractArchiveResponse,
+  type FileContentResponse,
+  type FileEntry,
+  type ListDirectoryResponse,
+  type MoveEntryRequest,
+  type SearchFilesParams,
+  type SearchFilesResponse,
+  type SearchMatch,
+  type UploadFileOptions,
+  type WriteFileRequest,
+  type WriteFileResponse,
+} from './filesApi';

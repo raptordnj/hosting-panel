@@ -22,6 +22,45 @@ service NodeAgentService {
   rpc StreamLogs(StreamLogsRequest) returns (stream LogChunk);
   rpc CheckDrift(CheckDriftRequest) returns (CheckDriftResponse);
   rpc RunHostRuntimeCommand(RunHostRuntimeCommandRequest) returns (RunHostRuntimeCommandResponse);
+
+  // --- File Manager RPCs (15-26) ---
+  rpc ListDirectory(ListDirectoryRequest) returns (ListDirectoryResponse);
+  rpc StatEntry(StatEntryRequest) returns (StatEntryResponse);
+  rpc ReadFile(ReadFileRequest) returns (ReadFileResponse);
+  rpc WriteFileAtomic(WriteFileAtomicRequest) returns (WriteFileAtomicResponse);
+  rpc CreateEntry(CreateEntryRequest) returns (CreateEntryResponse);
+  rpc MoveEntry(MoveEntryRequest) returns (MoveEntryResponse);
+  rpc CopyEntry(CopyEntryRequest) returns (CopyEntryResponse);
+  rpc DeleteEntries(DeleteEntriesRequest) returns (DeleteEntriesResponse);
+  rpc ChmodEntries(ChmodEntriesRequest) returns (ChmodEntriesResponse);
+  rpc CompressEntries(CompressEntriesRequest) returns (CompressEntriesResponse);
+  rpc ExtractArchiveFile(ExtractArchiveFileRequest) returns (ExtractArchiveFileResponse);
+  rpc SearchFiles(SearchFilesRequest) returns (SearchFilesResponse);
+
+  // --- Access & Terminal RPCs (27-32) ---
+  rpc SyncAccessAccount(SyncAccessAccountRequest) returns (SyncAccessAccountResponse);
+  rpc DeleteAccessAccount(DeleteAccessAccountRequest) returns (DeleteAccessAccountResponse);
+  rpc SyncSSHKeys(SyncSSHKeysRequest) returns (SyncSSHKeysResponse);
+  rpc ListActiveAccessSessions(ListActiveAccessSessionsRequest) returns (ListActiveAccessSessionsResponse);
+  rpc KickAccessSession(KickAccessSessionRequest) returns (KickAccessSessionResponse);
+  rpc OpenTerminalStream(stream TerminalInput) returns (stream TerminalOutput);
+
+  // --- Ops RPCs: Cron, Databases, Backups, Security, Host Services (33-47) ---
+  rpc ApplyCronUnit(ApplyCronUnitRequest) returns (ApplyCronUnitResponse);
+  rpc RemoveCronUnit(RemoveCronUnitRequest) returns (RemoveCronUnitResponse);
+  rpc RunCronNow(RunCronNowRequest) returns (RunCronNowResponse);
+  rpc ProvisionDatabase(ProvisionDatabaseRequest) returns (ProvisionDatabaseResponse);
+  rpc DropDatabase(DropDatabaseRequest) returns (DropDatabaseResponse);
+  rpc DumpDatabase(DumpDatabaseRequest) returns (DumpDatabaseResponse);
+  rpc RestoreDatabase(RestoreDatabaseRequest) returns (RestoreDatabaseResponse);
+  rpc CreateAppBackup(CreateAppBackupRequest) returns (CreateAppBackupResponse);
+  rpc RestoreAppBackup(RestoreAppBackupRequest) returns (RestoreAppBackupResponse);
+  rpc ApplyFirewallRule(ApplyFirewallRuleRequest) returns (ApplyFirewallRuleResponse);
+  rpc DeleteFirewallRule(DeleteFirewallRuleRequest) returns (DeleteFirewallRuleResponse);
+  rpc ListFail2BanJails(ListFail2BanJailsRequest) returns (ListFail2BanJailsResponse);
+  rpc UnbanIP(UnbanIPRequest) returns (UnbanIPResponse);
+  rpc ListHostServices(ListHostServicesRequest) returns (ListHostServicesResponse);
+  rpc ManageHostService(ManageHostServiceRequest) returns (ManageHostServiceResponse);
 }
 
 // --- Shared Resource, Hardening & Upstream Types ---
@@ -450,4 +489,685 @@ message RunHostRuntimeCommandResponse {
   int32 exit_code = 1;
   string stdout = 2;
   string stderr = 3;
+}
+
+// =============================================================================
+// FILE MANAGER RPCS (15-26)
+// =============================================================================
+
+enum ArchiveFormat {
+  ARCHIVE_FORMAT_UNSPECIFIED = 0;
+  ARCHIVE_FORMAT_ZIP = 1;
+  ARCHIVE_FORMAT_TAR_GZ = 2;
+}
+
+message FileEntry {
+  string name = 1;
+  string rel_path = 2;
+  bool is_dir = 3;
+  bool is_symlink = 4;
+  int64 size_bytes = 5;
+  string mode_octal = 6;
+  uint32 mode = 7;
+  int32 uid = 8;
+  int32 gid = 9;
+  int64 mod_time_unix_ms = 10;
+  string mime_type = 11;
+  bool writable = 12;
+  string sha256 = 13;
+  string symlink_target = 14;
+}
+
+// --- 15. ListDirectory ---
+
+message ListDirectoryRequest {
+  string app_id = 1;
+  string rel_path = 2;
+  bool show_hidden = 3;
+}
+
+message ListDirectoryResponse {
+  string rel_path = 1;
+  repeated FileEntry entries = 2;
+}
+
+// --- 16. StatEntry ---
+
+message StatEntryRequest {
+  string app_id = 1;
+  string rel_path = 2;
+}
+
+message StatEntryResponse {
+  FileEntry entry = 1;
+}
+
+// --- 17. ReadFile ---
+
+message ReadFileRequest {
+  string app_id = 1;
+  string rel_path = 2;
+  int64 max_bytes = 3;
+  int64 offset = 4;
+}
+
+message ReadFileResponse {
+  bytes content = 1;
+  int64 total_size_bytes = 2;
+  bool truncated = 3;
+  bool is_binary = 4;
+  string mime_type = 5;
+  string sha256 = 6;
+  int64 mod_time_unix_ms = 7;
+}
+
+// --- 18. WriteFileAtomic ---
+
+message WriteFileAtomicRequest {
+  string app_id = 1;
+  string rel_path = 2;
+  bytes content = 3;
+  bool create_backup = 4;
+  uint32 mode = 5;
+  int32 uid = 6;
+  int32 gid = 7;
+  string expected_sha256 = 8;
+}
+
+message WriteFileAtomicResponse {
+  string rel_path = 1;
+  int64 size_bytes = 2;
+  string sha256 = 3;
+  string backup_rel_path = 4;
+  int64 mod_time_unix_ms = 5;
+}
+
+// --- 19. CreateEntry ---
+
+message CreateEntryRequest {
+  string app_id = 1;
+  string rel_path = 2;
+  bool is_dir = 3;
+  uint32 mode = 4;
+  int32 uid = 5;
+  int32 gid = 6;
+}
+
+message CreateEntryResponse {
+  FileEntry entry = 1;
+}
+
+// --- 20. MoveEntry ---
+
+message MoveEntryRequest {
+  string app_id = 1;
+  string src_rel_path = 2;
+  string dst_rel_path = 3;
+  bool overwrite = 4;
+}
+
+message MoveEntryResponse {
+  FileEntry entry = 1;
+}
+
+// --- 21. CopyEntry ---
+
+message CopyEntryRequest {
+  string app_id = 1;
+  string src_rel_path = 2;
+  string dst_rel_path = 3;
+  int32 uid = 4;
+  int32 gid = 5;
+}
+
+message CopyEntryResponse {
+  FileEntry entry = 1;
+  int64 bytes_copied = 2;
+  int32 files_copied = 3;
+}
+
+// --- 22. DeleteEntries ---
+
+message DeleteEntriesRequest {
+  string app_id = 1;
+  repeated string rel_paths = 2;
+  bool permanent = 3;
+}
+
+message DeleteEntriesResponse {
+  int32 deleted_count = 1;
+  repeated string trashed_ids = 2;
+}
+
+// --- 23. ChmodEntries ---
+
+message ChmodEntriesRequest {
+  string app_id = 1;
+  repeated string rel_paths = 2;
+  uint32 mode = 3;
+  bool recursive = 4;
+}
+
+message ChmodEntriesResponse {
+  int32 updated_count = 1;
+}
+
+// --- 24. CompressEntries ---
+
+message CompressEntriesRequest {
+  string app_id = 1;
+  repeated string rel_paths = 2;
+  string dst_archive_rel_path = 3;
+  ArchiveFormat format = 4;
+  int32 uid = 5;
+  int32 gid = 6;
+}
+
+message CompressEntriesResponse {
+  string archive_rel_path = 1;
+  int64 size_bytes = 2;
+  string sha256 = 3;
+  int32 entry_count = 4;
+}
+
+// --- 25. ExtractArchiveFile ---
+
+message ExtractArchiveFileRequest {
+  string app_id = 1;
+  string archive_rel_path = 2;
+  string dst_dir_rel_path = 3;
+  int32 uid = 4;
+  int32 gid = 5;
+  int64 max_total_bytes = 6;
+}
+
+message ExtractArchiveFileResponse {
+  string dst_dir_rel_path = 1;
+  int32 extracted_count = 2;
+  int64 total_bytes = 3;
+}
+
+// --- 26. SearchFiles ---
+
+message SearchFilesRequest {
+  string app_id = 1;
+  string rel_path = 2;
+  string query = 3;
+  bool search_content = 4;
+  int32 max_results = 5;
+  bool case_sensitive = 6;
+}
+
+message FileSearchMatch {
+  FileEntry entry = 1;
+  int32 line_number = 2;
+  string line_snippet = 3;
+}
+
+message SearchFilesResponse {
+  repeated FileSearchMatch matches = 1;
+  bool truncated = 2;
+}
+
+// =============================================================================
+// ACCESS & TERMINAL RPCS (27-32)
+// =============================================================================
+
+enum AccessProtocol {
+  ACCESS_PROTOCOL_UNSPECIFIED = 0;
+  ACCESS_PROTOCOL_SFTP = 1;
+  ACCESS_PROTOCOL_SSH = 2;
+  ACCESS_PROTOCOL_FTPS = 3;
+  ACCESS_PROTOCOL_SFTP_FTPS = 4;
+}
+
+// --- 27. SyncAccessAccount ---
+
+message SyncAccessAccountRequest {
+  string app_id = 1;
+  string account_id = 2;
+  string username = 3;
+  AccessProtocol protocol = 4;
+  string home_subpath = 5;
+  bool read_only = 6;
+  string password_hash = 7;
+  repeated string ip_allowlist = 8;
+  int32 quota_mb = 9;
+  bool enabled = 10;
+  int32 uid = 11;
+  int32 gid = 12;
+  bool password_auth_enabled = 13;
+  string short_id = 14;
+}
+
+message SyncAccessAccountResponse {
+  string username = 1;
+  string resolved_home_dir = 2;
+  bool ssh_reloaded = 3;
+  bool ftp_reloaded = 4;
+  string config_sha256 = 5;
+}
+
+// --- 28. DeleteAccessAccount ---
+
+message DeleteAccessAccountRequest {
+  string app_id = 1;
+  string account_id = 2;
+  string username = 3;
+  AccessProtocol protocol = 4;
+}
+
+message DeleteAccessAccountResponse {
+  bool deleted = 1;
+  bool ssh_reloaded = 2;
+  bool ftp_reloaded = 3;
+}
+
+// --- 29. SyncSSHKeys ---
+
+message SSHAuthorizedKey {
+  string id = 1;
+  string label = 2;
+  string public_key = 3;
+  string fingerprint_sha256 = 4;
+  string key_type = 5;
+}
+
+message SyncSSHKeysRequest {
+  string app_id = 1;
+  string account_id = 2;
+  string username = 3;
+  string home_dir = 4;
+  int32 uid = 5;
+  int32 gid = 6;
+  repeated SSHAuthorizedKey keys = 7;
+}
+
+message SyncSSHKeysResponse {
+  string authorized_keys_path = 1;
+  int32 key_count = 2;
+  string sha256 = 3;
+}
+
+// --- 30. ListActiveAccessSessions ---
+
+message ActiveAccessSession {
+  string session_id = 1;
+  string username = 2;
+  AccessProtocol protocol = 3;
+  string remote_ip = 4;
+  int32 pid = 5;
+  int64 connected_since_unix_ms = 6;
+  string current_activity = 7;
+}
+
+message ListActiveAccessSessionsRequest {
+  string app_id = 1;
+  string username = 2;
+}
+
+message ListActiveAccessSessionsResponse {
+  repeated ActiveAccessSession sessions = 1;
+}
+
+// --- 31. KickAccessSession ---
+
+message KickAccessSessionRequest {
+  string app_id = 1;
+  string session_id = 2;
+  string username = 3;
+  int32 pid = 4;
+  AccessProtocol protocol = 5;
+}
+
+message KickAccessSessionResponse {
+  bool terminated = 1;
+  string message = 2;
+}
+
+// --- 32. OpenTerminalStream (bidirectional streaming) ---
+
+message TerminalInit {
+  string app_id = 1;
+  string username = 2;
+  int32 uid = 3;
+  int32 gid = 4;
+  string working_dir = 5;
+  uint32 cols = 6;
+  uint32 rows = 7;
+  int32 idle_timeout_seconds = 8;
+  map<string, string> env = 9;
+}
+
+message TerminalResize {
+  uint32 cols = 1;
+  uint32 rows = 2;
+}
+
+message TerminalInput {
+  oneof payload {
+    TerminalInit init = 1;
+    bytes stdin_data = 2;
+    TerminalResize resize = 3;
+    bool close = 4;
+  }
+}
+
+message TerminalOutput {
+  bytes stdout_data = 1;
+  bool exited = 2;
+  int32 exit_code = 3;
+  string error_message = 4;
+  string session_id = 5;
+  int64 timestamp_unix_ms = 6;
+}
+
+// =============================================================================
+// OPS RPCS: CRON, DATABASES, BACKUPS, SECURITY, HOST SERVICES (33-47)
+// =============================================================================
+
+// --- 33. ApplyCronUnit ---
+
+message ApplyCronUnitRequest {
+  string app_id = 1;
+  string short_id = 2;
+  string job_id = 3;
+  string name = 4;
+  string schedule = 5;
+  // Strict argv slice; shell invocation is forbidden.
+  repeated string command_argv = 6;
+  string working_dir = 7;
+  string username = 8;
+  string group_name = 9;
+  string environment_file = 10;
+  int32 timeout_seconds = 11;
+  int64 memory_max_mb = 12;
+  bool enabled = 13;
+}
+
+message ApplyCronUnitResponse {
+  string service_unit_name = 1;
+  string timer_unit_name = 2;
+  string on_calendar = 3;
+  string unit_sha256 = 4;
+  bool enabled = 5;
+}
+
+// --- 34. RemoveCronUnit ---
+
+message RemoveCronUnitRequest {
+  string app_id = 1;
+  string job_id = 2;
+}
+
+message RemoveCronUnitResponse {
+  bool removed = 1;
+}
+
+// --- 35. RunCronNow ---
+
+message RunCronNowRequest {
+  string app_id = 1;
+  string job_id = 2;
+  int32 timeout_seconds = 3;
+}
+
+message RunCronNowResponse {
+  int32 exit_code = 1;
+  string output = 2;
+  int64 started_at_unix_ms = 3;
+  int64 finished_at_unix_ms = 4;
+}
+
+// --- Database Shared Types ---
+
+enum DatabaseEngine {
+  DATABASE_ENGINE_UNSPECIFIED = 0;
+  DATABASE_ENGINE_POSTGRESQL = 1;
+  DATABASE_ENGINE_MYSQL = 2;
+  DATABASE_ENGINE_MARIADB = 3;
+  DATABASE_ENGINE_VALKEY = 4;
+  DATABASE_ENGINE_REDIS = 5;
+}
+
+// --- 36. ProvisionDatabase ---
+
+message ProvisionDatabaseRequest {
+  string app_id = 1;
+  DatabaseEngine engine = 2;
+  string database_name = 3;
+  string username = 4;
+  string password = 5;
+  string host = 6;
+  int32 port = 7;
+  string admin_dsn = 8;
+}
+
+message ProvisionDatabaseResponse {
+  string database_name = 1;
+  string username = 2;
+  string host = 3;
+  int32 port = 4;
+  bool created = 5;
+}
+
+// --- 37. DropDatabase ---
+
+message DropDatabaseRequest {
+  string app_id = 1;
+  DatabaseEngine engine = 2;
+  string database_name = 3;
+  string username = 4;
+  bool drop_user = 5;
+  string admin_dsn = 6;
+}
+
+message DropDatabaseResponse {
+  bool dropped = 1;
+}
+
+// --- 38. DumpDatabase ---
+
+message DumpDatabaseRequest {
+  string app_id = 1;
+  DatabaseEngine engine = 2;
+  string database_name = 3;
+  string username = 4;
+  string password = 5;
+  string host = 6;
+  int32 port = 7;
+  string output_path = 8;
+  bool gzip = 9;
+}
+
+message DumpDatabaseResponse {
+  string output_path = 1;
+  int64 size_bytes = 2;
+  string sha256 = 3;
+  int64 duration_ms = 4;
+}
+
+// --- 39. RestoreDatabase ---
+
+message RestoreDatabaseRequest {
+  string app_id = 1;
+  DatabaseEngine engine = 2;
+  string database_name = 3;
+  string username = 4;
+  string password = 5;
+  string host = 6;
+  int32 port = 7;
+  string input_path = 8;
+  string expected_sha256 = 9;
+}
+
+message RestoreDatabaseResponse {
+  bool restored = 1;
+  int64 duration_ms = 2;
+  string message = 3;
+}
+
+// --- Backup Shared Types ---
+
+message BackupDatabaseSpec {
+  DatabaseEngine engine = 1;
+  string database_name = 2;
+  string username = 3;
+  string password = 4;
+  string host = 5;
+  int32 port = 6;
+}
+
+message BackupS3Target {
+  string endpoint = 1;
+  string region = 2;
+  string bucket = 3;
+  string prefix = 4;
+  string access_key_id = 5;
+  string secret_access_key = 6;
+  bool force_path_style = 7;
+}
+
+// --- 40. CreateAppBackup ---
+
+message CreateAppBackupRequest {
+  string app_id = 1;
+  string snapshot_id = 2;
+  string app_dir = 3;
+  bool include_files = 4;
+  bool include_databases = 5;
+  repeated BackupDatabaseSpec databases = 6;
+  string local_dest_path = 7;
+  BackupS3Target s3_target = 8;
+  bytes encryption_key = 9;
+}
+
+message CreateAppBackupResponse {
+  string snapshot_id = 1;
+  string storage_path = 2;
+  int64 size_bytes = 3;
+  string sha256 = 4;
+  bool encrypted = 5;
+  int64 completed_at_unix_ms = 6;
+}
+
+// --- 41. RestoreAppBackup ---
+
+message RestoreAppBackupRequest {
+  string app_id = 1;
+  string snapshot_id = 2;
+  string storage_path = 3;
+  BackupS3Target s3_target = 4;
+  string target_app_dir = 5;
+  bool restore_files = 6;
+  bool restore_databases = 7;
+  repeated BackupDatabaseSpec databases = 8;
+  bytes encryption_key = 9;
+  string expected_sha256 = 10;
+  int32 uid = 11;
+  int32 gid = 12;
+}
+
+message RestoreAppBackupResponse {
+  bool restored = 1;
+  int32 files_restored = 2;
+  int32 databases_restored = 3;
+  int64 completed_at_unix_ms = 4;
+  string message = 5;
+}
+
+// --- 42. ApplyFirewallRule ---
+
+message ApplyFirewallRuleRequest {
+  string rule_id = 1;
+  string direction = 2;
+  string action = 3;
+  string protocol = 4;
+  string port_range = 5;
+  string source_cidr = 6;
+  string comment = 7;
+}
+
+message ApplyFirewallRuleResponse {
+  bool applied = 1;
+  string output = 2;
+}
+
+// --- 43. DeleteFirewallRule ---
+
+message DeleteFirewallRuleRequest {
+  string rule_id = 1;
+  string direction = 2;
+  string action = 3;
+  string protocol = 4;
+  string port_range = 5;
+  string source_cidr = 6;
+}
+
+message DeleteFirewallRuleResponse {
+  bool deleted = 1;
+  string output = 2;
+}
+
+// --- 44. ListFail2BanJails ---
+
+message Fail2BanJailInfo {
+  string name = 1;
+  int32 currently_failed = 2;
+  int32 total_failed = 3;
+  int32 currently_banned = 4;
+  int32 total_banned = 5;
+  repeated string banned_ips = 6;
+}
+
+message ListFail2BanJailsRequest {}
+
+message ListFail2BanJailsResponse {
+  bool available = 1;
+  repeated Fail2BanJailInfo jails = 2;
+}
+
+// --- 45. UnbanIP ---
+
+message UnbanIPRequest {
+  string jail = 1;
+  string ip_address = 2;
+}
+
+message UnbanIPResponse {
+  bool unbanned = 1;
+  string message = 2;
+}
+
+// --- 46. ListHostServices ---
+
+message HostServiceInfo {
+  string name = 1;
+  string unit_name = 2;
+  string load_state = 3;
+  string active_state = 4;
+  string sub_state = 5;
+  int32 main_pid = 6;
+  uint64 memory_current_bytes = 7;
+  int64 uptime_seconds = 8;
+  bool enabled = 9;
+  string description = 10;
+}
+
+message ListHostServicesRequest {}
+
+message ListHostServicesResponse {
+  repeated HostServiceInfo services = 1;
+}
+
+// --- 47. ManageHostService ---
+
+message ManageHostServiceRequest {
+  string name = 1;
+  ProcessAction action = 2;
+}
+
+message ManageHostServiceResponse {
+  HostServiceInfo service = 1;
+  string message = 2;
 }

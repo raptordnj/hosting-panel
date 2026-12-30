@@ -872,6 +872,7 @@ func (d *MemoryAgentDialer) Dial(ctx context.Context, nodeID string) (agentv1.No
 // FakeNodeAgentClient is a thread-safe in-memory implementation of agentv1.NodeAgentServiceClient
 // with per-RPC hooks and call counters for exhaustive fault-injection tests.
 type FakeNodeAgentClient struct {
+	agentv1.NodeAgentServiceClient
 	NodeID string
 
 	mu             sync.Mutex

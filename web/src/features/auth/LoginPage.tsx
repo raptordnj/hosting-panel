@@ -3,6 +3,7 @@ import { Lock, Mail, Server, ShieldCheck } from 'lucide-react';
 import { api } from '../../lib/api';
 import { queryKeys, useApiMutation } from '../../lib/queryClient';
 import { ErrorBanner } from '../../components/ErrorBanner';
+import { ThemeToggle } from '../../components/ui';
 
 export interface LoginPageProps {
   onLoginSuccess?: () => void;
@@ -27,15 +28,19 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-950 px-4 py-12">
+    <div className="hp-bg-grid relative flex min-h-screen items-center justify-center overflow-hidden bg-slate-950 px-4 py-12">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(14,165,233,0.14),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(99,102,241,0.10),_transparent_50%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(14,165,233,0.16),_transparent_55%),radial-gradient(ellipse_at_bottom_right,_rgba(99,102,241,0.12),_transparent_50%)]"
       />
 
-      <main className="relative w-full max-w-md space-y-6 rounded-2xl border border-slate-800/90 bg-slate-900/85 p-8 shadow-2xl shadow-black/50 backdrop-blur">
+      <div className="absolute right-4 top-4 z-10">
+        <ThemeToggle />
+      </div>
+
+      <main className="relative w-full max-w-md space-y-6 rounded-2xl border border-slate-800/90 bg-slate-900/90 p-8 shadow-2xl backdrop-blur">
         <div className="space-y-3 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-sky-500/30 bg-sky-500/10 text-sky-400">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl border border-sky-500/35 bg-gradient-to-br from-sky-500/20 to-indigo-500/15 text-sky-400 shadow-sm">
             <Server className="h-6 w-6" aria-hidden="true" />
           </div>
           <div>
@@ -113,9 +118,13 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
           </button>
         </form>
 
-        <p className="border-t border-slate-800/80 pt-4 text-center text-xs text-slate-500">
-          HttpOnly session cookies · CSRF-protected mutations · Strict no-store auth
-        </p>
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-t border-slate-800/80 pt-4 font-mono text-[11px] text-slate-500">
+          <span>HttpOnly sessions</span>
+          <span>·</span>
+          <span>CSRF protected</span>
+          <span>·</span>
+          <span>no-store auth</span>
+        </div>
       </main>
     </div>
   );

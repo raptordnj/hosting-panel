@@ -56,7 +56,7 @@ export function StatusBadge({ status, label, className = '' }: StatusBadgeProps)
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 font-mono text-xs font-medium tracking-tight ${tone} ${className}`.trim()}
+      className={`hp-num inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tracking-tight ${tone} ${className}`.trim()}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current opacity-85" aria-hidden="true" />
       {display}

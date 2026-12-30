@@ -421,6 +421,168 @@ func (DriftKind) EnumDescriptor() ([]byte, []int) {
 	return file_agent_v1_agent_proto_rawDescGZIP(), []int{6}
 }
 
+type ArchiveFormat int32
+
+const (
+	ArchiveFormat_ARCHIVE_FORMAT_UNSPECIFIED ArchiveFormat = 0
+	ArchiveFormat_ARCHIVE_FORMAT_ZIP         ArchiveFormat = 1
+	ArchiveFormat_ARCHIVE_FORMAT_TAR_GZ      ArchiveFormat = 2
+)
+
+// Enum value maps for ArchiveFormat.
+var (
+	ArchiveFormat_name = map[int32]string{
+		0: "ARCHIVE_FORMAT_UNSPECIFIED",
+		1: "ARCHIVE_FORMAT_ZIP",
+		2: "ARCHIVE_FORMAT_TAR_GZ",
+	}
+	ArchiveFormat_value = map[string]int32{
+		"ARCHIVE_FORMAT_UNSPECIFIED": 0,
+		"ARCHIVE_FORMAT_ZIP":         1,
+		"ARCHIVE_FORMAT_TAR_GZ":      2,
+	}
+)
+
+func (x ArchiveFormat) Enum() *ArchiveFormat {
+	p := new(ArchiveFormat)
+	*p = x
+	return p
+}
+
+func (x ArchiveFormat) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ArchiveFormat) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[7].Descriptor()
+}
+
+func (ArchiveFormat) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[7]
+}
+
+func (x ArchiveFormat) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ArchiveFormat.Descriptor instead.
+func (ArchiveFormat) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+}
+
+type AccessProtocol int32
+
+const (
+	AccessProtocol_ACCESS_PROTOCOL_UNSPECIFIED AccessProtocol = 0
+	AccessProtocol_ACCESS_PROTOCOL_SFTP        AccessProtocol = 1
+	AccessProtocol_ACCESS_PROTOCOL_SSH         AccessProtocol = 2
+	AccessProtocol_ACCESS_PROTOCOL_FTPS        AccessProtocol = 3
+	AccessProtocol_ACCESS_PROTOCOL_SFTP_FTPS   AccessProtocol = 4
+)
+
+// Enum value maps for AccessProtocol.
+var (
+	AccessProtocol_name = map[int32]string{
+		0: "ACCESS_PROTOCOL_UNSPECIFIED",
+		1: "ACCESS_PROTOCOL_SFTP",
+		2: "ACCESS_PROTOCOL_SSH",
+		3: "ACCESS_PROTOCOL_FTPS",
+		4: "ACCESS_PROTOCOL_SFTP_FTPS",
+	}
+	AccessProtocol_value = map[string]int32{
+		"ACCESS_PROTOCOL_UNSPECIFIED": 0,
+		"ACCESS_PROTOCOL_SFTP":        1,
+		"ACCESS_PROTOCOL_SSH":         2,
+		"ACCESS_PROTOCOL_FTPS":        3,
+		"ACCESS_PROTOCOL_SFTP_FTPS":   4,
+	}
+)
+
+func (x AccessProtocol) Enum() *AccessProtocol {
+	p := new(AccessProtocol)
+	*p = x
+	return p
+}
+
+func (x AccessProtocol) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AccessProtocol) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[8].Descriptor()
+}
+
+func (AccessProtocol) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[8]
+}
+
+func (x AccessProtocol) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AccessProtocol.Descriptor instead.
+func (AccessProtocol) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+}
+
+type DatabaseEngine int32
+
+const (
+	DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED DatabaseEngine = 0
+	DatabaseEngine_DATABASE_ENGINE_POSTGRESQL  DatabaseEngine = 1
+	DatabaseEngine_DATABASE_ENGINE_MYSQL       DatabaseEngine = 2
+	DatabaseEngine_DATABASE_ENGINE_MARIADB     DatabaseEngine = 3
+	DatabaseEngine_DATABASE_ENGINE_VALKEY      DatabaseEngine = 4
+	DatabaseEngine_DATABASE_ENGINE_REDIS       DatabaseEngine = 5
+)
+
+// Enum value maps for DatabaseEngine.
+var (
+	DatabaseEngine_name = map[int32]string{
+		0: "DATABASE_ENGINE_UNSPECIFIED",
+		1: "DATABASE_ENGINE_POSTGRESQL",
+		2: "DATABASE_ENGINE_MYSQL",
+		3: "DATABASE_ENGINE_MARIADB",
+		4: "DATABASE_ENGINE_VALKEY",
+		5: "DATABASE_ENGINE_REDIS",
+	}
+	DatabaseEngine_value = map[string]int32{
+		"DATABASE_ENGINE_UNSPECIFIED": 0,
+		"DATABASE_ENGINE_POSTGRESQL":  1,
+		"DATABASE_ENGINE_MYSQL":       2,
+		"DATABASE_ENGINE_MARIADB":     3,
+		"DATABASE_ENGINE_VALKEY":      4,
+		"DATABASE_ENGINE_REDIS":       5,
+	}
+)
+
+func (x DatabaseEngine) Enum() *DatabaseEngine {
+	p := new(DatabaseEngine)
+	*p = x
+	return p
+}
+
+func (x DatabaseEngine) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (DatabaseEngine) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[9].Descriptor()
+}
+
+func (DatabaseEngine) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[9]
+}
+
+func (x DatabaseEngine) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use DatabaseEngine.Descriptor instead.
+func (DatabaseEngine) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+}
+
 type CgroupLimits struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// CPU quota expressed as percentage (e.g. 100 = 1 vCPU, 200 = 2 vCPUs).
@@ -3477,6 +3639,5565 @@ func (x *RunHostRuntimeCommandResponse) GetStderr() string {
 	return ""
 }
 
+type FileEntry struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	RelPath       string                 `protobuf:"bytes,2,opt,name=rel_path,json=relPath,proto3" json:"rel_path,omitempty"`
+	IsDir         bool                   `protobuf:"varint,3,opt,name=is_dir,json=isDir,proto3" json:"is_dir,omitempty"`
+	IsSymlink     bool                   `protobuf:"varint,4,opt,name=is_symlink,json=isSymlink,proto3" json:"is_symlink,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,5,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	ModeOctal     string                 `protobuf:"bytes,6,opt,name=mode_octal,json=modeOctal,proto3" json:"mode_octal,omitempty"`
+	Mode          uint32                 `protobuf:"varint,7,opt,name=mode,proto3" json:"mode,omitempty"`
+	Uid           int32                  `protobuf:"varint,8,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid           int32                  `protobuf:"varint,9,opt,name=gid,proto3" json:"gid,omitempty"`
+	ModTimeUnixMs int64                  `protobuf:"varint,10,opt,name=mod_time_unix_ms,json=modTimeUnixMs,proto3" json:"mod_time_unix_ms,omitempty"`
+	MimeType      string                 `protobuf:"bytes,11,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
+	Writable      bool                   `protobuf:"varint,12,opt,name=writable,proto3" json:"writable,omitempty"`
+	Sha256        string                 `protobuf:"bytes,13,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	SymlinkTarget string                 `protobuf:"bytes,14,opt,name=symlink_target,json=symlinkTarget,proto3" json:"symlink_target,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileEntry) Reset() {
+	*x = FileEntry{}
+	mi := &file_agent_v1_agent_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileEntry) ProtoMessage() {}
+
+func (x *FileEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileEntry.ProtoReflect.Descriptor instead.
+func (*FileEntry) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *FileEntry) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FileEntry) GetRelPath() string {
+	if x != nil {
+		return x.RelPath
+	}
+	return ""
+}
+
+func (x *FileEntry) GetIsDir() bool {
+	if x != nil {
+		return x.IsDir
+	}
+	return false
+}
+
+func (x *FileEntry) GetIsSymlink() bool {
+	if x != nil {
+		return x.IsSymlink
+	}
+	return false
+}
+
+func (x *FileEntry) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *FileEntry) GetModeOctal() string {
+	if x != nil {
+		return x.ModeOctal
+	}
+	return ""
+}
+
+func (x *FileEntry) GetMode() uint32 {
+	if x != nil {
+		return x.Mode
+	}
+	return 0
+}
+
+func (x *FileEntry) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *FileEntry) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *FileEntry) GetModTimeUnixMs() int64 {
+	if x != nil {
+		return x.ModTimeUnixMs
+	}
+	return 0
+}
+
+func (x *FileEntry) GetMimeType() string {
+	if x != nil {
+		return x.MimeType
+	}
+	return ""
+}
+
+func (x *FileEntry) GetWritable() bool {
+	if x != nil {
+		return x.Writable
+	}
+	return false
+}
+
+func (x *FileEntry) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *FileEntry) GetSymlinkTarget() string {
+	if x != nil {
+		return x.SymlinkTarget
+	}
+	return ""
+}
+
+type ListDirectoryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	RelPath       string                 `protobuf:"bytes,2,opt,name=rel_path,json=relPath,proto3" json:"rel_path,omitempty"`
+	ShowHidden    bool                   `protobuf:"varint,3,opt,name=show_hidden,json=showHidden,proto3" json:"show_hidden,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDirectoryRequest) Reset() {
+	*x = ListDirectoryRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDirectoryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDirectoryRequest) ProtoMessage() {}
+
+func (x *ListDirectoryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDirectoryRequest.ProtoReflect.Descriptor instead.
+func (*ListDirectoryRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *ListDirectoryRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *ListDirectoryRequest) GetRelPath() string {
+	if x != nil {
+		return x.RelPath
+	}
+	return ""
+}
+
+func (x *ListDirectoryRequest) GetShowHidden() bool {
+	if x != nil {
+		return x.ShowHidden
+	}
+	return false
+}
+
+type ListDirectoryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RelPath       string                 `protobuf:"bytes,1,opt,name=rel_path,json=relPath,proto3" json:"rel_path,omitempty"`
+	Entries       []*FileEntry           `protobuf:"bytes,2,rep,name=entries,proto3" json:"entries,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListDirectoryResponse) Reset() {
+	*x = ListDirectoryResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListDirectoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListDirectoryResponse) ProtoMessage() {}
+
+func (x *ListDirectoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListDirectoryResponse.ProtoReflect.Descriptor instead.
+func (*ListDirectoryResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *ListDirectoryResponse) GetRelPath() string {
+	if x != nil {
+		return x.RelPath
+	}
+	return ""
+}
+
+func (x *ListDirectoryResponse) GetEntries() []*FileEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+type StatEntryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	RelPath       string                 `protobuf:"bytes,2,opt,name=rel_path,json=relPath,proto3" json:"rel_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StatEntryRequest) Reset() {
+	*x = StatEntryRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StatEntryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StatEntryRequest) ProtoMessage() {}
+
+func (x *StatEntryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StatEntryRequest.ProtoReflect.Descriptor instead.
+func (*StatEntryRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *StatEntryRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *StatEntryRequest) GetRelPath() string {
+	if x != nil {
+		return x.RelPath
+	}
+	return ""
+}
+
+type StatEntryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entry         *FileEntry             `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StatEntryResponse) Reset() {
+	*x = StatEntryResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StatEntryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StatEntryResponse) ProtoMessage() {}
+
+func (x *StatEntryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StatEntryResponse.ProtoReflect.Descriptor instead.
+func (*StatEntryResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *StatEntryResponse) GetEntry() *FileEntry {
+	if x != nil {
+		return x.Entry
+	}
+	return nil
+}
+
+type ReadFileRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	RelPath       string                 `protobuf:"bytes,2,opt,name=rel_path,json=relPath,proto3" json:"rel_path,omitempty"`
+	MaxBytes      int64                  `protobuf:"varint,3,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	Offset        int64                  `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadFileRequest) Reset() {
+	*x = ReadFileRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadFileRequest) ProtoMessage() {}
+
+func (x *ReadFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadFileRequest.ProtoReflect.Descriptor instead.
+func (*ReadFileRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *ReadFileRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *ReadFileRequest) GetRelPath() string {
+	if x != nil {
+		return x.RelPath
+	}
+	return ""
+}
+
+func (x *ReadFileRequest) GetMaxBytes() int64 {
+	if x != nil {
+		return x.MaxBytes
+	}
+	return 0
+}
+
+func (x *ReadFileRequest) GetOffset() int64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
+type ReadFileResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Content        []byte                 `protobuf:"bytes,1,opt,name=content,proto3" json:"content,omitempty"`
+	TotalSizeBytes int64                  `protobuf:"varint,2,opt,name=total_size_bytes,json=totalSizeBytes,proto3" json:"total_size_bytes,omitempty"`
+	Truncated      bool                   `protobuf:"varint,3,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	IsBinary       bool                   `protobuf:"varint,4,opt,name=is_binary,json=isBinary,proto3" json:"is_binary,omitempty"`
+	MimeType       string                 `protobuf:"bytes,5,opt,name=mime_type,json=mimeType,proto3" json:"mime_type,omitempty"`
+	Sha256         string                 `protobuf:"bytes,6,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	ModTimeUnixMs  int64                  `protobuf:"varint,7,opt,name=mod_time_unix_ms,json=modTimeUnixMs,proto3" json:"mod_time_unix_ms,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ReadFileResponse) Reset() {
+	*x = ReadFileResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[40]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadFileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadFileResponse) ProtoMessage() {}
+
+func (x *ReadFileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[40]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadFileResponse.ProtoReflect.Descriptor instead.
+func (*ReadFileResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{40}
+}
+
+func (x *ReadFileResponse) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *ReadFileResponse) GetTotalSizeBytes() int64 {
+	if x != nil {
+		return x.TotalSizeBytes
+	}
+	return 0
+}
+
+func (x *ReadFileResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+func (x *ReadFileResponse) GetIsBinary() bool {
+	if x != nil {
+		return x.IsBinary
+	}
+	return false
+}
+
+func (x *ReadFileResponse) GetMimeType() string {
+	if x != nil {
+		return x.MimeType
+	}
+	return ""
+}
+
+func (x *ReadFileResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *ReadFileResponse) GetModTimeUnixMs() int64 {
+	if x != nil {
+		return x.ModTimeUnixMs
+	}
+	return 0
+}
+
+type WriteFileAtomicRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	AppId          string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	RelPath        string                 `protobuf:"bytes,2,opt,name=rel_path,json=relPath,proto3" json:"rel_path,omitempty"`
+	Content        []byte                 `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`
+	CreateBackup   bool                   `protobuf:"varint,4,opt,name=create_backup,json=createBackup,proto3" json:"create_backup,omitempty"`
+	Mode           uint32                 `protobuf:"varint,5,opt,name=mode,proto3" json:"mode,omitempty"`
+	Uid            int32                  `protobuf:"varint,6,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid            int32                  `protobuf:"varint,7,opt,name=gid,proto3" json:"gid,omitempty"`
+	ExpectedSha256 string                 `protobuf:"bytes,8,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expected_sha256,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *WriteFileAtomicRequest) Reset() {
+	*x = WriteFileAtomicRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[41]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteFileAtomicRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteFileAtomicRequest) ProtoMessage() {}
+
+func (x *WriteFileAtomicRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[41]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteFileAtomicRequest.ProtoReflect.Descriptor instead.
+func (*WriteFileAtomicRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{41}
+}
+
+func (x *WriteFileAtomicRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *WriteFileAtomicRequest) GetRelPath() string {
+	if x != nil {
+		return x.RelPath
+	}
+	return ""
+}
+
+func (x *WriteFileAtomicRequest) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *WriteFileAtomicRequest) GetCreateBackup() bool {
+	if x != nil {
+		return x.CreateBackup
+	}
+	return false
+}
+
+func (x *WriteFileAtomicRequest) GetMode() uint32 {
+	if x != nil {
+		return x.Mode
+	}
+	return 0
+}
+
+func (x *WriteFileAtomicRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *WriteFileAtomicRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *WriteFileAtomicRequest) GetExpectedSha256() string {
+	if x != nil {
+		return x.ExpectedSha256
+	}
+	return ""
+}
+
+type WriteFileAtomicResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RelPath       string                 `protobuf:"bytes,1,opt,name=rel_path,json=relPath,proto3" json:"rel_path,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Sha256        string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	BackupRelPath string                 `protobuf:"bytes,4,opt,name=backup_rel_path,json=backupRelPath,proto3" json:"backup_rel_path,omitempty"`
+	ModTimeUnixMs int64                  `protobuf:"varint,5,opt,name=mod_time_unix_ms,json=modTimeUnixMs,proto3" json:"mod_time_unix_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WriteFileAtomicResponse) Reset() {
+	*x = WriteFileAtomicResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[42]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WriteFileAtomicResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WriteFileAtomicResponse) ProtoMessage() {}
+
+func (x *WriteFileAtomicResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[42]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WriteFileAtomicResponse.ProtoReflect.Descriptor instead.
+func (*WriteFileAtomicResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{42}
+}
+
+func (x *WriteFileAtomicResponse) GetRelPath() string {
+	if x != nil {
+		return x.RelPath
+	}
+	return ""
+}
+
+func (x *WriteFileAtomicResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *WriteFileAtomicResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *WriteFileAtomicResponse) GetBackupRelPath() string {
+	if x != nil {
+		return x.BackupRelPath
+	}
+	return ""
+}
+
+func (x *WriteFileAtomicResponse) GetModTimeUnixMs() int64 {
+	if x != nil {
+		return x.ModTimeUnixMs
+	}
+	return 0
+}
+
+type CreateEntryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	RelPath       string                 `protobuf:"bytes,2,opt,name=rel_path,json=relPath,proto3" json:"rel_path,omitempty"`
+	IsDir         bool                   `protobuf:"varint,3,opt,name=is_dir,json=isDir,proto3" json:"is_dir,omitempty"`
+	Mode          uint32                 `protobuf:"varint,4,opt,name=mode,proto3" json:"mode,omitempty"`
+	Uid           int32                  `protobuf:"varint,5,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid           int32                  `protobuf:"varint,6,opt,name=gid,proto3" json:"gid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateEntryRequest) Reset() {
+	*x = CreateEntryRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[43]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateEntryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateEntryRequest) ProtoMessage() {}
+
+func (x *CreateEntryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[43]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateEntryRequest.ProtoReflect.Descriptor instead.
+func (*CreateEntryRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{43}
+}
+
+func (x *CreateEntryRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *CreateEntryRequest) GetRelPath() string {
+	if x != nil {
+		return x.RelPath
+	}
+	return ""
+}
+
+func (x *CreateEntryRequest) GetIsDir() bool {
+	if x != nil {
+		return x.IsDir
+	}
+	return false
+}
+
+func (x *CreateEntryRequest) GetMode() uint32 {
+	if x != nil {
+		return x.Mode
+	}
+	return 0
+}
+
+func (x *CreateEntryRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CreateEntryRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+type CreateEntryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entry         *FileEntry             `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateEntryResponse) Reset() {
+	*x = CreateEntryResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[44]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateEntryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateEntryResponse) ProtoMessage() {}
+
+func (x *CreateEntryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[44]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateEntryResponse.ProtoReflect.Descriptor instead.
+func (*CreateEntryResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{44}
+}
+
+func (x *CreateEntryResponse) GetEntry() *FileEntry {
+	if x != nil {
+		return x.Entry
+	}
+	return nil
+}
+
+type MoveEntryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	SrcRelPath    string                 `protobuf:"bytes,2,opt,name=src_rel_path,json=srcRelPath,proto3" json:"src_rel_path,omitempty"`
+	DstRelPath    string                 `protobuf:"bytes,3,opt,name=dst_rel_path,json=dstRelPath,proto3" json:"dst_rel_path,omitempty"`
+	Overwrite     bool                   `protobuf:"varint,4,opt,name=overwrite,proto3" json:"overwrite,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveEntryRequest) Reset() {
+	*x = MoveEntryRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[45]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveEntryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveEntryRequest) ProtoMessage() {}
+
+func (x *MoveEntryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[45]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveEntryRequest.ProtoReflect.Descriptor instead.
+func (*MoveEntryRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{45}
+}
+
+func (x *MoveEntryRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *MoveEntryRequest) GetSrcRelPath() string {
+	if x != nil {
+		return x.SrcRelPath
+	}
+	return ""
+}
+
+func (x *MoveEntryRequest) GetDstRelPath() string {
+	if x != nil {
+		return x.DstRelPath
+	}
+	return ""
+}
+
+func (x *MoveEntryRequest) GetOverwrite() bool {
+	if x != nil {
+		return x.Overwrite
+	}
+	return false
+}
+
+type MoveEntryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entry         *FileEntry             `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *MoveEntryResponse) Reset() {
+	*x = MoveEntryResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[46]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MoveEntryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MoveEntryResponse) ProtoMessage() {}
+
+func (x *MoveEntryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[46]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MoveEntryResponse.ProtoReflect.Descriptor instead.
+func (*MoveEntryResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{46}
+}
+
+func (x *MoveEntryResponse) GetEntry() *FileEntry {
+	if x != nil {
+		return x.Entry
+	}
+	return nil
+}
+
+type CopyEntryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	SrcRelPath    string                 `protobuf:"bytes,2,opt,name=src_rel_path,json=srcRelPath,proto3" json:"src_rel_path,omitempty"`
+	DstRelPath    string                 `protobuf:"bytes,3,opt,name=dst_rel_path,json=dstRelPath,proto3" json:"dst_rel_path,omitempty"`
+	Uid           int32                  `protobuf:"varint,4,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid           int32                  `protobuf:"varint,5,opt,name=gid,proto3" json:"gid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CopyEntryRequest) Reset() {
+	*x = CopyEntryRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[47]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CopyEntryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CopyEntryRequest) ProtoMessage() {}
+
+func (x *CopyEntryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[47]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CopyEntryRequest.ProtoReflect.Descriptor instead.
+func (*CopyEntryRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{47}
+}
+
+func (x *CopyEntryRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *CopyEntryRequest) GetSrcRelPath() string {
+	if x != nil {
+		return x.SrcRelPath
+	}
+	return ""
+}
+
+func (x *CopyEntryRequest) GetDstRelPath() string {
+	if x != nil {
+		return x.DstRelPath
+	}
+	return ""
+}
+
+func (x *CopyEntryRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CopyEntryRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+type CopyEntryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entry         *FileEntry             `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+	BytesCopied   int64                  `protobuf:"varint,2,opt,name=bytes_copied,json=bytesCopied,proto3" json:"bytes_copied,omitempty"`
+	FilesCopied   int32                  `protobuf:"varint,3,opt,name=files_copied,json=filesCopied,proto3" json:"files_copied,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CopyEntryResponse) Reset() {
+	*x = CopyEntryResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CopyEntryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CopyEntryResponse) ProtoMessage() {}
+
+func (x *CopyEntryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CopyEntryResponse.ProtoReflect.Descriptor instead.
+func (*CopyEntryResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *CopyEntryResponse) GetEntry() *FileEntry {
+	if x != nil {
+		return x.Entry
+	}
+	return nil
+}
+
+func (x *CopyEntryResponse) GetBytesCopied() int64 {
+	if x != nil {
+		return x.BytesCopied
+	}
+	return 0
+}
+
+func (x *CopyEntryResponse) GetFilesCopied() int32 {
+	if x != nil {
+		return x.FilesCopied
+	}
+	return 0
+}
+
+type DeleteEntriesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	RelPaths      []string               `protobuf:"bytes,2,rep,name=rel_paths,json=relPaths,proto3" json:"rel_paths,omitempty"`
+	Permanent     bool                   `protobuf:"varint,3,opt,name=permanent,proto3" json:"permanent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteEntriesRequest) Reset() {
+	*x = DeleteEntriesRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[49]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteEntriesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteEntriesRequest) ProtoMessage() {}
+
+func (x *DeleteEntriesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[49]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteEntriesRequest.ProtoReflect.Descriptor instead.
+func (*DeleteEntriesRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{49}
+}
+
+func (x *DeleteEntriesRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *DeleteEntriesRequest) GetRelPaths() []string {
+	if x != nil {
+		return x.RelPaths
+	}
+	return nil
+}
+
+func (x *DeleteEntriesRequest) GetPermanent() bool {
+	if x != nil {
+		return x.Permanent
+	}
+	return false
+}
+
+type DeleteEntriesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeletedCount  int32                  `protobuf:"varint,1,opt,name=deleted_count,json=deletedCount,proto3" json:"deleted_count,omitempty"`
+	TrashedIds    []string               `protobuf:"bytes,2,rep,name=trashed_ids,json=trashedIds,proto3" json:"trashed_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteEntriesResponse) Reset() {
+	*x = DeleteEntriesResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[50]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteEntriesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteEntriesResponse) ProtoMessage() {}
+
+func (x *DeleteEntriesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[50]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteEntriesResponse.ProtoReflect.Descriptor instead.
+func (*DeleteEntriesResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{50}
+}
+
+func (x *DeleteEntriesResponse) GetDeletedCount() int32 {
+	if x != nil {
+		return x.DeletedCount
+	}
+	return 0
+}
+
+func (x *DeleteEntriesResponse) GetTrashedIds() []string {
+	if x != nil {
+		return x.TrashedIds
+	}
+	return nil
+}
+
+type ChmodEntriesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	RelPaths      []string               `protobuf:"bytes,2,rep,name=rel_paths,json=relPaths,proto3" json:"rel_paths,omitempty"`
+	Mode          uint32                 `protobuf:"varint,3,opt,name=mode,proto3" json:"mode,omitempty"`
+	Recursive     bool                   `protobuf:"varint,4,opt,name=recursive,proto3" json:"recursive,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChmodEntriesRequest) Reset() {
+	*x = ChmodEntriesRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[51]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChmodEntriesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChmodEntriesRequest) ProtoMessage() {}
+
+func (x *ChmodEntriesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[51]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChmodEntriesRequest.ProtoReflect.Descriptor instead.
+func (*ChmodEntriesRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{51}
+}
+
+func (x *ChmodEntriesRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *ChmodEntriesRequest) GetRelPaths() []string {
+	if x != nil {
+		return x.RelPaths
+	}
+	return nil
+}
+
+func (x *ChmodEntriesRequest) GetMode() uint32 {
+	if x != nil {
+		return x.Mode
+	}
+	return 0
+}
+
+func (x *ChmodEntriesRequest) GetRecursive() bool {
+	if x != nil {
+		return x.Recursive
+	}
+	return false
+}
+
+type ChmodEntriesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	UpdatedCount  int32                  `protobuf:"varint,1,opt,name=updated_count,json=updatedCount,proto3" json:"updated_count,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChmodEntriesResponse) Reset() {
+	*x = ChmodEntriesResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[52]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChmodEntriesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChmodEntriesResponse) ProtoMessage() {}
+
+func (x *ChmodEntriesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[52]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChmodEntriesResponse.ProtoReflect.Descriptor instead.
+func (*ChmodEntriesResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{52}
+}
+
+func (x *ChmodEntriesResponse) GetUpdatedCount() int32 {
+	if x != nil {
+		return x.UpdatedCount
+	}
+	return 0
+}
+
+type CompressEntriesRequest struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	AppId             string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	RelPaths          []string               `protobuf:"bytes,2,rep,name=rel_paths,json=relPaths,proto3" json:"rel_paths,omitempty"`
+	DstArchiveRelPath string                 `protobuf:"bytes,3,opt,name=dst_archive_rel_path,json=dstArchiveRelPath,proto3" json:"dst_archive_rel_path,omitempty"`
+	Format            ArchiveFormat          `protobuf:"varint,4,opt,name=format,proto3,enum=agent.v1.ArchiveFormat" json:"format,omitempty"`
+	Uid               int32                  `protobuf:"varint,5,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid               int32                  `protobuf:"varint,6,opt,name=gid,proto3" json:"gid,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *CompressEntriesRequest) Reset() {
+	*x = CompressEntriesRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[53]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompressEntriesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompressEntriesRequest) ProtoMessage() {}
+
+func (x *CompressEntriesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[53]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompressEntriesRequest.ProtoReflect.Descriptor instead.
+func (*CompressEntriesRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{53}
+}
+
+func (x *CompressEntriesRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *CompressEntriesRequest) GetRelPaths() []string {
+	if x != nil {
+		return x.RelPaths
+	}
+	return nil
+}
+
+func (x *CompressEntriesRequest) GetDstArchiveRelPath() string {
+	if x != nil {
+		return x.DstArchiveRelPath
+	}
+	return ""
+}
+
+func (x *CompressEntriesRequest) GetFormat() ArchiveFormat {
+	if x != nil {
+		return x.Format
+	}
+	return ArchiveFormat_ARCHIVE_FORMAT_UNSPECIFIED
+}
+
+func (x *CompressEntriesRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *CompressEntriesRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+type CompressEntriesResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ArchiveRelPath string                 `protobuf:"bytes,1,opt,name=archive_rel_path,json=archiveRelPath,proto3" json:"archive_rel_path,omitempty"`
+	SizeBytes      int64                  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Sha256         string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	EntryCount     int32                  `protobuf:"varint,4,opt,name=entry_count,json=entryCount,proto3" json:"entry_count,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *CompressEntriesResponse) Reset() {
+	*x = CompressEntriesResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[54]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompressEntriesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompressEntriesResponse) ProtoMessage() {}
+
+func (x *CompressEntriesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[54]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompressEntriesResponse.ProtoReflect.Descriptor instead.
+func (*CompressEntriesResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{54}
+}
+
+func (x *CompressEntriesResponse) GetArchiveRelPath() string {
+	if x != nil {
+		return x.ArchiveRelPath
+	}
+	return ""
+}
+
+func (x *CompressEntriesResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *CompressEntriesResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *CompressEntriesResponse) GetEntryCount() int32 {
+	if x != nil {
+		return x.EntryCount
+	}
+	return 0
+}
+
+type ExtractArchiveFileRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	AppId          string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	ArchiveRelPath string                 `protobuf:"bytes,2,opt,name=archive_rel_path,json=archiveRelPath,proto3" json:"archive_rel_path,omitempty"`
+	DstDirRelPath  string                 `protobuf:"bytes,3,opt,name=dst_dir_rel_path,json=dstDirRelPath,proto3" json:"dst_dir_rel_path,omitempty"`
+	Uid            int32                  `protobuf:"varint,4,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid            int32                  `protobuf:"varint,5,opt,name=gid,proto3" json:"gid,omitempty"`
+	MaxTotalBytes  int64                  `protobuf:"varint,6,opt,name=max_total_bytes,json=maxTotalBytes,proto3" json:"max_total_bytes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ExtractArchiveFileRequest) Reset() {
+	*x = ExtractArchiveFileRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[55]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExtractArchiveFileRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExtractArchiveFileRequest) ProtoMessage() {}
+
+func (x *ExtractArchiveFileRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[55]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExtractArchiveFileRequest.ProtoReflect.Descriptor instead.
+func (*ExtractArchiveFileRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{55}
+}
+
+func (x *ExtractArchiveFileRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *ExtractArchiveFileRequest) GetArchiveRelPath() string {
+	if x != nil {
+		return x.ArchiveRelPath
+	}
+	return ""
+}
+
+func (x *ExtractArchiveFileRequest) GetDstDirRelPath() string {
+	if x != nil {
+		return x.DstDirRelPath
+	}
+	return ""
+}
+
+func (x *ExtractArchiveFileRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *ExtractArchiveFileRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *ExtractArchiveFileRequest) GetMaxTotalBytes() int64 {
+	if x != nil {
+		return x.MaxTotalBytes
+	}
+	return 0
+}
+
+type ExtractArchiveFileResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	DstDirRelPath  string                 `protobuf:"bytes,1,opt,name=dst_dir_rel_path,json=dstDirRelPath,proto3" json:"dst_dir_rel_path,omitempty"`
+	ExtractedCount int32                  `protobuf:"varint,2,opt,name=extracted_count,json=extractedCount,proto3" json:"extracted_count,omitempty"`
+	TotalBytes     int64                  `protobuf:"varint,3,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ExtractArchiveFileResponse) Reset() {
+	*x = ExtractArchiveFileResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[56]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExtractArchiveFileResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExtractArchiveFileResponse) ProtoMessage() {}
+
+func (x *ExtractArchiveFileResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[56]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExtractArchiveFileResponse.ProtoReflect.Descriptor instead.
+func (*ExtractArchiveFileResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{56}
+}
+
+func (x *ExtractArchiveFileResponse) GetDstDirRelPath() string {
+	if x != nil {
+		return x.DstDirRelPath
+	}
+	return ""
+}
+
+func (x *ExtractArchiveFileResponse) GetExtractedCount() int32 {
+	if x != nil {
+		return x.ExtractedCount
+	}
+	return 0
+}
+
+func (x *ExtractArchiveFileResponse) GetTotalBytes() int64 {
+	if x != nil {
+		return x.TotalBytes
+	}
+	return 0
+}
+
+type SearchFilesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	RelPath       string                 `protobuf:"bytes,2,opt,name=rel_path,json=relPath,proto3" json:"rel_path,omitempty"`
+	Query         string                 `protobuf:"bytes,3,opt,name=query,proto3" json:"query,omitempty"`
+	SearchContent bool                   `protobuf:"varint,4,opt,name=search_content,json=searchContent,proto3" json:"search_content,omitempty"`
+	MaxResults    int32                  `protobuf:"varint,5,opt,name=max_results,json=maxResults,proto3" json:"max_results,omitempty"`
+	CaseSensitive bool                   `protobuf:"varint,6,opt,name=case_sensitive,json=caseSensitive,proto3" json:"case_sensitive,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchFilesRequest) Reset() {
+	*x = SearchFilesRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[57]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchFilesRequest) ProtoMessage() {}
+
+func (x *SearchFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[57]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchFilesRequest.ProtoReflect.Descriptor instead.
+func (*SearchFilesRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{57}
+}
+
+func (x *SearchFilesRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *SearchFilesRequest) GetRelPath() string {
+	if x != nil {
+		return x.RelPath
+	}
+	return ""
+}
+
+func (x *SearchFilesRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *SearchFilesRequest) GetSearchContent() bool {
+	if x != nil {
+		return x.SearchContent
+	}
+	return false
+}
+
+func (x *SearchFilesRequest) GetMaxResults() int32 {
+	if x != nil {
+		return x.MaxResults
+	}
+	return 0
+}
+
+func (x *SearchFilesRequest) GetCaseSensitive() bool {
+	if x != nil {
+		return x.CaseSensitive
+	}
+	return false
+}
+
+type FileSearchMatch struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entry         *FileEntry             `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+	LineNumber    int32                  `protobuf:"varint,2,opt,name=line_number,json=lineNumber,proto3" json:"line_number,omitempty"`
+	LineSnippet   string                 `protobuf:"bytes,3,opt,name=line_snippet,json=lineSnippet,proto3" json:"line_snippet,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileSearchMatch) Reset() {
+	*x = FileSearchMatch{}
+	mi := &file_agent_v1_agent_proto_msgTypes[58]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileSearchMatch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileSearchMatch) ProtoMessage() {}
+
+func (x *FileSearchMatch) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[58]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileSearchMatch.ProtoReflect.Descriptor instead.
+func (*FileSearchMatch) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{58}
+}
+
+func (x *FileSearchMatch) GetEntry() *FileEntry {
+	if x != nil {
+		return x.Entry
+	}
+	return nil
+}
+
+func (x *FileSearchMatch) GetLineNumber() int32 {
+	if x != nil {
+		return x.LineNumber
+	}
+	return 0
+}
+
+func (x *FileSearchMatch) GetLineSnippet() string {
+	if x != nil {
+		return x.LineSnippet
+	}
+	return ""
+}
+
+type SearchFilesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Matches       []*FileSearchMatch     `protobuf:"bytes,1,rep,name=matches,proto3" json:"matches,omitempty"`
+	Truncated     bool                   `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SearchFilesResponse) Reset() {
+	*x = SearchFilesResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[59]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SearchFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SearchFilesResponse) ProtoMessage() {}
+
+func (x *SearchFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[59]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SearchFilesResponse.ProtoReflect.Descriptor instead.
+func (*SearchFilesResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{59}
+}
+
+func (x *SearchFilesResponse) GetMatches() []*FileSearchMatch {
+	if x != nil {
+		return x.Matches
+	}
+	return nil
+}
+
+func (x *SearchFilesResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+type SyncAccessAccountRequest struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	AppId               string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	AccountId           string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username            string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	Protocol            AccessProtocol         `protobuf:"varint,4,opt,name=protocol,proto3,enum=agent.v1.AccessProtocol" json:"protocol,omitempty"`
+	HomeSubpath         string                 `protobuf:"bytes,5,opt,name=home_subpath,json=homeSubpath,proto3" json:"home_subpath,omitempty"`
+	ReadOnly            bool                   `protobuf:"varint,6,opt,name=read_only,json=readOnly,proto3" json:"read_only,omitempty"`
+	PasswordHash        string                 `protobuf:"bytes,7,opt,name=password_hash,json=passwordHash,proto3" json:"password_hash,omitempty"`
+	IpAllowlist         []string               `protobuf:"bytes,8,rep,name=ip_allowlist,json=ipAllowlist,proto3" json:"ip_allowlist,omitempty"`
+	QuotaMb             int32                  `protobuf:"varint,9,opt,name=quota_mb,json=quotaMb,proto3" json:"quota_mb,omitempty"`
+	Enabled             bool                   `protobuf:"varint,10,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Uid                 int32                  `protobuf:"varint,11,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid                 int32                  `protobuf:"varint,12,opt,name=gid,proto3" json:"gid,omitempty"`
+	PasswordAuthEnabled bool                   `protobuf:"varint,13,opt,name=password_auth_enabled,json=passwordAuthEnabled,proto3" json:"password_auth_enabled,omitempty"`
+	ShortId             string                 `protobuf:"bytes,14,opt,name=short_id,json=shortId,proto3" json:"short_id,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *SyncAccessAccountRequest) Reset() {
+	*x = SyncAccessAccountRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[60]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncAccessAccountRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncAccessAccountRequest) ProtoMessage() {}
+
+func (x *SyncAccessAccountRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[60]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncAccessAccountRequest.ProtoReflect.Descriptor instead.
+func (*SyncAccessAccountRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{60}
+}
+
+func (x *SyncAccessAccountRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *SyncAccessAccountRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *SyncAccessAccountRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *SyncAccessAccountRequest) GetProtocol() AccessProtocol {
+	if x != nil {
+		return x.Protocol
+	}
+	return AccessProtocol_ACCESS_PROTOCOL_UNSPECIFIED
+}
+
+func (x *SyncAccessAccountRequest) GetHomeSubpath() string {
+	if x != nil {
+		return x.HomeSubpath
+	}
+	return ""
+}
+
+func (x *SyncAccessAccountRequest) GetReadOnly() bool {
+	if x != nil {
+		return x.ReadOnly
+	}
+	return false
+}
+
+func (x *SyncAccessAccountRequest) GetPasswordHash() string {
+	if x != nil {
+		return x.PasswordHash
+	}
+	return ""
+}
+
+func (x *SyncAccessAccountRequest) GetIpAllowlist() []string {
+	if x != nil {
+		return x.IpAllowlist
+	}
+	return nil
+}
+
+func (x *SyncAccessAccountRequest) GetQuotaMb() int32 {
+	if x != nil {
+		return x.QuotaMb
+	}
+	return 0
+}
+
+func (x *SyncAccessAccountRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *SyncAccessAccountRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *SyncAccessAccountRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *SyncAccessAccountRequest) GetPasswordAuthEnabled() bool {
+	if x != nil {
+		return x.PasswordAuthEnabled
+	}
+	return false
+}
+
+func (x *SyncAccessAccountRequest) GetShortId() string {
+	if x != nil {
+		return x.ShortId
+	}
+	return ""
+}
+
+type SyncAccessAccountResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Username        string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	ResolvedHomeDir string                 `protobuf:"bytes,2,opt,name=resolved_home_dir,json=resolvedHomeDir,proto3" json:"resolved_home_dir,omitempty"`
+	SshReloaded     bool                   `protobuf:"varint,3,opt,name=ssh_reloaded,json=sshReloaded,proto3" json:"ssh_reloaded,omitempty"`
+	FtpReloaded     bool                   `protobuf:"varint,4,opt,name=ftp_reloaded,json=ftpReloaded,proto3" json:"ftp_reloaded,omitempty"`
+	ConfigSha256    string                 `protobuf:"bytes,5,opt,name=config_sha256,json=configSha256,proto3" json:"config_sha256,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SyncAccessAccountResponse) Reset() {
+	*x = SyncAccessAccountResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[61]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncAccessAccountResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncAccessAccountResponse) ProtoMessage() {}
+
+func (x *SyncAccessAccountResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[61]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncAccessAccountResponse.ProtoReflect.Descriptor instead.
+func (*SyncAccessAccountResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{61}
+}
+
+func (x *SyncAccessAccountResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *SyncAccessAccountResponse) GetResolvedHomeDir() string {
+	if x != nil {
+		return x.ResolvedHomeDir
+	}
+	return ""
+}
+
+func (x *SyncAccessAccountResponse) GetSshReloaded() bool {
+	if x != nil {
+		return x.SshReloaded
+	}
+	return false
+}
+
+func (x *SyncAccessAccountResponse) GetFtpReloaded() bool {
+	if x != nil {
+		return x.FtpReloaded
+	}
+	return false
+}
+
+func (x *SyncAccessAccountResponse) GetConfigSha256() string {
+	if x != nil {
+		return x.ConfigSha256
+	}
+	return ""
+}
+
+type DeleteAccessAccountRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	AccountId     string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	Protocol      AccessProtocol         `protobuf:"varint,4,opt,name=protocol,proto3,enum=agent.v1.AccessProtocol" json:"protocol,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteAccessAccountRequest) Reset() {
+	*x = DeleteAccessAccountRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[62]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteAccessAccountRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteAccessAccountRequest) ProtoMessage() {}
+
+func (x *DeleteAccessAccountRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[62]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteAccessAccountRequest.ProtoReflect.Descriptor instead.
+func (*DeleteAccessAccountRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{62}
+}
+
+func (x *DeleteAccessAccountRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *DeleteAccessAccountRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *DeleteAccessAccountRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *DeleteAccessAccountRequest) GetProtocol() AccessProtocol {
+	if x != nil {
+		return x.Protocol
+	}
+	return AccessProtocol_ACCESS_PROTOCOL_UNSPECIFIED
+}
+
+type DeleteAccessAccountResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Deleted       bool                   `protobuf:"varint,1,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	SshReloaded   bool                   `protobuf:"varint,2,opt,name=ssh_reloaded,json=sshReloaded,proto3" json:"ssh_reloaded,omitempty"`
+	FtpReloaded   bool                   `protobuf:"varint,3,opt,name=ftp_reloaded,json=ftpReloaded,proto3" json:"ftp_reloaded,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteAccessAccountResponse) Reset() {
+	*x = DeleteAccessAccountResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[63]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteAccessAccountResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteAccessAccountResponse) ProtoMessage() {}
+
+func (x *DeleteAccessAccountResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[63]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteAccessAccountResponse.ProtoReflect.Descriptor instead.
+func (*DeleteAccessAccountResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{63}
+}
+
+func (x *DeleteAccessAccountResponse) GetDeleted() bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return false
+}
+
+func (x *DeleteAccessAccountResponse) GetSshReloaded() bool {
+	if x != nil {
+		return x.SshReloaded
+	}
+	return false
+}
+
+func (x *DeleteAccessAccountResponse) GetFtpReloaded() bool {
+	if x != nil {
+		return x.FtpReloaded
+	}
+	return false
+}
+
+type SSHAuthorizedKey struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Id                string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Label             string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	PublicKey         string                 `protobuf:"bytes,3,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	FingerprintSha256 string                 `protobuf:"bytes,4,opt,name=fingerprint_sha256,json=fingerprintSha256,proto3" json:"fingerprint_sha256,omitempty"`
+	KeyType           string                 `protobuf:"bytes,5,opt,name=key_type,json=keyType,proto3" json:"key_type,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *SSHAuthorizedKey) Reset() {
+	*x = SSHAuthorizedKey{}
+	mi := &file_agent_v1_agent_proto_msgTypes[64]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SSHAuthorizedKey) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SSHAuthorizedKey) ProtoMessage() {}
+
+func (x *SSHAuthorizedKey) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[64]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SSHAuthorizedKey.ProtoReflect.Descriptor instead.
+func (*SSHAuthorizedKey) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{64}
+}
+
+func (x *SSHAuthorizedKey) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *SSHAuthorizedKey) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *SSHAuthorizedKey) GetPublicKey() string {
+	if x != nil {
+		return x.PublicKey
+	}
+	return ""
+}
+
+func (x *SSHAuthorizedKey) GetFingerprintSha256() string {
+	if x != nil {
+		return x.FingerprintSha256
+	}
+	return ""
+}
+
+func (x *SSHAuthorizedKey) GetKeyType() string {
+	if x != nil {
+		return x.KeyType
+	}
+	return ""
+}
+
+type SyncSSHKeysRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	AccountId     string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	HomeDir       string                 `protobuf:"bytes,4,opt,name=home_dir,json=homeDir,proto3" json:"home_dir,omitempty"`
+	Uid           int32                  `protobuf:"varint,5,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid           int32                  `protobuf:"varint,6,opt,name=gid,proto3" json:"gid,omitempty"`
+	Keys          []*SSHAuthorizedKey    `protobuf:"bytes,7,rep,name=keys,proto3" json:"keys,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncSSHKeysRequest) Reset() {
+	*x = SyncSSHKeysRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[65]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncSSHKeysRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncSSHKeysRequest) ProtoMessage() {}
+
+func (x *SyncSSHKeysRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[65]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncSSHKeysRequest.ProtoReflect.Descriptor instead.
+func (*SyncSSHKeysRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{65}
+}
+
+func (x *SyncSSHKeysRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *SyncSSHKeysRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *SyncSSHKeysRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *SyncSSHKeysRequest) GetHomeDir() string {
+	if x != nil {
+		return x.HomeDir
+	}
+	return ""
+}
+
+func (x *SyncSSHKeysRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *SyncSSHKeysRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *SyncSSHKeysRequest) GetKeys() []*SSHAuthorizedKey {
+	if x != nil {
+		return x.Keys
+	}
+	return nil
+}
+
+type SyncSSHKeysResponse struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	AuthorizedKeysPath string                 `protobuf:"bytes,1,opt,name=authorized_keys_path,json=authorizedKeysPath,proto3" json:"authorized_keys_path,omitempty"`
+	KeyCount           int32                  `protobuf:"varint,2,opt,name=key_count,json=keyCount,proto3" json:"key_count,omitempty"`
+	Sha256             string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *SyncSSHKeysResponse) Reset() {
+	*x = SyncSSHKeysResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[66]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncSSHKeysResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncSSHKeysResponse) ProtoMessage() {}
+
+func (x *SyncSSHKeysResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[66]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncSSHKeysResponse.ProtoReflect.Descriptor instead.
+func (*SyncSSHKeysResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{66}
+}
+
+func (x *SyncSSHKeysResponse) GetAuthorizedKeysPath() string {
+	if x != nil {
+		return x.AuthorizedKeysPath
+	}
+	return ""
+}
+
+func (x *SyncSSHKeysResponse) GetKeyCount() int32 {
+	if x != nil {
+		return x.KeyCount
+	}
+	return 0
+}
+
+func (x *SyncSSHKeysResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+type ActiveAccessSession struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	SessionId            string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Username             string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Protocol             AccessProtocol         `protobuf:"varint,3,opt,name=protocol,proto3,enum=agent.v1.AccessProtocol" json:"protocol,omitempty"`
+	RemoteIp             string                 `protobuf:"bytes,4,opt,name=remote_ip,json=remoteIp,proto3" json:"remote_ip,omitempty"`
+	Pid                  int32                  `protobuf:"varint,5,opt,name=pid,proto3" json:"pid,omitempty"`
+	ConnectedSinceUnixMs int64                  `protobuf:"varint,6,opt,name=connected_since_unix_ms,json=connectedSinceUnixMs,proto3" json:"connected_since_unix_ms,omitempty"`
+	CurrentActivity      string                 `protobuf:"bytes,7,opt,name=current_activity,json=currentActivity,proto3" json:"current_activity,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *ActiveAccessSession) Reset() {
+	*x = ActiveAccessSession{}
+	mi := &file_agent_v1_agent_proto_msgTypes[67]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ActiveAccessSession) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ActiveAccessSession) ProtoMessage() {}
+
+func (x *ActiveAccessSession) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[67]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ActiveAccessSession.ProtoReflect.Descriptor instead.
+func (*ActiveAccessSession) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{67}
+}
+
+func (x *ActiveAccessSession) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ActiveAccessSession) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ActiveAccessSession) GetProtocol() AccessProtocol {
+	if x != nil {
+		return x.Protocol
+	}
+	return AccessProtocol_ACCESS_PROTOCOL_UNSPECIFIED
+}
+
+func (x *ActiveAccessSession) GetRemoteIp() string {
+	if x != nil {
+		return x.RemoteIp
+	}
+	return ""
+}
+
+func (x *ActiveAccessSession) GetPid() int32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+func (x *ActiveAccessSession) GetConnectedSinceUnixMs() int64 {
+	if x != nil {
+		return x.ConnectedSinceUnixMs
+	}
+	return 0
+}
+
+func (x *ActiveAccessSession) GetCurrentActivity() string {
+	if x != nil {
+		return x.CurrentActivity
+	}
+	return ""
+}
+
+type ListActiveAccessSessionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListActiveAccessSessionsRequest) Reset() {
+	*x = ListActiveAccessSessionsRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[68]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListActiveAccessSessionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListActiveAccessSessionsRequest) ProtoMessage() {}
+
+func (x *ListActiveAccessSessionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[68]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListActiveAccessSessionsRequest.ProtoReflect.Descriptor instead.
+func (*ListActiveAccessSessionsRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{68}
+}
+
+func (x *ListActiveAccessSessionsRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *ListActiveAccessSessionsRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+type ListActiveAccessSessionsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sessions      []*ActiveAccessSession `protobuf:"bytes,1,rep,name=sessions,proto3" json:"sessions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListActiveAccessSessionsResponse) Reset() {
+	*x = ListActiveAccessSessionsResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[69]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListActiveAccessSessionsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListActiveAccessSessionsResponse) ProtoMessage() {}
+
+func (x *ListActiveAccessSessionsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[69]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListActiveAccessSessionsResponse.ProtoReflect.Descriptor instead.
+func (*ListActiveAccessSessionsResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{69}
+}
+
+func (x *ListActiveAccessSessionsResponse) GetSessions() []*ActiveAccessSession {
+	if x != nil {
+		return x.Sessions
+	}
+	return nil
+}
+
+type KickAccessSessionRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	Pid           int32                  `protobuf:"varint,4,opt,name=pid,proto3" json:"pid,omitempty"`
+	Protocol      AccessProtocol         `protobuf:"varint,5,opt,name=protocol,proto3,enum=agent.v1.AccessProtocol" json:"protocol,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *KickAccessSessionRequest) Reset() {
+	*x = KickAccessSessionRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[70]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KickAccessSessionRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KickAccessSessionRequest) ProtoMessage() {}
+
+func (x *KickAccessSessionRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[70]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KickAccessSessionRequest.ProtoReflect.Descriptor instead.
+func (*KickAccessSessionRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{70}
+}
+
+func (x *KickAccessSessionRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *KickAccessSessionRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *KickAccessSessionRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *KickAccessSessionRequest) GetPid() int32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
+func (x *KickAccessSessionRequest) GetProtocol() AccessProtocol {
+	if x != nil {
+		return x.Protocol
+	}
+	return AccessProtocol_ACCESS_PROTOCOL_UNSPECIFIED
+}
+
+type KickAccessSessionResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Terminated    bool                   `protobuf:"varint,1,opt,name=terminated,proto3" json:"terminated,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *KickAccessSessionResponse) Reset() {
+	*x = KickAccessSessionResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[71]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *KickAccessSessionResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*KickAccessSessionResponse) ProtoMessage() {}
+
+func (x *KickAccessSessionResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[71]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use KickAccessSessionResponse.ProtoReflect.Descriptor instead.
+func (*KickAccessSessionResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{71}
+}
+
+func (x *KickAccessSessionResponse) GetTerminated() bool {
+	if x != nil {
+		return x.Terminated
+	}
+	return false
+}
+
+func (x *KickAccessSessionResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type TerminalInit struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	AppId              string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Username           string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Uid                int32                  `protobuf:"varint,3,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid                int32                  `protobuf:"varint,4,opt,name=gid,proto3" json:"gid,omitempty"`
+	WorkingDir         string                 `protobuf:"bytes,5,opt,name=working_dir,json=workingDir,proto3" json:"working_dir,omitempty"`
+	Cols               uint32                 `protobuf:"varint,6,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows               uint32                 `protobuf:"varint,7,opt,name=rows,proto3" json:"rows,omitempty"`
+	IdleTimeoutSeconds int32                  `protobuf:"varint,8,opt,name=idle_timeout_seconds,json=idleTimeoutSeconds,proto3" json:"idle_timeout_seconds,omitempty"`
+	Env                map[string]string      `protobuf:"bytes,9,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *TerminalInit) Reset() {
+	*x = TerminalInit{}
+	mi := &file_agent_v1_agent_proto_msgTypes[72]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminalInit) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminalInit) ProtoMessage() {}
+
+func (x *TerminalInit) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[72]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminalInit.ProtoReflect.Descriptor instead.
+func (*TerminalInit) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{72}
+}
+
+func (x *TerminalInit) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *TerminalInit) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *TerminalInit) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *TerminalInit) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *TerminalInit) GetWorkingDir() string {
+	if x != nil {
+		return x.WorkingDir
+	}
+	return ""
+}
+
+func (x *TerminalInit) GetCols() uint32 {
+	if x != nil {
+		return x.Cols
+	}
+	return 0
+}
+
+func (x *TerminalInit) GetRows() uint32 {
+	if x != nil {
+		return x.Rows
+	}
+	return 0
+}
+
+func (x *TerminalInit) GetIdleTimeoutSeconds() int32 {
+	if x != nil {
+		return x.IdleTimeoutSeconds
+	}
+	return 0
+}
+
+func (x *TerminalInit) GetEnv() map[string]string {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
+type TerminalResize struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cols          uint32                 `protobuf:"varint,1,opt,name=cols,proto3" json:"cols,omitempty"`
+	Rows          uint32                 `protobuf:"varint,2,opt,name=rows,proto3" json:"rows,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TerminalResize) Reset() {
+	*x = TerminalResize{}
+	mi := &file_agent_v1_agent_proto_msgTypes[73]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminalResize) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminalResize) ProtoMessage() {}
+
+func (x *TerminalResize) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[73]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminalResize.ProtoReflect.Descriptor instead.
+func (*TerminalResize) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{73}
+}
+
+func (x *TerminalResize) GetCols() uint32 {
+	if x != nil {
+		return x.Cols
+	}
+	return 0
+}
+
+func (x *TerminalResize) GetRows() uint32 {
+	if x != nil {
+		return x.Rows
+	}
+	return 0
+}
+
+type TerminalInput struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Payload:
+	//
+	//	*TerminalInput_Init
+	//	*TerminalInput_StdinData
+	//	*TerminalInput_Resize
+	//	*TerminalInput_Close
+	Payload       isTerminalInput_Payload `protobuf_oneof:"payload"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TerminalInput) Reset() {
+	*x = TerminalInput{}
+	mi := &file_agent_v1_agent_proto_msgTypes[74]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminalInput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminalInput) ProtoMessage() {}
+
+func (x *TerminalInput) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[74]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminalInput.ProtoReflect.Descriptor instead.
+func (*TerminalInput) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{74}
+}
+
+func (x *TerminalInput) GetPayload() isTerminalInput_Payload {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *TerminalInput) GetInit() *TerminalInit {
+	if x != nil {
+		if x, ok := x.Payload.(*TerminalInput_Init); ok {
+			return x.Init
+		}
+	}
+	return nil
+}
+
+func (x *TerminalInput) GetStdinData() []byte {
+	if x != nil {
+		if x, ok := x.Payload.(*TerminalInput_StdinData); ok {
+			return x.StdinData
+		}
+	}
+	return nil
+}
+
+func (x *TerminalInput) GetResize() *TerminalResize {
+	if x != nil {
+		if x, ok := x.Payload.(*TerminalInput_Resize); ok {
+			return x.Resize
+		}
+	}
+	return nil
+}
+
+func (x *TerminalInput) GetClose() bool {
+	if x != nil {
+		if x, ok := x.Payload.(*TerminalInput_Close); ok {
+			return x.Close
+		}
+	}
+	return false
+}
+
+type isTerminalInput_Payload interface {
+	isTerminalInput_Payload()
+}
+
+type TerminalInput_Init struct {
+	Init *TerminalInit `protobuf:"bytes,1,opt,name=init,proto3,oneof"`
+}
+
+type TerminalInput_StdinData struct {
+	StdinData []byte `protobuf:"bytes,2,opt,name=stdin_data,json=stdinData,proto3,oneof"`
+}
+
+type TerminalInput_Resize struct {
+	Resize *TerminalResize `protobuf:"bytes,3,opt,name=resize,proto3,oneof"`
+}
+
+type TerminalInput_Close struct {
+	Close bool `protobuf:"varint,4,opt,name=close,proto3,oneof"`
+}
+
+func (*TerminalInput_Init) isTerminalInput_Payload() {}
+
+func (*TerminalInput_StdinData) isTerminalInput_Payload() {}
+
+func (*TerminalInput_Resize) isTerminalInput_Payload() {}
+
+func (*TerminalInput_Close) isTerminalInput_Payload() {}
+
+type TerminalOutput struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	StdoutData      []byte                 `protobuf:"bytes,1,opt,name=stdout_data,json=stdoutData,proto3" json:"stdout_data,omitempty"`
+	Exited          bool                   `protobuf:"varint,2,opt,name=exited,proto3" json:"exited,omitempty"`
+	ExitCode        int32                  `protobuf:"varint,3,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	ErrorMessage    string                 `protobuf:"bytes,4,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	SessionId       string                 `protobuf:"bytes,5,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	TimestampUnixMs int64                  `protobuf:"varint,6,opt,name=timestamp_unix_ms,json=timestampUnixMs,proto3" json:"timestamp_unix_ms,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *TerminalOutput) Reset() {
+	*x = TerminalOutput{}
+	mi := &file_agent_v1_agent_proto_msgTypes[75]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminalOutput) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminalOutput) ProtoMessage() {}
+
+func (x *TerminalOutput) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[75]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminalOutput.ProtoReflect.Descriptor instead.
+func (*TerminalOutput) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{75}
+}
+
+func (x *TerminalOutput) GetStdoutData() []byte {
+	if x != nil {
+		return x.StdoutData
+	}
+	return nil
+}
+
+func (x *TerminalOutput) GetExited() bool {
+	if x != nil {
+		return x.Exited
+	}
+	return false
+}
+
+func (x *TerminalOutput) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *TerminalOutput) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *TerminalOutput) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *TerminalOutput) GetTimestampUnixMs() int64 {
+	if x != nil {
+		return x.TimestampUnixMs
+	}
+	return 0
+}
+
+type ApplyCronUnitRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	AppId    string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	ShortId  string                 `protobuf:"bytes,2,opt,name=short_id,json=shortId,proto3" json:"short_id,omitempty"`
+	JobId    string                 `protobuf:"bytes,3,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Name     string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Schedule string                 `protobuf:"bytes,5,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	// Strict argv slice; shell invocation is forbidden.
+	CommandArgv     []string `protobuf:"bytes,6,rep,name=command_argv,json=commandArgv,proto3" json:"command_argv,omitempty"`
+	WorkingDir      string   `protobuf:"bytes,7,opt,name=working_dir,json=workingDir,proto3" json:"working_dir,omitempty"`
+	Username        string   `protobuf:"bytes,8,opt,name=username,proto3" json:"username,omitempty"`
+	GroupName       string   `protobuf:"bytes,9,opt,name=group_name,json=groupName,proto3" json:"group_name,omitempty"`
+	EnvironmentFile string   `protobuf:"bytes,10,opt,name=environment_file,json=environmentFile,proto3" json:"environment_file,omitempty"`
+	TimeoutSeconds  int32    `protobuf:"varint,11,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	MemoryMaxMb     int64    `protobuf:"varint,12,opt,name=memory_max_mb,json=memoryMaxMb,proto3" json:"memory_max_mb,omitempty"`
+	Enabled         bool     `protobuf:"varint,13,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ApplyCronUnitRequest) Reset() {
+	*x = ApplyCronUnitRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[76]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyCronUnitRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyCronUnitRequest) ProtoMessage() {}
+
+func (x *ApplyCronUnitRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[76]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyCronUnitRequest.ProtoReflect.Descriptor instead.
+func (*ApplyCronUnitRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{76}
+}
+
+func (x *ApplyCronUnitRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitRequest) GetShortId() string {
+	if x != nil {
+		return x.ShortId
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitRequest) GetSchedule() string {
+	if x != nil {
+		return x.Schedule
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitRequest) GetCommandArgv() []string {
+	if x != nil {
+		return x.CommandArgv
+	}
+	return nil
+}
+
+func (x *ApplyCronUnitRequest) GetWorkingDir() string {
+	if x != nil {
+		return x.WorkingDir
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitRequest) GetGroupName() string {
+	if x != nil {
+		return x.GroupName
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitRequest) GetEnvironmentFile() string {
+	if x != nil {
+		return x.EnvironmentFile
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitRequest) GetTimeoutSeconds() int32 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+func (x *ApplyCronUnitRequest) GetMemoryMaxMb() int64 {
+	if x != nil {
+		return x.MemoryMaxMb
+	}
+	return 0
+}
+
+func (x *ApplyCronUnitRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+type ApplyCronUnitResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ServiceUnitName string                 `protobuf:"bytes,1,opt,name=service_unit_name,json=serviceUnitName,proto3" json:"service_unit_name,omitempty"`
+	TimerUnitName   string                 `protobuf:"bytes,2,opt,name=timer_unit_name,json=timerUnitName,proto3" json:"timer_unit_name,omitempty"`
+	OnCalendar      string                 `protobuf:"bytes,3,opt,name=on_calendar,json=onCalendar,proto3" json:"on_calendar,omitempty"`
+	UnitSha256      string                 `protobuf:"bytes,4,opt,name=unit_sha256,json=unitSha256,proto3" json:"unit_sha256,omitempty"`
+	Enabled         bool                   `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ApplyCronUnitResponse) Reset() {
+	*x = ApplyCronUnitResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[77]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyCronUnitResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyCronUnitResponse) ProtoMessage() {}
+
+func (x *ApplyCronUnitResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[77]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyCronUnitResponse.ProtoReflect.Descriptor instead.
+func (*ApplyCronUnitResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{77}
+}
+
+func (x *ApplyCronUnitResponse) GetServiceUnitName() string {
+	if x != nil {
+		return x.ServiceUnitName
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitResponse) GetTimerUnitName() string {
+	if x != nil {
+		return x.TimerUnitName
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitResponse) GetOnCalendar() string {
+	if x != nil {
+		return x.OnCalendar
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitResponse) GetUnitSha256() string {
+	if x != nil {
+		return x.UnitSha256
+	}
+	return ""
+}
+
+func (x *ApplyCronUnitResponse) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+type RemoveCronUnitRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	JobId         string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveCronUnitRequest) Reset() {
+	*x = RemoveCronUnitRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[78]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveCronUnitRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveCronUnitRequest) ProtoMessage() {}
+
+func (x *RemoveCronUnitRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[78]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveCronUnitRequest.ProtoReflect.Descriptor instead.
+func (*RemoveCronUnitRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{78}
+}
+
+func (x *RemoveCronUnitRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *RemoveCronUnitRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+type RemoveCronUnitResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Removed       bool                   `protobuf:"varint,1,opt,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RemoveCronUnitResponse) Reset() {
+	*x = RemoveCronUnitResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[79]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RemoveCronUnitResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RemoveCronUnitResponse) ProtoMessage() {}
+
+func (x *RemoveCronUnitResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[79]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RemoveCronUnitResponse.ProtoReflect.Descriptor instead.
+func (*RemoveCronUnitResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{79}
+}
+
+func (x *RemoveCronUnitResponse) GetRemoved() bool {
+	if x != nil {
+		return x.Removed
+	}
+	return false
+}
+
+type RunCronNowRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	AppId          string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	JobId          string                 `protobuf:"bytes,2,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	TimeoutSeconds int32                  `protobuf:"varint,3,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RunCronNowRequest) Reset() {
+	*x = RunCronNowRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[80]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunCronNowRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunCronNowRequest) ProtoMessage() {}
+
+func (x *RunCronNowRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[80]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunCronNowRequest.ProtoReflect.Descriptor instead.
+func (*RunCronNowRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{80}
+}
+
+func (x *RunCronNowRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *RunCronNowRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *RunCronNowRequest) GetTimeoutSeconds() int32 {
+	if x != nil {
+		return x.TimeoutSeconds
+	}
+	return 0
+}
+
+type RunCronNowResponse struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	ExitCode         int32                  `protobuf:"varint,1,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	Output           string                 `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
+	StartedAtUnixMs  int64                  `protobuf:"varint,3,opt,name=started_at_unix_ms,json=startedAtUnixMs,proto3" json:"started_at_unix_ms,omitempty"`
+	FinishedAtUnixMs int64                  `protobuf:"varint,4,opt,name=finished_at_unix_ms,json=finishedAtUnixMs,proto3" json:"finished_at_unix_ms,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RunCronNowResponse) Reset() {
+	*x = RunCronNowResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[81]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunCronNowResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunCronNowResponse) ProtoMessage() {}
+
+func (x *RunCronNowResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[81]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunCronNowResponse.ProtoReflect.Descriptor instead.
+func (*RunCronNowResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{81}
+}
+
+func (x *RunCronNowResponse) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *RunCronNowResponse) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+func (x *RunCronNowResponse) GetStartedAtUnixMs() int64 {
+	if x != nil {
+		return x.StartedAtUnixMs
+	}
+	return 0
+}
+
+func (x *RunCronNowResponse) GetFinishedAtUnixMs() int64 {
+	if x != nil {
+		return x.FinishedAtUnixMs
+	}
+	return 0
+}
+
+type ProvisionDatabaseRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Engine        DatabaseEngine         `protobuf:"varint,2,opt,name=engine,proto3,enum=agent.v1.DatabaseEngine" json:"engine,omitempty"`
+	DatabaseName  string                 `protobuf:"bytes,3,opt,name=database_name,json=databaseName,proto3" json:"database_name,omitempty"`
+	Username      string                 `protobuf:"bytes,4,opt,name=username,proto3" json:"username,omitempty"`
+	Password      string                 `protobuf:"bytes,5,opt,name=password,proto3" json:"password,omitempty"`
+	Host          string                 `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	Port          int32                  `protobuf:"varint,7,opt,name=port,proto3" json:"port,omitempty"`
+	AdminDsn      string                 `protobuf:"bytes,8,opt,name=admin_dsn,json=adminDsn,proto3" json:"admin_dsn,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionDatabaseRequest) Reset() {
+	*x = ProvisionDatabaseRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[82]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionDatabaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionDatabaseRequest) ProtoMessage() {}
+
+func (x *ProvisionDatabaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[82]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionDatabaseRequest.ProtoReflect.Descriptor instead.
+func (*ProvisionDatabaseRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{82}
+}
+
+func (x *ProvisionDatabaseRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *ProvisionDatabaseRequest) GetEngine() DatabaseEngine {
+	if x != nil {
+		return x.Engine
+	}
+	return DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED
+}
+
+func (x *ProvisionDatabaseRequest) GetDatabaseName() string {
+	if x != nil {
+		return x.DatabaseName
+	}
+	return ""
+}
+
+func (x *ProvisionDatabaseRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ProvisionDatabaseRequest) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *ProvisionDatabaseRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *ProvisionDatabaseRequest) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *ProvisionDatabaseRequest) GetAdminDsn() string {
+	if x != nil {
+		return x.AdminDsn
+	}
+	return ""
+}
+
+type ProvisionDatabaseResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DatabaseName  string                 `protobuf:"bytes,1,opt,name=database_name,json=databaseName,proto3" json:"database_name,omitempty"`
+	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Host          string                 `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	Port          int32                  `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
+	Created       bool                   `protobuf:"varint,5,opt,name=created,proto3" json:"created,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionDatabaseResponse) Reset() {
+	*x = ProvisionDatabaseResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[83]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionDatabaseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionDatabaseResponse) ProtoMessage() {}
+
+func (x *ProvisionDatabaseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[83]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionDatabaseResponse.ProtoReflect.Descriptor instead.
+func (*ProvisionDatabaseResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{83}
+}
+
+func (x *ProvisionDatabaseResponse) GetDatabaseName() string {
+	if x != nil {
+		return x.DatabaseName
+	}
+	return ""
+}
+
+func (x *ProvisionDatabaseResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ProvisionDatabaseResponse) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *ProvisionDatabaseResponse) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *ProvisionDatabaseResponse) GetCreated() bool {
+	if x != nil {
+		return x.Created
+	}
+	return false
+}
+
+type DropDatabaseRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Engine        DatabaseEngine         `protobuf:"varint,2,opt,name=engine,proto3,enum=agent.v1.DatabaseEngine" json:"engine,omitempty"`
+	DatabaseName  string                 `protobuf:"bytes,3,opt,name=database_name,json=databaseName,proto3" json:"database_name,omitempty"`
+	Username      string                 `protobuf:"bytes,4,opt,name=username,proto3" json:"username,omitempty"`
+	DropUser      bool                   `protobuf:"varint,5,opt,name=drop_user,json=dropUser,proto3" json:"drop_user,omitempty"`
+	AdminDsn      string                 `protobuf:"bytes,6,opt,name=admin_dsn,json=adminDsn,proto3" json:"admin_dsn,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DropDatabaseRequest) Reset() {
+	*x = DropDatabaseRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[84]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DropDatabaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DropDatabaseRequest) ProtoMessage() {}
+
+func (x *DropDatabaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[84]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DropDatabaseRequest.ProtoReflect.Descriptor instead.
+func (*DropDatabaseRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{84}
+}
+
+func (x *DropDatabaseRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *DropDatabaseRequest) GetEngine() DatabaseEngine {
+	if x != nil {
+		return x.Engine
+	}
+	return DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED
+}
+
+func (x *DropDatabaseRequest) GetDatabaseName() string {
+	if x != nil {
+		return x.DatabaseName
+	}
+	return ""
+}
+
+func (x *DropDatabaseRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *DropDatabaseRequest) GetDropUser() bool {
+	if x != nil {
+		return x.DropUser
+	}
+	return false
+}
+
+func (x *DropDatabaseRequest) GetAdminDsn() string {
+	if x != nil {
+		return x.AdminDsn
+	}
+	return ""
+}
+
+type DropDatabaseResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Dropped       bool                   `protobuf:"varint,1,opt,name=dropped,proto3" json:"dropped,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DropDatabaseResponse) Reset() {
+	*x = DropDatabaseResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[85]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DropDatabaseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DropDatabaseResponse) ProtoMessage() {}
+
+func (x *DropDatabaseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[85]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DropDatabaseResponse.ProtoReflect.Descriptor instead.
+func (*DropDatabaseResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{85}
+}
+
+func (x *DropDatabaseResponse) GetDropped() bool {
+	if x != nil {
+		return x.Dropped
+	}
+	return false
+}
+
+type DumpDatabaseRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Engine        DatabaseEngine         `protobuf:"varint,2,opt,name=engine,proto3,enum=agent.v1.DatabaseEngine" json:"engine,omitempty"`
+	DatabaseName  string                 `protobuf:"bytes,3,opt,name=database_name,json=databaseName,proto3" json:"database_name,omitempty"`
+	Username      string                 `protobuf:"bytes,4,opt,name=username,proto3" json:"username,omitempty"`
+	Password      string                 `protobuf:"bytes,5,opt,name=password,proto3" json:"password,omitempty"`
+	Host          string                 `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	Port          int32                  `protobuf:"varint,7,opt,name=port,proto3" json:"port,omitempty"`
+	OutputPath    string                 `protobuf:"bytes,8,opt,name=output_path,json=outputPath,proto3" json:"output_path,omitempty"`
+	Gzip          bool                   `protobuf:"varint,9,opt,name=gzip,proto3" json:"gzip,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DumpDatabaseRequest) Reset() {
+	*x = DumpDatabaseRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[86]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DumpDatabaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DumpDatabaseRequest) ProtoMessage() {}
+
+func (x *DumpDatabaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[86]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DumpDatabaseRequest.ProtoReflect.Descriptor instead.
+func (*DumpDatabaseRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{86}
+}
+
+func (x *DumpDatabaseRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *DumpDatabaseRequest) GetEngine() DatabaseEngine {
+	if x != nil {
+		return x.Engine
+	}
+	return DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED
+}
+
+func (x *DumpDatabaseRequest) GetDatabaseName() string {
+	if x != nil {
+		return x.DatabaseName
+	}
+	return ""
+}
+
+func (x *DumpDatabaseRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *DumpDatabaseRequest) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *DumpDatabaseRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *DumpDatabaseRequest) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *DumpDatabaseRequest) GetOutputPath() string {
+	if x != nil {
+		return x.OutputPath
+	}
+	return ""
+}
+
+func (x *DumpDatabaseRequest) GetGzip() bool {
+	if x != nil {
+		return x.Gzip
+	}
+	return false
+}
+
+type DumpDatabaseResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	OutputPath    string                 `protobuf:"bytes,1,opt,name=output_path,json=outputPath,proto3" json:"output_path,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,2,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Sha256        string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	DurationMs    int64                  `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DumpDatabaseResponse) Reset() {
+	*x = DumpDatabaseResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[87]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DumpDatabaseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DumpDatabaseResponse) ProtoMessage() {}
+
+func (x *DumpDatabaseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[87]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DumpDatabaseResponse.ProtoReflect.Descriptor instead.
+func (*DumpDatabaseResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{87}
+}
+
+func (x *DumpDatabaseResponse) GetOutputPath() string {
+	if x != nil {
+		return x.OutputPath
+	}
+	return ""
+}
+
+func (x *DumpDatabaseResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *DumpDatabaseResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *DumpDatabaseResponse) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+type RestoreDatabaseRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	AppId          string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	Engine         DatabaseEngine         `protobuf:"varint,2,opt,name=engine,proto3,enum=agent.v1.DatabaseEngine" json:"engine,omitempty"`
+	DatabaseName   string                 `protobuf:"bytes,3,opt,name=database_name,json=databaseName,proto3" json:"database_name,omitempty"`
+	Username       string                 `protobuf:"bytes,4,opt,name=username,proto3" json:"username,omitempty"`
+	Password       string                 `protobuf:"bytes,5,opt,name=password,proto3" json:"password,omitempty"`
+	Host           string                 `protobuf:"bytes,6,opt,name=host,proto3" json:"host,omitempty"`
+	Port           int32                  `protobuf:"varint,7,opt,name=port,proto3" json:"port,omitempty"`
+	InputPath      string                 `protobuf:"bytes,8,opt,name=input_path,json=inputPath,proto3" json:"input_path,omitempty"`
+	ExpectedSha256 string                 `protobuf:"bytes,9,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expected_sha256,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RestoreDatabaseRequest) Reset() {
+	*x = RestoreDatabaseRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[88]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreDatabaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreDatabaseRequest) ProtoMessage() {}
+
+func (x *RestoreDatabaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[88]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreDatabaseRequest.ProtoReflect.Descriptor instead.
+func (*RestoreDatabaseRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{88}
+}
+
+func (x *RestoreDatabaseRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *RestoreDatabaseRequest) GetEngine() DatabaseEngine {
+	if x != nil {
+		return x.Engine
+	}
+	return DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED
+}
+
+func (x *RestoreDatabaseRequest) GetDatabaseName() string {
+	if x != nil {
+		return x.DatabaseName
+	}
+	return ""
+}
+
+func (x *RestoreDatabaseRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *RestoreDatabaseRequest) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *RestoreDatabaseRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *RestoreDatabaseRequest) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *RestoreDatabaseRequest) GetInputPath() string {
+	if x != nil {
+		return x.InputPath
+	}
+	return ""
+}
+
+func (x *RestoreDatabaseRequest) GetExpectedSha256() string {
+	if x != nil {
+		return x.ExpectedSha256
+	}
+	return ""
+}
+
+type RestoreDatabaseResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Restored      bool                   `protobuf:"varint,1,opt,name=restored,proto3" json:"restored,omitempty"`
+	DurationMs    int64                  `protobuf:"varint,2,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RestoreDatabaseResponse) Reset() {
+	*x = RestoreDatabaseResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[89]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreDatabaseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreDatabaseResponse) ProtoMessage() {}
+
+func (x *RestoreDatabaseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[89]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreDatabaseResponse.ProtoReflect.Descriptor instead.
+func (*RestoreDatabaseResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{89}
+}
+
+func (x *RestoreDatabaseResponse) GetRestored() bool {
+	if x != nil {
+		return x.Restored
+	}
+	return false
+}
+
+func (x *RestoreDatabaseResponse) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+func (x *RestoreDatabaseResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type BackupDatabaseSpec struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Engine        DatabaseEngine         `protobuf:"varint,1,opt,name=engine,proto3,enum=agent.v1.DatabaseEngine" json:"engine,omitempty"`
+	DatabaseName  string                 `protobuf:"bytes,2,opt,name=database_name,json=databaseName,proto3" json:"database_name,omitempty"`
+	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	Password      string                 `protobuf:"bytes,4,opt,name=password,proto3" json:"password,omitempty"`
+	Host          string                 `protobuf:"bytes,5,opt,name=host,proto3" json:"host,omitempty"`
+	Port          int32                  `protobuf:"varint,6,opt,name=port,proto3" json:"port,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BackupDatabaseSpec) Reset() {
+	*x = BackupDatabaseSpec{}
+	mi := &file_agent_v1_agent_proto_msgTypes[90]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackupDatabaseSpec) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackupDatabaseSpec) ProtoMessage() {}
+
+func (x *BackupDatabaseSpec) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[90]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackupDatabaseSpec.ProtoReflect.Descriptor instead.
+func (*BackupDatabaseSpec) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{90}
+}
+
+func (x *BackupDatabaseSpec) GetEngine() DatabaseEngine {
+	if x != nil {
+		return x.Engine
+	}
+	return DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED
+}
+
+func (x *BackupDatabaseSpec) GetDatabaseName() string {
+	if x != nil {
+		return x.DatabaseName
+	}
+	return ""
+}
+
+func (x *BackupDatabaseSpec) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *BackupDatabaseSpec) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *BackupDatabaseSpec) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *BackupDatabaseSpec) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+type BackupS3Target struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Endpoint        string                 `protobuf:"bytes,1,opt,name=endpoint,proto3" json:"endpoint,omitempty"`
+	Region          string                 `protobuf:"bytes,2,opt,name=region,proto3" json:"region,omitempty"`
+	Bucket          string                 `protobuf:"bytes,3,opt,name=bucket,proto3" json:"bucket,omitempty"`
+	Prefix          string                 `protobuf:"bytes,4,opt,name=prefix,proto3" json:"prefix,omitempty"`
+	AccessKeyId     string                 `protobuf:"bytes,5,opt,name=access_key_id,json=accessKeyId,proto3" json:"access_key_id,omitempty"`
+	SecretAccessKey string                 `protobuf:"bytes,6,opt,name=secret_access_key,json=secretAccessKey,proto3" json:"secret_access_key,omitempty"`
+	ForcePathStyle  bool                   `protobuf:"varint,7,opt,name=force_path_style,json=forcePathStyle,proto3" json:"force_path_style,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *BackupS3Target) Reset() {
+	*x = BackupS3Target{}
+	mi := &file_agent_v1_agent_proto_msgTypes[91]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BackupS3Target) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BackupS3Target) ProtoMessage() {}
+
+func (x *BackupS3Target) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[91]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BackupS3Target.ProtoReflect.Descriptor instead.
+func (*BackupS3Target) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{91}
+}
+
+func (x *BackupS3Target) GetEndpoint() string {
+	if x != nil {
+		return x.Endpoint
+	}
+	return ""
+}
+
+func (x *BackupS3Target) GetRegion() string {
+	if x != nil {
+		return x.Region
+	}
+	return ""
+}
+
+func (x *BackupS3Target) GetBucket() string {
+	if x != nil {
+		return x.Bucket
+	}
+	return ""
+}
+
+func (x *BackupS3Target) GetPrefix() string {
+	if x != nil {
+		return x.Prefix
+	}
+	return ""
+}
+
+func (x *BackupS3Target) GetAccessKeyId() string {
+	if x != nil {
+		return x.AccessKeyId
+	}
+	return ""
+}
+
+func (x *BackupS3Target) GetSecretAccessKey() string {
+	if x != nil {
+		return x.SecretAccessKey
+	}
+	return ""
+}
+
+func (x *BackupS3Target) GetForcePathStyle() bool {
+	if x != nil {
+		return x.ForcePathStyle
+	}
+	return false
+}
+
+type CreateAppBackupRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	AppId            string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	SnapshotId       string                 `protobuf:"bytes,2,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
+	AppDir           string                 `protobuf:"bytes,3,opt,name=app_dir,json=appDir,proto3" json:"app_dir,omitempty"`
+	IncludeFiles     bool                   `protobuf:"varint,4,opt,name=include_files,json=includeFiles,proto3" json:"include_files,omitempty"`
+	IncludeDatabases bool                   `protobuf:"varint,5,opt,name=include_databases,json=includeDatabases,proto3" json:"include_databases,omitempty"`
+	Databases        []*BackupDatabaseSpec  `protobuf:"bytes,6,rep,name=databases,proto3" json:"databases,omitempty"`
+	LocalDestPath    string                 `protobuf:"bytes,7,opt,name=local_dest_path,json=localDestPath,proto3" json:"local_dest_path,omitempty"`
+	S3Target         *BackupS3Target        `protobuf:"bytes,8,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
+	EncryptionKey    []byte                 `protobuf:"bytes,9,opt,name=encryption_key,json=encryptionKey,proto3" json:"encryption_key,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *CreateAppBackupRequest) Reset() {
+	*x = CreateAppBackupRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[92]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAppBackupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAppBackupRequest) ProtoMessage() {}
+
+func (x *CreateAppBackupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[92]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAppBackupRequest.ProtoReflect.Descriptor instead.
+func (*CreateAppBackupRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{92}
+}
+
+func (x *CreateAppBackupRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *CreateAppBackupRequest) GetSnapshotId() string {
+	if x != nil {
+		return x.SnapshotId
+	}
+	return ""
+}
+
+func (x *CreateAppBackupRequest) GetAppDir() string {
+	if x != nil {
+		return x.AppDir
+	}
+	return ""
+}
+
+func (x *CreateAppBackupRequest) GetIncludeFiles() bool {
+	if x != nil {
+		return x.IncludeFiles
+	}
+	return false
+}
+
+func (x *CreateAppBackupRequest) GetIncludeDatabases() bool {
+	if x != nil {
+		return x.IncludeDatabases
+	}
+	return false
+}
+
+func (x *CreateAppBackupRequest) GetDatabases() []*BackupDatabaseSpec {
+	if x != nil {
+		return x.Databases
+	}
+	return nil
+}
+
+func (x *CreateAppBackupRequest) GetLocalDestPath() string {
+	if x != nil {
+		return x.LocalDestPath
+	}
+	return ""
+}
+
+func (x *CreateAppBackupRequest) GetS3Target() *BackupS3Target {
+	if x != nil {
+		return x.S3Target
+	}
+	return nil
+}
+
+func (x *CreateAppBackupRequest) GetEncryptionKey() []byte {
+	if x != nil {
+		return x.EncryptionKey
+	}
+	return nil
+}
+
+type CreateAppBackupResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	SnapshotId        string                 `protobuf:"bytes,1,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
+	StoragePath       string                 `protobuf:"bytes,2,opt,name=storage_path,json=storagePath,proto3" json:"storage_path,omitempty"`
+	SizeBytes         int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Sha256            string                 `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Encrypted         bool                   `protobuf:"varint,5,opt,name=encrypted,proto3" json:"encrypted,omitempty"`
+	CompletedAtUnixMs int64                  `protobuf:"varint,6,opt,name=completed_at_unix_ms,json=completedAtUnixMs,proto3" json:"completed_at_unix_ms,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *CreateAppBackupResponse) Reset() {
+	*x = CreateAppBackupResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[93]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateAppBackupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateAppBackupResponse) ProtoMessage() {}
+
+func (x *CreateAppBackupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[93]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateAppBackupResponse.ProtoReflect.Descriptor instead.
+func (*CreateAppBackupResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{93}
+}
+
+func (x *CreateAppBackupResponse) GetSnapshotId() string {
+	if x != nil {
+		return x.SnapshotId
+	}
+	return ""
+}
+
+func (x *CreateAppBackupResponse) GetStoragePath() string {
+	if x != nil {
+		return x.StoragePath
+	}
+	return ""
+}
+
+func (x *CreateAppBackupResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *CreateAppBackupResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *CreateAppBackupResponse) GetEncrypted() bool {
+	if x != nil {
+		return x.Encrypted
+	}
+	return false
+}
+
+func (x *CreateAppBackupResponse) GetCompletedAtUnixMs() int64 {
+	if x != nil {
+		return x.CompletedAtUnixMs
+	}
+	return 0
+}
+
+type RestoreAppBackupRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	AppId            string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	SnapshotId       string                 `protobuf:"bytes,2,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
+	StoragePath      string                 `protobuf:"bytes,3,opt,name=storage_path,json=storagePath,proto3" json:"storage_path,omitempty"`
+	S3Target         *BackupS3Target        `protobuf:"bytes,4,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
+	TargetAppDir     string                 `protobuf:"bytes,5,opt,name=target_app_dir,json=targetAppDir,proto3" json:"target_app_dir,omitempty"`
+	RestoreFiles     bool                   `protobuf:"varint,6,opt,name=restore_files,json=restoreFiles,proto3" json:"restore_files,omitempty"`
+	RestoreDatabases bool                   `protobuf:"varint,7,opt,name=restore_databases,json=restoreDatabases,proto3" json:"restore_databases,omitempty"`
+	Databases        []*BackupDatabaseSpec  `protobuf:"bytes,8,rep,name=databases,proto3" json:"databases,omitempty"`
+	EncryptionKey    []byte                 `protobuf:"bytes,9,opt,name=encryption_key,json=encryptionKey,proto3" json:"encryption_key,omitempty"`
+	ExpectedSha256   string                 `protobuf:"bytes,10,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expected_sha256,omitempty"`
+	Uid              int32                  `protobuf:"varint,11,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid              int32                  `protobuf:"varint,12,opt,name=gid,proto3" json:"gid,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RestoreAppBackupRequest) Reset() {
+	*x = RestoreAppBackupRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[94]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreAppBackupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreAppBackupRequest) ProtoMessage() {}
+
+func (x *RestoreAppBackupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[94]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreAppBackupRequest.ProtoReflect.Descriptor instead.
+func (*RestoreAppBackupRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{94}
+}
+
+func (x *RestoreAppBackupRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *RestoreAppBackupRequest) GetSnapshotId() string {
+	if x != nil {
+		return x.SnapshotId
+	}
+	return ""
+}
+
+func (x *RestoreAppBackupRequest) GetStoragePath() string {
+	if x != nil {
+		return x.StoragePath
+	}
+	return ""
+}
+
+func (x *RestoreAppBackupRequest) GetS3Target() *BackupS3Target {
+	if x != nil {
+		return x.S3Target
+	}
+	return nil
+}
+
+func (x *RestoreAppBackupRequest) GetTargetAppDir() string {
+	if x != nil {
+		return x.TargetAppDir
+	}
+	return ""
+}
+
+func (x *RestoreAppBackupRequest) GetRestoreFiles() bool {
+	if x != nil {
+		return x.RestoreFiles
+	}
+	return false
+}
+
+func (x *RestoreAppBackupRequest) GetRestoreDatabases() bool {
+	if x != nil {
+		return x.RestoreDatabases
+	}
+	return false
+}
+
+func (x *RestoreAppBackupRequest) GetDatabases() []*BackupDatabaseSpec {
+	if x != nil {
+		return x.Databases
+	}
+	return nil
+}
+
+func (x *RestoreAppBackupRequest) GetEncryptionKey() []byte {
+	if x != nil {
+		return x.EncryptionKey
+	}
+	return nil
+}
+
+func (x *RestoreAppBackupRequest) GetExpectedSha256() string {
+	if x != nil {
+		return x.ExpectedSha256
+	}
+	return ""
+}
+
+func (x *RestoreAppBackupRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *RestoreAppBackupRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+type RestoreAppBackupResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Restored          bool                   `protobuf:"varint,1,opt,name=restored,proto3" json:"restored,omitempty"`
+	FilesRestored     int32                  `protobuf:"varint,2,opt,name=files_restored,json=filesRestored,proto3" json:"files_restored,omitempty"`
+	DatabasesRestored int32                  `protobuf:"varint,3,opt,name=databases_restored,json=databasesRestored,proto3" json:"databases_restored,omitempty"`
+	CompletedAtUnixMs int64                  `protobuf:"varint,4,opt,name=completed_at_unix_ms,json=completedAtUnixMs,proto3" json:"completed_at_unix_ms,omitempty"`
+	Message           string                 `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *RestoreAppBackupResponse) Reset() {
+	*x = RestoreAppBackupResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[95]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreAppBackupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreAppBackupResponse) ProtoMessage() {}
+
+func (x *RestoreAppBackupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[95]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreAppBackupResponse.ProtoReflect.Descriptor instead.
+func (*RestoreAppBackupResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{95}
+}
+
+func (x *RestoreAppBackupResponse) GetRestored() bool {
+	if x != nil {
+		return x.Restored
+	}
+	return false
+}
+
+func (x *RestoreAppBackupResponse) GetFilesRestored() int32 {
+	if x != nil {
+		return x.FilesRestored
+	}
+	return 0
+}
+
+func (x *RestoreAppBackupResponse) GetDatabasesRestored() int32 {
+	if x != nil {
+		return x.DatabasesRestored
+	}
+	return 0
+}
+
+func (x *RestoreAppBackupResponse) GetCompletedAtUnixMs() int64 {
+	if x != nil {
+		return x.CompletedAtUnixMs
+	}
+	return 0
+}
+
+func (x *RestoreAppBackupResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type ApplyFirewallRuleRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RuleId        string                 `protobuf:"bytes,1,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`
+	Direction     string                 `protobuf:"bytes,2,opt,name=direction,proto3" json:"direction,omitempty"`
+	Action        string                 `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"`
+	Protocol      string                 `protobuf:"bytes,4,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	PortRange     string                 `protobuf:"bytes,5,opt,name=port_range,json=portRange,proto3" json:"port_range,omitempty"`
+	SourceCidr    string                 `protobuf:"bytes,6,opt,name=source_cidr,json=sourceCidr,proto3" json:"source_cidr,omitempty"`
+	Comment       string                 `protobuf:"bytes,7,opt,name=comment,proto3" json:"comment,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyFirewallRuleRequest) Reset() {
+	*x = ApplyFirewallRuleRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[96]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyFirewallRuleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyFirewallRuleRequest) ProtoMessage() {}
+
+func (x *ApplyFirewallRuleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[96]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyFirewallRuleRequest.ProtoReflect.Descriptor instead.
+func (*ApplyFirewallRuleRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{96}
+}
+
+func (x *ApplyFirewallRuleRequest) GetRuleId() string {
+	if x != nil {
+		return x.RuleId
+	}
+	return ""
+}
+
+func (x *ApplyFirewallRuleRequest) GetDirection() string {
+	if x != nil {
+		return x.Direction
+	}
+	return ""
+}
+
+func (x *ApplyFirewallRuleRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *ApplyFirewallRuleRequest) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *ApplyFirewallRuleRequest) GetPortRange() string {
+	if x != nil {
+		return x.PortRange
+	}
+	return ""
+}
+
+func (x *ApplyFirewallRuleRequest) GetSourceCidr() string {
+	if x != nil {
+		return x.SourceCidr
+	}
+	return ""
+}
+
+func (x *ApplyFirewallRuleRequest) GetComment() string {
+	if x != nil {
+		return x.Comment
+	}
+	return ""
+}
+
+type ApplyFirewallRuleResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Applied       bool                   `protobuf:"varint,1,opt,name=applied,proto3" json:"applied,omitempty"`
+	Output        string                 `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyFirewallRuleResponse) Reset() {
+	*x = ApplyFirewallRuleResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[97]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyFirewallRuleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyFirewallRuleResponse) ProtoMessage() {}
+
+func (x *ApplyFirewallRuleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[97]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyFirewallRuleResponse.ProtoReflect.Descriptor instead.
+func (*ApplyFirewallRuleResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{97}
+}
+
+func (x *ApplyFirewallRuleResponse) GetApplied() bool {
+	if x != nil {
+		return x.Applied
+	}
+	return false
+}
+
+func (x *ApplyFirewallRuleResponse) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+type DeleteFirewallRuleRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RuleId        string                 `protobuf:"bytes,1,opt,name=rule_id,json=ruleId,proto3" json:"rule_id,omitempty"`
+	Direction     string                 `protobuf:"bytes,2,opt,name=direction,proto3" json:"direction,omitempty"`
+	Action        string                 `protobuf:"bytes,3,opt,name=action,proto3" json:"action,omitempty"`
+	Protocol      string                 `protobuf:"bytes,4,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	PortRange     string                 `protobuf:"bytes,5,opt,name=port_range,json=portRange,proto3" json:"port_range,omitempty"`
+	SourceCidr    string                 `protobuf:"bytes,6,opt,name=source_cidr,json=sourceCidr,proto3" json:"source_cidr,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteFirewallRuleRequest) Reset() {
+	*x = DeleteFirewallRuleRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[98]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteFirewallRuleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteFirewallRuleRequest) ProtoMessage() {}
+
+func (x *DeleteFirewallRuleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[98]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteFirewallRuleRequest.ProtoReflect.Descriptor instead.
+func (*DeleteFirewallRuleRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{98}
+}
+
+func (x *DeleteFirewallRuleRequest) GetRuleId() string {
+	if x != nil {
+		return x.RuleId
+	}
+	return ""
+}
+
+func (x *DeleteFirewallRuleRequest) GetDirection() string {
+	if x != nil {
+		return x.Direction
+	}
+	return ""
+}
+
+func (x *DeleteFirewallRuleRequest) GetAction() string {
+	if x != nil {
+		return x.Action
+	}
+	return ""
+}
+
+func (x *DeleteFirewallRuleRequest) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *DeleteFirewallRuleRequest) GetPortRange() string {
+	if x != nil {
+		return x.PortRange
+	}
+	return ""
+}
+
+func (x *DeleteFirewallRuleRequest) GetSourceCidr() string {
+	if x != nil {
+		return x.SourceCidr
+	}
+	return ""
+}
+
+type DeleteFirewallRuleResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Deleted       bool                   `protobuf:"varint,1,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	Output        string                 `protobuf:"bytes,2,opt,name=output,proto3" json:"output,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteFirewallRuleResponse) Reset() {
+	*x = DeleteFirewallRuleResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[99]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteFirewallRuleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteFirewallRuleResponse) ProtoMessage() {}
+
+func (x *DeleteFirewallRuleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[99]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteFirewallRuleResponse.ProtoReflect.Descriptor instead.
+func (*DeleteFirewallRuleResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{99}
+}
+
+func (x *DeleteFirewallRuleResponse) GetDeleted() bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return false
+}
+
+func (x *DeleteFirewallRuleResponse) GetOutput() string {
+	if x != nil {
+		return x.Output
+	}
+	return ""
+}
+
+type Fail2BanJailInfo struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Name            string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	CurrentlyFailed int32                  `protobuf:"varint,2,opt,name=currently_failed,json=currentlyFailed,proto3" json:"currently_failed,omitempty"`
+	TotalFailed     int32                  `protobuf:"varint,3,opt,name=total_failed,json=totalFailed,proto3" json:"total_failed,omitempty"`
+	CurrentlyBanned int32                  `protobuf:"varint,4,opt,name=currently_banned,json=currentlyBanned,proto3" json:"currently_banned,omitempty"`
+	TotalBanned     int32                  `protobuf:"varint,5,opt,name=total_banned,json=totalBanned,proto3" json:"total_banned,omitempty"`
+	BannedIps       []string               `protobuf:"bytes,6,rep,name=banned_ips,json=bannedIps,proto3" json:"banned_ips,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *Fail2BanJailInfo) Reset() {
+	*x = Fail2BanJailInfo{}
+	mi := &file_agent_v1_agent_proto_msgTypes[100]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Fail2BanJailInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Fail2BanJailInfo) ProtoMessage() {}
+
+func (x *Fail2BanJailInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[100]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Fail2BanJailInfo.ProtoReflect.Descriptor instead.
+func (*Fail2BanJailInfo) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{100}
+}
+
+func (x *Fail2BanJailInfo) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Fail2BanJailInfo) GetCurrentlyFailed() int32 {
+	if x != nil {
+		return x.CurrentlyFailed
+	}
+	return 0
+}
+
+func (x *Fail2BanJailInfo) GetTotalFailed() int32 {
+	if x != nil {
+		return x.TotalFailed
+	}
+	return 0
+}
+
+func (x *Fail2BanJailInfo) GetCurrentlyBanned() int32 {
+	if x != nil {
+		return x.CurrentlyBanned
+	}
+	return 0
+}
+
+func (x *Fail2BanJailInfo) GetTotalBanned() int32 {
+	if x != nil {
+		return x.TotalBanned
+	}
+	return 0
+}
+
+func (x *Fail2BanJailInfo) GetBannedIps() []string {
+	if x != nil {
+		return x.BannedIps
+	}
+	return nil
+}
+
+type ListFail2BanJailsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFail2BanJailsRequest) Reset() {
+	*x = ListFail2BanJailsRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[101]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFail2BanJailsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFail2BanJailsRequest) ProtoMessage() {}
+
+func (x *ListFail2BanJailsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[101]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFail2BanJailsRequest.ProtoReflect.Descriptor instead.
+func (*ListFail2BanJailsRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{101}
+}
+
+type ListFail2BanJailsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Available     bool                   `protobuf:"varint,1,opt,name=available,proto3" json:"available,omitempty"`
+	Jails         []*Fail2BanJailInfo    `protobuf:"bytes,2,rep,name=jails,proto3" json:"jails,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFail2BanJailsResponse) Reset() {
+	*x = ListFail2BanJailsResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[102]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFail2BanJailsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFail2BanJailsResponse) ProtoMessage() {}
+
+func (x *ListFail2BanJailsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[102]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFail2BanJailsResponse.ProtoReflect.Descriptor instead.
+func (*ListFail2BanJailsResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{102}
+}
+
+func (x *ListFail2BanJailsResponse) GetAvailable() bool {
+	if x != nil {
+		return x.Available
+	}
+	return false
+}
+
+func (x *ListFail2BanJailsResponse) GetJails() []*Fail2BanJailInfo {
+	if x != nil {
+		return x.Jails
+	}
+	return nil
+}
+
+type UnbanIPRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Jail          string                 `protobuf:"bytes,1,opt,name=jail,proto3" json:"jail,omitempty"`
+	IpAddress     string                 `protobuf:"bytes,2,opt,name=ip_address,json=ipAddress,proto3" json:"ip_address,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnbanIPRequest) Reset() {
+	*x = UnbanIPRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[103]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnbanIPRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnbanIPRequest) ProtoMessage() {}
+
+func (x *UnbanIPRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[103]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnbanIPRequest.ProtoReflect.Descriptor instead.
+func (*UnbanIPRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{103}
+}
+
+func (x *UnbanIPRequest) GetJail() string {
+	if x != nil {
+		return x.Jail
+	}
+	return ""
+}
+
+func (x *UnbanIPRequest) GetIpAddress() string {
+	if x != nil {
+		return x.IpAddress
+	}
+	return ""
+}
+
+type UnbanIPResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Unbanned      bool                   `protobuf:"varint,1,opt,name=unbanned,proto3" json:"unbanned,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UnbanIPResponse) Reset() {
+	*x = UnbanIPResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[104]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UnbanIPResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UnbanIPResponse) ProtoMessage() {}
+
+func (x *UnbanIPResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[104]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UnbanIPResponse.ProtoReflect.Descriptor instead.
+func (*UnbanIPResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{104}
+}
+
+func (x *UnbanIPResponse) GetUnbanned() bool {
+	if x != nil {
+		return x.Unbanned
+	}
+	return false
+}
+
+func (x *UnbanIPResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type HostServiceInfo struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Name               string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	UnitName           string                 `protobuf:"bytes,2,opt,name=unit_name,json=unitName,proto3" json:"unit_name,omitempty"`
+	LoadState          string                 `protobuf:"bytes,3,opt,name=load_state,json=loadState,proto3" json:"load_state,omitempty"`
+	ActiveState        string                 `protobuf:"bytes,4,opt,name=active_state,json=activeState,proto3" json:"active_state,omitempty"`
+	SubState           string                 `protobuf:"bytes,5,opt,name=sub_state,json=subState,proto3" json:"sub_state,omitempty"`
+	MainPid            int32                  `protobuf:"varint,6,opt,name=main_pid,json=mainPid,proto3" json:"main_pid,omitempty"`
+	MemoryCurrentBytes uint64                 `protobuf:"varint,7,opt,name=memory_current_bytes,json=memoryCurrentBytes,proto3" json:"memory_current_bytes,omitempty"`
+	UptimeSeconds      int64                  `protobuf:"varint,8,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
+	Enabled            bool                   `protobuf:"varint,9,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Description        string                 `protobuf:"bytes,10,opt,name=description,proto3" json:"description,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *HostServiceInfo) Reset() {
+	*x = HostServiceInfo{}
+	mi := &file_agent_v1_agent_proto_msgTypes[105]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostServiceInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostServiceInfo) ProtoMessage() {}
+
+func (x *HostServiceInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[105]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostServiceInfo.ProtoReflect.Descriptor instead.
+func (*HostServiceInfo) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{105}
+}
+
+func (x *HostServiceInfo) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *HostServiceInfo) GetUnitName() string {
+	if x != nil {
+		return x.UnitName
+	}
+	return ""
+}
+
+func (x *HostServiceInfo) GetLoadState() string {
+	if x != nil {
+		return x.LoadState
+	}
+	return ""
+}
+
+func (x *HostServiceInfo) GetActiveState() string {
+	if x != nil {
+		return x.ActiveState
+	}
+	return ""
+}
+
+func (x *HostServiceInfo) GetSubState() string {
+	if x != nil {
+		return x.SubState
+	}
+	return ""
+}
+
+func (x *HostServiceInfo) GetMainPid() int32 {
+	if x != nil {
+		return x.MainPid
+	}
+	return 0
+}
+
+func (x *HostServiceInfo) GetMemoryCurrentBytes() uint64 {
+	if x != nil {
+		return x.MemoryCurrentBytes
+	}
+	return 0
+}
+
+func (x *HostServiceInfo) GetUptimeSeconds() int64 {
+	if x != nil {
+		return x.UptimeSeconds
+	}
+	return 0
+}
+
+func (x *HostServiceInfo) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *HostServiceInfo) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+type ListHostServicesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListHostServicesRequest) Reset() {
+	*x = ListHostServicesRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[106]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListHostServicesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListHostServicesRequest) ProtoMessage() {}
+
+func (x *ListHostServicesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[106]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListHostServicesRequest.ProtoReflect.Descriptor instead.
+func (*ListHostServicesRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{106}
+}
+
+type ListHostServicesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Services      []*HostServiceInfo     `protobuf:"bytes,1,rep,name=services,proto3" json:"services,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListHostServicesResponse) Reset() {
+	*x = ListHostServicesResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[107]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListHostServicesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListHostServicesResponse) ProtoMessage() {}
+
+func (x *ListHostServicesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[107]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListHostServicesResponse.ProtoReflect.Descriptor instead.
+func (*ListHostServicesResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{107}
+}
+
+func (x *ListHostServicesResponse) GetServices() []*HostServiceInfo {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
+type ManageHostServiceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Action        ProcessAction          `protobuf:"varint,2,opt,name=action,proto3,enum=agent.v1.ProcessAction" json:"action,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ManageHostServiceRequest) Reset() {
+	*x = ManageHostServiceRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[108]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManageHostServiceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManageHostServiceRequest) ProtoMessage() {}
+
+func (x *ManageHostServiceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[108]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManageHostServiceRequest.ProtoReflect.Descriptor instead.
+func (*ManageHostServiceRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{108}
+}
+
+func (x *ManageHostServiceRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ManageHostServiceRequest) GetAction() ProcessAction {
+	if x != nil {
+		return x.Action
+	}
+	return ProcessAction_PROCESS_ACTION_UNSPECIFIED
+}
+
+type ManageHostServiceResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Service       *HostServiceInfo       `protobuf:"bytes,1,opt,name=service,proto3" json:"service,omitempty"`
+	Message       string                 `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ManageHostServiceResponse) Reset() {
+	*x = ManageHostServiceResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[109]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManageHostServiceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManageHostServiceResponse) ProtoMessage() {}
+
+func (x *ManageHostServiceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[109]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManageHostServiceResponse.ProtoReflect.Descriptor instead.
+func (*ManageHostServiceResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{109}
+}
+
+func (x *ManageHostServiceResponse) GetService() *HostServiceInfo {
+	if x != nil {
+		return x.Service
+	}
+	return nil
+}
+
+func (x *ManageHostServiceResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
 var File_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_agent_v1_agent_proto_rawDesc = "" +
@@ -3806,7 +9527,487 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x1dRunHostRuntimeCommandResponse\x12\x1b\n" +
 	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x16\n" +
 	"\x06stdout\x18\x02 \x01(\tR\x06stdout\x12\x16\n" +
-	"\x06stderr\x18\x03 \x01(\tR\x06stderr*\xb7\x01\n" +
+	"\x06stderr\x18\x03 \x01(\tR\x06stderr\"\x87\x03\n" +
+	"\tFileEntry\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x19\n" +
+	"\brel_path\x18\x02 \x01(\tR\arelPath\x12\x15\n" +
+	"\x06is_dir\x18\x03 \x01(\bR\x05isDir\x12\x1d\n" +
+	"\n" +
+	"is_symlink\x18\x04 \x01(\bR\tisSymlink\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x05 \x01(\x03R\tsizeBytes\x12\x1d\n" +
+	"\n" +
+	"mode_octal\x18\x06 \x01(\tR\tmodeOctal\x12\x12\n" +
+	"\x04mode\x18\a \x01(\rR\x04mode\x12\x10\n" +
+	"\x03uid\x18\b \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\t \x01(\x05R\x03gid\x12'\n" +
+	"\x10mod_time_unix_ms\x18\n" +
+	" \x01(\x03R\rmodTimeUnixMs\x12\x1b\n" +
+	"\tmime_type\x18\v \x01(\tR\bmimeType\x12\x1a\n" +
+	"\bwritable\x18\f \x01(\bR\bwritable\x12\x16\n" +
+	"\x06sha256\x18\r \x01(\tR\x06sha256\x12%\n" +
+	"\x0esymlink_target\x18\x0e \x01(\tR\rsymlinkTarget\"i\n" +
+	"\x14ListDirectoryRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x19\n" +
+	"\brel_path\x18\x02 \x01(\tR\arelPath\x12\x1f\n" +
+	"\vshow_hidden\x18\x03 \x01(\bR\n" +
+	"showHidden\"a\n" +
+	"\x15ListDirectoryResponse\x12\x19\n" +
+	"\brel_path\x18\x01 \x01(\tR\arelPath\x12-\n" +
+	"\aentries\x18\x02 \x03(\v2\x13.agent.v1.FileEntryR\aentries\"D\n" +
+	"\x10StatEntryRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x19\n" +
+	"\brel_path\x18\x02 \x01(\tR\arelPath\">\n" +
+	"\x11StatEntryResponse\x12)\n" +
+	"\x05entry\x18\x01 \x01(\v2\x13.agent.v1.FileEntryR\x05entry\"x\n" +
+	"\x0fReadFileRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x19\n" +
+	"\brel_path\x18\x02 \x01(\tR\arelPath\x12\x1b\n" +
+	"\tmax_bytes\x18\x03 \x01(\x03R\bmaxBytes\x12\x16\n" +
+	"\x06offset\x18\x04 \x01(\x03R\x06offset\"\xef\x01\n" +
+	"\x10ReadFileResponse\x12\x18\n" +
+	"\acontent\x18\x01 \x01(\fR\acontent\x12(\n" +
+	"\x10total_size_bytes\x18\x02 \x01(\x03R\x0etotalSizeBytes\x12\x1c\n" +
+	"\ttruncated\x18\x03 \x01(\bR\ttruncated\x12\x1b\n" +
+	"\tis_binary\x18\x04 \x01(\bR\bisBinary\x12\x1b\n" +
+	"\tmime_type\x18\x05 \x01(\tR\bmimeType\x12\x16\n" +
+	"\x06sha256\x18\x06 \x01(\tR\x06sha256\x12'\n" +
+	"\x10mod_time_unix_ms\x18\a \x01(\x03R\rmodTimeUnixMs\"\xea\x01\n" +
+	"\x16WriteFileAtomicRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x19\n" +
+	"\brel_path\x18\x02 \x01(\tR\arelPath\x12\x18\n" +
+	"\acontent\x18\x03 \x01(\fR\acontent\x12#\n" +
+	"\rcreate_backup\x18\x04 \x01(\bR\fcreateBackup\x12\x12\n" +
+	"\x04mode\x18\x05 \x01(\rR\x04mode\x12\x10\n" +
+	"\x03uid\x18\x06 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\a \x01(\x05R\x03gid\x12'\n" +
+	"\x0fexpected_sha256\x18\b \x01(\tR\x0eexpectedSha256\"\xbc\x01\n" +
+	"\x17WriteFileAtomicResponse\x12\x19\n" +
+	"\brel_path\x18\x01 \x01(\tR\arelPath\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\x12&\n" +
+	"\x0fbackup_rel_path\x18\x04 \x01(\tR\rbackupRelPath\x12'\n" +
+	"\x10mod_time_unix_ms\x18\x05 \x01(\x03R\rmodTimeUnixMs\"\x95\x01\n" +
+	"\x12CreateEntryRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x19\n" +
+	"\brel_path\x18\x02 \x01(\tR\arelPath\x12\x15\n" +
+	"\x06is_dir\x18\x03 \x01(\bR\x05isDir\x12\x12\n" +
+	"\x04mode\x18\x04 \x01(\rR\x04mode\x12\x10\n" +
+	"\x03uid\x18\x05 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x06 \x01(\x05R\x03gid\"@\n" +
+	"\x13CreateEntryResponse\x12)\n" +
+	"\x05entry\x18\x01 \x01(\v2\x13.agent.v1.FileEntryR\x05entry\"\x8b\x01\n" +
+	"\x10MoveEntryRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12 \n" +
+	"\fsrc_rel_path\x18\x02 \x01(\tR\n" +
+	"srcRelPath\x12 \n" +
+	"\fdst_rel_path\x18\x03 \x01(\tR\n" +
+	"dstRelPath\x12\x1c\n" +
+	"\toverwrite\x18\x04 \x01(\bR\toverwrite\">\n" +
+	"\x11MoveEntryResponse\x12)\n" +
+	"\x05entry\x18\x01 \x01(\v2\x13.agent.v1.FileEntryR\x05entry\"\x91\x01\n" +
+	"\x10CopyEntryRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12 \n" +
+	"\fsrc_rel_path\x18\x02 \x01(\tR\n" +
+	"srcRelPath\x12 \n" +
+	"\fdst_rel_path\x18\x03 \x01(\tR\n" +
+	"dstRelPath\x12\x10\n" +
+	"\x03uid\x18\x04 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x05 \x01(\x05R\x03gid\"\x84\x01\n" +
+	"\x11CopyEntryResponse\x12)\n" +
+	"\x05entry\x18\x01 \x01(\v2\x13.agent.v1.FileEntryR\x05entry\x12!\n" +
+	"\fbytes_copied\x18\x02 \x01(\x03R\vbytesCopied\x12!\n" +
+	"\ffiles_copied\x18\x03 \x01(\x05R\vfilesCopied\"h\n" +
+	"\x14DeleteEntriesRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1b\n" +
+	"\trel_paths\x18\x02 \x03(\tR\brelPaths\x12\x1c\n" +
+	"\tpermanent\x18\x03 \x01(\bR\tpermanent\"]\n" +
+	"\x15DeleteEntriesResponse\x12#\n" +
+	"\rdeleted_count\x18\x01 \x01(\x05R\fdeletedCount\x12\x1f\n" +
+	"\vtrashed_ids\x18\x02 \x03(\tR\n" +
+	"trashedIds\"{\n" +
+	"\x13ChmodEntriesRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1b\n" +
+	"\trel_paths\x18\x02 \x03(\tR\brelPaths\x12\x12\n" +
+	"\x04mode\x18\x03 \x01(\rR\x04mode\x12\x1c\n" +
+	"\trecursive\x18\x04 \x01(\bR\trecursive\";\n" +
+	"\x14ChmodEntriesResponse\x12#\n" +
+	"\rupdated_count\x18\x01 \x01(\x05R\fupdatedCount\"\xd2\x01\n" +
+	"\x16CompressEntriesRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1b\n" +
+	"\trel_paths\x18\x02 \x03(\tR\brelPaths\x12/\n" +
+	"\x14dst_archive_rel_path\x18\x03 \x01(\tR\x11dstArchiveRelPath\x12/\n" +
+	"\x06format\x18\x04 \x01(\x0e2\x17.agent.v1.ArchiveFormatR\x06format\x12\x10\n" +
+	"\x03uid\x18\x05 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x06 \x01(\x05R\x03gid\"\x9b\x01\n" +
+	"\x17CompressEntriesResponse\x12(\n" +
+	"\x10archive_rel_path\x18\x01 \x01(\tR\x0earchiveRelPath\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\x12\x1f\n" +
+	"\ventry_count\x18\x04 \x01(\x05R\n" +
+	"entryCount\"\xd1\x01\n" +
+	"\x19ExtractArchiveFileRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12(\n" +
+	"\x10archive_rel_path\x18\x02 \x01(\tR\x0earchiveRelPath\x12'\n" +
+	"\x10dst_dir_rel_path\x18\x03 \x01(\tR\rdstDirRelPath\x12\x10\n" +
+	"\x03uid\x18\x04 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x05 \x01(\x05R\x03gid\x12&\n" +
+	"\x0fmax_total_bytes\x18\x06 \x01(\x03R\rmaxTotalBytes\"\x8f\x01\n" +
+	"\x1aExtractArchiveFileResponse\x12'\n" +
+	"\x10dst_dir_rel_path\x18\x01 \x01(\tR\rdstDirRelPath\x12'\n" +
+	"\x0fextracted_count\x18\x02 \x01(\x05R\x0eextractedCount\x12\x1f\n" +
+	"\vtotal_bytes\x18\x03 \x01(\x03R\n" +
+	"totalBytes\"\xcb\x01\n" +
+	"\x12SearchFilesRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x19\n" +
+	"\brel_path\x18\x02 \x01(\tR\arelPath\x12\x14\n" +
+	"\x05query\x18\x03 \x01(\tR\x05query\x12%\n" +
+	"\x0esearch_content\x18\x04 \x01(\bR\rsearchContent\x12\x1f\n" +
+	"\vmax_results\x18\x05 \x01(\x05R\n" +
+	"maxResults\x12%\n" +
+	"\x0ecase_sensitive\x18\x06 \x01(\bR\rcaseSensitive\"\x80\x01\n" +
+	"\x0fFileSearchMatch\x12)\n" +
+	"\x05entry\x18\x01 \x01(\v2\x13.agent.v1.FileEntryR\x05entry\x12\x1f\n" +
+	"\vline_number\x18\x02 \x01(\x05R\n" +
+	"lineNumber\x12!\n" +
+	"\fline_snippet\x18\x03 \x01(\tR\vlineSnippet\"h\n" +
+	"\x13SearchFilesResponse\x123\n" +
+	"\amatches\x18\x01 \x03(\v2\x19.agent.v1.FileSearchMatchR\amatches\x12\x1c\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"\xd2\x03\n" +
+	"\x18SyncAccessAccountRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x124\n" +
+	"\bprotocol\x18\x04 \x01(\x0e2\x18.agent.v1.AccessProtocolR\bprotocol\x12!\n" +
+	"\fhome_subpath\x18\x05 \x01(\tR\vhomeSubpath\x12\x1b\n" +
+	"\tread_only\x18\x06 \x01(\bR\breadOnly\x12#\n" +
+	"\rpassword_hash\x18\a \x01(\tR\fpasswordHash\x12!\n" +
+	"\fip_allowlist\x18\b \x03(\tR\vipAllowlist\x12\x19\n" +
+	"\bquota_mb\x18\t \x01(\x05R\aquotaMb\x12\x18\n" +
+	"\aenabled\x18\n" +
+	" \x01(\bR\aenabled\x12\x10\n" +
+	"\x03uid\x18\v \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\f \x01(\x05R\x03gid\x122\n" +
+	"\x15password_auth_enabled\x18\r \x01(\bR\x13passwordAuthEnabled\x12\x19\n" +
+	"\bshort_id\x18\x0e \x01(\tR\ashortId\"\xce\x01\n" +
+	"\x19SyncAccessAccountResponse\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12*\n" +
+	"\x11resolved_home_dir\x18\x02 \x01(\tR\x0fresolvedHomeDir\x12!\n" +
+	"\fssh_reloaded\x18\x03 \x01(\bR\vsshReloaded\x12!\n" +
+	"\fftp_reloaded\x18\x04 \x01(\bR\vftpReloaded\x12#\n" +
+	"\rconfig_sha256\x18\x05 \x01(\tR\fconfigSha256\"\xa4\x01\n" +
+	"\x1aDeleteAccessAccountRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x124\n" +
+	"\bprotocol\x18\x04 \x01(\x0e2\x18.agent.v1.AccessProtocolR\bprotocol\"}\n" +
+	"\x1bDeleteAccessAccountResponse\x12\x18\n" +
+	"\adeleted\x18\x01 \x01(\bR\adeleted\x12!\n" +
+	"\fssh_reloaded\x18\x02 \x01(\bR\vsshReloaded\x12!\n" +
+	"\fftp_reloaded\x18\x03 \x01(\bR\vftpReloaded\"\xa1\x01\n" +
+	"\x10SSHAuthorizedKey\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x1d\n" +
+	"\n" +
+	"public_key\x18\x03 \x01(\tR\tpublicKey\x12-\n" +
+	"\x12fingerprint_sha256\x18\x04 \x01(\tR\x11fingerprintSha256\x12\x19\n" +
+	"\bkey_type\x18\x05 \x01(\tR\akeyType\"\xd5\x01\n" +
+	"\x12SyncSSHKeysRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12\x19\n" +
+	"\bhome_dir\x18\x04 \x01(\tR\ahomeDir\x12\x10\n" +
+	"\x03uid\x18\x05 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x06 \x01(\x05R\x03gid\x12.\n" +
+	"\x04keys\x18\a \x03(\v2\x1a.agent.v1.SSHAuthorizedKeyR\x04keys\"|\n" +
+	"\x13SyncSSHKeysResponse\x120\n" +
+	"\x14authorized_keys_path\x18\x01 \x01(\tR\x12authorizedKeysPath\x12\x1b\n" +
+	"\tkey_count\x18\x02 \x01(\x05R\bkeyCount\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"\x97\x02\n" +
+	"\x13ActiveAccessSession\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x124\n" +
+	"\bprotocol\x18\x03 \x01(\x0e2\x18.agent.v1.AccessProtocolR\bprotocol\x12\x1b\n" +
+	"\tremote_ip\x18\x04 \x01(\tR\bremoteIp\x12\x10\n" +
+	"\x03pid\x18\x05 \x01(\x05R\x03pid\x125\n" +
+	"\x17connected_since_unix_ms\x18\x06 \x01(\x03R\x14connectedSinceUnixMs\x12)\n" +
+	"\x10current_activity\x18\a \x01(\tR\x0fcurrentActivity\"T\n" +
+	"\x1fListActiveAccessSessionsRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\"]\n" +
+	" ListActiveAccessSessionsResponse\x129\n" +
+	"\bsessions\x18\x01 \x03(\v2\x1d.agent.v1.ActiveAccessSessionR\bsessions\"\xb4\x01\n" +
+	"\x18KickAccessSessionRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12\x10\n" +
+	"\x03pid\x18\x04 \x01(\x05R\x03pid\x124\n" +
+	"\bprotocol\x18\x05 \x01(\x0e2\x18.agent.v1.AccessProtocolR\bprotocol\"U\n" +
+	"\x19KickAccessSessionResponse\x12\x1e\n" +
+	"\n" +
+	"terminated\x18\x01 \x01(\bR\n" +
+	"terminated\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xcb\x02\n" +
+	"\fTerminalInit\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x03 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x04 \x01(\x05R\x03gid\x12\x1f\n" +
+	"\vworking_dir\x18\x05 \x01(\tR\n" +
+	"workingDir\x12\x12\n" +
+	"\x04cols\x18\x06 \x01(\rR\x04cols\x12\x12\n" +
+	"\x04rows\x18\a \x01(\rR\x04rows\x120\n" +
+	"\x14idle_timeout_seconds\x18\b \x01(\x05R\x12idleTimeoutSeconds\x121\n" +
+	"\x03env\x18\t \x03(\v2\x1f.agent.v1.TerminalInit.EnvEntryR\x03env\x1a6\n" +
+	"\bEnvEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"8\n" +
+	"\x0eTerminalResize\x12\x12\n" +
+	"\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n" +
+	"\x04rows\x18\x02 \x01(\rR\x04rows\"\xb5\x01\n" +
+	"\rTerminalInput\x12,\n" +
+	"\x04init\x18\x01 \x01(\v2\x16.agent.v1.TerminalInitH\x00R\x04init\x12\x1f\n" +
+	"\n" +
+	"stdin_data\x18\x02 \x01(\fH\x00R\tstdinData\x122\n" +
+	"\x06resize\x18\x03 \x01(\v2\x18.agent.v1.TerminalResizeH\x00R\x06resize\x12\x16\n" +
+	"\x05close\x18\x04 \x01(\bH\x00R\x05closeB\t\n" +
+	"\apayload\"\xd6\x01\n" +
+	"\x0eTerminalOutput\x12\x1f\n" +
+	"\vstdout_data\x18\x01 \x01(\fR\n" +
+	"stdoutData\x12\x16\n" +
+	"\x06exited\x18\x02 \x01(\bR\x06exited\x12\x1b\n" +
+	"\texit_code\x18\x03 \x01(\x05R\bexitCode\x12#\n" +
+	"\rerror_message\x18\x04 \x01(\tR\ferrorMessage\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x05 \x01(\tR\tsessionId\x12*\n" +
+	"\x11timestamp_unix_ms\x18\x06 \x01(\x03R\x0ftimestampUnixMs\"\xa0\x03\n" +
+	"\x14ApplyCronUnitRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x19\n" +
+	"\bshort_id\x18\x02 \x01(\tR\ashortId\x12\x15\n" +
+	"\x06job_id\x18\x03 \x01(\tR\x05jobId\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x1a\n" +
+	"\bschedule\x18\x05 \x01(\tR\bschedule\x12!\n" +
+	"\fcommand_argv\x18\x06 \x03(\tR\vcommandArgv\x12\x1f\n" +
+	"\vworking_dir\x18\a \x01(\tR\n" +
+	"workingDir\x12\x1a\n" +
+	"\busername\x18\b \x01(\tR\busername\x12\x1d\n" +
+	"\n" +
+	"group_name\x18\t \x01(\tR\tgroupName\x12)\n" +
+	"\x10environment_file\x18\n" +
+	" \x01(\tR\x0fenvironmentFile\x12'\n" +
+	"\x0ftimeout_seconds\x18\v \x01(\x05R\x0etimeoutSeconds\x12\"\n" +
+	"\rmemory_max_mb\x18\f \x01(\x03R\vmemoryMaxMb\x12\x18\n" +
+	"\aenabled\x18\r \x01(\bR\aenabled\"\xc7\x01\n" +
+	"\x15ApplyCronUnitResponse\x12*\n" +
+	"\x11service_unit_name\x18\x01 \x01(\tR\x0fserviceUnitName\x12&\n" +
+	"\x0ftimer_unit_name\x18\x02 \x01(\tR\rtimerUnitName\x12\x1f\n" +
+	"\von_calendar\x18\x03 \x01(\tR\n" +
+	"onCalendar\x12\x1f\n" +
+	"\vunit_sha256\x18\x04 \x01(\tR\n" +
+	"unitSha256\x12\x18\n" +
+	"\aenabled\x18\x05 \x01(\bR\aenabled\"E\n" +
+	"\x15RemoveCronUnitRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x15\n" +
+	"\x06job_id\x18\x02 \x01(\tR\x05jobId\"2\n" +
+	"\x16RemoveCronUnitResponse\x12\x18\n" +
+	"\aremoved\x18\x01 \x01(\bR\aremoved\"j\n" +
+	"\x11RunCronNowRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x15\n" +
+	"\x06job_id\x18\x02 \x01(\tR\x05jobId\x12'\n" +
+	"\x0ftimeout_seconds\x18\x03 \x01(\x05R\x0etimeoutSeconds\"\xa5\x01\n" +
+	"\x12RunCronNowResponse\x12\x1b\n" +
+	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x16\n" +
+	"\x06output\x18\x02 \x01(\tR\x06output\x12+\n" +
+	"\x12started_at_unix_ms\x18\x03 \x01(\x03R\x0fstartedAtUnixMs\x12-\n" +
+	"\x13finished_at_unix_ms\x18\x04 \x01(\x03R\x10finishedAtUnixMs\"\x85\x02\n" +
+	"\x18ProvisionDatabaseRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x120\n" +
+	"\x06engine\x18\x02 \x01(\x0e2\x18.agent.v1.DatabaseEngineR\x06engine\x12#\n" +
+	"\rdatabase_name\x18\x03 \x01(\tR\fdatabaseName\x12\x1a\n" +
+	"\busername\x18\x04 \x01(\tR\busername\x12\x1a\n" +
+	"\bpassword\x18\x05 \x01(\tR\bpassword\x12\x12\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\a \x01(\x05R\x04port\x12\x1b\n" +
+	"\tadmin_dsn\x18\b \x01(\tR\badminDsn\"\x9e\x01\n" +
+	"\x19ProvisionDatabaseResponse\x12#\n" +
+	"\rdatabase_name\x18\x01 \x01(\tR\fdatabaseName\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x12\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\x04 \x01(\x05R\x04port\x12\x18\n" +
+	"\acreated\x18\x05 \x01(\bR\acreated\"\xd9\x01\n" +
+	"\x13DropDatabaseRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x120\n" +
+	"\x06engine\x18\x02 \x01(\x0e2\x18.agent.v1.DatabaseEngineR\x06engine\x12#\n" +
+	"\rdatabase_name\x18\x03 \x01(\tR\fdatabaseName\x12\x1a\n" +
+	"\busername\x18\x04 \x01(\tR\busername\x12\x1b\n" +
+	"\tdrop_user\x18\x05 \x01(\bR\bdropUser\x12\x1b\n" +
+	"\tadmin_dsn\x18\x06 \x01(\tR\badminDsn\"0\n" +
+	"\x14DropDatabaseResponse\x12\x18\n" +
+	"\adropped\x18\x01 \x01(\bR\adropped\"\x98\x02\n" +
+	"\x13DumpDatabaseRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x120\n" +
+	"\x06engine\x18\x02 \x01(\x0e2\x18.agent.v1.DatabaseEngineR\x06engine\x12#\n" +
+	"\rdatabase_name\x18\x03 \x01(\tR\fdatabaseName\x12\x1a\n" +
+	"\busername\x18\x04 \x01(\tR\busername\x12\x1a\n" +
+	"\bpassword\x18\x05 \x01(\tR\bpassword\x12\x12\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\a \x01(\x05R\x04port\x12\x1f\n" +
+	"\voutput_path\x18\b \x01(\tR\n" +
+	"outputPath\x12\x12\n" +
+	"\x04gzip\x18\t \x01(\bR\x04gzip\"\x8f\x01\n" +
+	"\x14DumpDatabaseResponse\x12\x1f\n" +
+	"\voutput_path\x18\x01 \x01(\tR\n" +
+	"outputPath\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\x12\x1f\n" +
+	"\vduration_ms\x18\x04 \x01(\x03R\n" +
+	"durationMs\"\xae\x02\n" +
+	"\x16RestoreDatabaseRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x120\n" +
+	"\x06engine\x18\x02 \x01(\x0e2\x18.agent.v1.DatabaseEngineR\x06engine\x12#\n" +
+	"\rdatabase_name\x18\x03 \x01(\tR\fdatabaseName\x12\x1a\n" +
+	"\busername\x18\x04 \x01(\tR\busername\x12\x1a\n" +
+	"\bpassword\x18\x05 \x01(\tR\bpassword\x12\x12\n" +
+	"\x04host\x18\x06 \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\a \x01(\x05R\x04port\x12\x1d\n" +
+	"\n" +
+	"input_path\x18\b \x01(\tR\tinputPath\x12'\n" +
+	"\x0fexpected_sha256\x18\t \x01(\tR\x0eexpectedSha256\"p\n" +
+	"\x17RestoreDatabaseResponse\x12\x1a\n" +
+	"\brestored\x18\x01 \x01(\bR\brestored\x12\x1f\n" +
+	"\vduration_ms\x18\x02 \x01(\x03R\n" +
+	"durationMs\x12\x18\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\"\xcb\x01\n" +
+	"\x12BackupDatabaseSpec\x120\n" +
+	"\x06engine\x18\x01 \x01(\x0e2\x18.agent.v1.DatabaseEngineR\x06engine\x12#\n" +
+	"\rdatabase_name\x18\x02 \x01(\tR\fdatabaseName\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12\x1a\n" +
+	"\bpassword\x18\x04 \x01(\tR\bpassword\x12\x12\n" +
+	"\x04host\x18\x05 \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\x06 \x01(\x05R\x04port\"\xee\x01\n" +
+	"\x0eBackupS3Target\x12\x1a\n" +
+	"\bendpoint\x18\x01 \x01(\tR\bendpoint\x12\x16\n" +
+	"\x06region\x18\x02 \x01(\tR\x06region\x12\x16\n" +
+	"\x06bucket\x18\x03 \x01(\tR\x06bucket\x12\x16\n" +
+	"\x06prefix\x18\x04 \x01(\tR\x06prefix\x12\"\n" +
+	"\raccess_key_id\x18\x05 \x01(\tR\vaccessKeyId\x12*\n" +
+	"\x11secret_access_key\x18\x06 \x01(\tR\x0fsecretAccessKey\x12(\n" +
+	"\x10force_path_style\x18\a \x01(\bR\x0eforcePathStyle\"\xfd\x02\n" +
+	"\x16CreateAppBackupRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1f\n" +
+	"\vsnapshot_id\x18\x02 \x01(\tR\n" +
+	"snapshotId\x12\x17\n" +
+	"\aapp_dir\x18\x03 \x01(\tR\x06appDir\x12#\n" +
+	"\rinclude_files\x18\x04 \x01(\bR\fincludeFiles\x12+\n" +
+	"\x11include_databases\x18\x05 \x01(\bR\x10includeDatabases\x12:\n" +
+	"\tdatabases\x18\x06 \x03(\v2\x1c.agent.v1.BackupDatabaseSpecR\tdatabases\x12&\n" +
+	"\x0flocal_dest_path\x18\a \x01(\tR\rlocalDestPath\x125\n" +
+	"\ts3_target\x18\b \x01(\v2\x18.agent.v1.BackupS3TargetR\bs3Target\x12%\n" +
+	"\x0eencryption_key\x18\t \x01(\fR\rencryptionKey\"\xe3\x01\n" +
+	"\x17CreateAppBackupResponse\x12\x1f\n" +
+	"\vsnapshot_id\x18\x01 \x01(\tR\n" +
+	"snapshotId\x12!\n" +
+	"\fstorage_path\x18\x02 \x01(\tR\vstoragePath\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x16\n" +
+	"\x06sha256\x18\x04 \x01(\tR\x06sha256\x12\x1c\n" +
+	"\tencrypted\x18\x05 \x01(\bR\tencrypted\x12/\n" +
+	"\x14completed_at_unix_ms\x18\x06 \x01(\x03R\x11completedAtUnixMs\"\xd3\x03\n" +
+	"\x17RestoreAppBackupRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1f\n" +
+	"\vsnapshot_id\x18\x02 \x01(\tR\n" +
+	"snapshotId\x12!\n" +
+	"\fstorage_path\x18\x03 \x01(\tR\vstoragePath\x125\n" +
+	"\ts3_target\x18\x04 \x01(\v2\x18.agent.v1.BackupS3TargetR\bs3Target\x12$\n" +
+	"\x0etarget_app_dir\x18\x05 \x01(\tR\ftargetAppDir\x12#\n" +
+	"\rrestore_files\x18\x06 \x01(\bR\frestoreFiles\x12+\n" +
+	"\x11restore_databases\x18\a \x01(\bR\x10restoreDatabases\x12:\n" +
+	"\tdatabases\x18\b \x03(\v2\x1c.agent.v1.BackupDatabaseSpecR\tdatabases\x12%\n" +
+	"\x0eencryption_key\x18\t \x01(\fR\rencryptionKey\x12'\n" +
+	"\x0fexpected_sha256\x18\n" +
+	" \x01(\tR\x0eexpectedSha256\x12\x10\n" +
+	"\x03uid\x18\v \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\f \x01(\x05R\x03gid\"\xd7\x01\n" +
+	"\x18RestoreAppBackupResponse\x12\x1a\n" +
+	"\brestored\x18\x01 \x01(\bR\brestored\x12%\n" +
+	"\x0efiles_restored\x18\x02 \x01(\x05R\rfilesRestored\x12-\n" +
+	"\x12databases_restored\x18\x03 \x01(\x05R\x11databasesRestored\x12/\n" +
+	"\x14completed_at_unix_ms\x18\x04 \x01(\x03R\x11completedAtUnixMs\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\"\xdf\x01\n" +
+	"\x18ApplyFirewallRuleRequest\x12\x17\n" +
+	"\arule_id\x18\x01 \x01(\tR\x06ruleId\x12\x1c\n" +
+	"\tdirection\x18\x02 \x01(\tR\tdirection\x12\x16\n" +
+	"\x06action\x18\x03 \x01(\tR\x06action\x12\x1a\n" +
+	"\bprotocol\x18\x04 \x01(\tR\bprotocol\x12\x1d\n" +
+	"\n" +
+	"port_range\x18\x05 \x01(\tR\tportRange\x12\x1f\n" +
+	"\vsource_cidr\x18\x06 \x01(\tR\n" +
+	"sourceCidr\x12\x18\n" +
+	"\acomment\x18\a \x01(\tR\acomment\"M\n" +
+	"\x19ApplyFirewallRuleResponse\x12\x18\n" +
+	"\aapplied\x18\x01 \x01(\bR\aapplied\x12\x16\n" +
+	"\x06output\x18\x02 \x01(\tR\x06output\"\xc6\x01\n" +
+	"\x19DeleteFirewallRuleRequest\x12\x17\n" +
+	"\arule_id\x18\x01 \x01(\tR\x06ruleId\x12\x1c\n" +
+	"\tdirection\x18\x02 \x01(\tR\tdirection\x12\x16\n" +
+	"\x06action\x18\x03 \x01(\tR\x06action\x12\x1a\n" +
+	"\bprotocol\x18\x04 \x01(\tR\bprotocol\x12\x1d\n" +
+	"\n" +
+	"port_range\x18\x05 \x01(\tR\tportRange\x12\x1f\n" +
+	"\vsource_cidr\x18\x06 \x01(\tR\n" +
+	"sourceCidr\"N\n" +
+	"\x1aDeleteFirewallRuleResponse\x12\x18\n" +
+	"\adeleted\x18\x01 \x01(\bR\adeleted\x12\x16\n" +
+	"\x06output\x18\x02 \x01(\tR\x06output\"\xe1\x01\n" +
+	"\x10Fail2BanJailInfo\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12)\n" +
+	"\x10currently_failed\x18\x02 \x01(\x05R\x0fcurrentlyFailed\x12!\n" +
+	"\ftotal_failed\x18\x03 \x01(\x05R\vtotalFailed\x12)\n" +
+	"\x10currently_banned\x18\x04 \x01(\x05R\x0fcurrentlyBanned\x12!\n" +
+	"\ftotal_banned\x18\x05 \x01(\x05R\vtotalBanned\x12\x1d\n" +
+	"\n" +
+	"banned_ips\x18\x06 \x03(\tR\tbannedIps\"\x1a\n" +
+	"\x18ListFail2BanJailsRequest\"k\n" +
+	"\x19ListFail2BanJailsResponse\x12\x1c\n" +
+	"\tavailable\x18\x01 \x01(\bR\tavailable\x120\n" +
+	"\x05jails\x18\x02 \x03(\v2\x1a.agent.v1.Fail2BanJailInfoR\x05jails\"C\n" +
+	"\x0eUnbanIPRequest\x12\x12\n" +
+	"\x04jail\x18\x01 \x01(\tR\x04jail\x12\x1d\n" +
+	"\n" +
+	"ip_address\x18\x02 \x01(\tR\tipAddress\"G\n" +
+	"\x0fUnbanIPResponse\x12\x1a\n" +
+	"\bunbanned\x18\x01 \x01(\bR\bunbanned\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xd1\x02\n" +
+	"\x0fHostServiceInfo\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
+	"\tunit_name\x18\x02 \x01(\tR\bunitName\x12\x1d\n" +
+	"\n" +
+	"load_state\x18\x03 \x01(\tR\tloadState\x12!\n" +
+	"\factive_state\x18\x04 \x01(\tR\vactiveState\x12\x1b\n" +
+	"\tsub_state\x18\x05 \x01(\tR\bsubState\x12\x19\n" +
+	"\bmain_pid\x18\x06 \x01(\x05R\amainPid\x120\n" +
+	"\x14memory_current_bytes\x18\a \x01(\x04R\x12memoryCurrentBytes\x12%\n" +
+	"\x0euptime_seconds\x18\b \x01(\x03R\ruptimeSeconds\x12\x18\n" +
+	"\aenabled\x18\t \x01(\bR\aenabled\x12 \n" +
+	"\vdescription\x18\n" +
+	" \x01(\tR\vdescription\"\x19\n" +
+	"\x17ListHostServicesRequest\"Q\n" +
+	"\x18ListHostServicesResponse\x125\n" +
+	"\bservices\x18\x01 \x03(\v2\x19.agent.v1.HostServiceInfoR\bservices\"_\n" +
+	"\x18ManageHostServiceRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12/\n" +
+	"\x06action\x18\x02 \x01(\x0e2\x17.agent.v1.ProcessActionR\x06action\"j\n" +
+	"\x19ManageHostServiceResponse\x123\n" +
+	"\aservice\x18\x01 \x01(\v2\x19.agent.v1.HostServiceInfoR\aservice\x12\x18\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage*\xb7\x01\n" +
 	"\fUpstreamKind\x12\x1d\n" +
 	"\x19UPSTREAM_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12UPSTREAM_KIND_HTTP\x10\x01\x12\x19\n" +
@@ -3853,7 +10054,24 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x1cDRIFT_KIND_CHECKSUM_MISMATCH\x10\x01\x12\x1f\n" +
 	"\x1bDRIFT_KIND_PERMISSION_DRIFT\x10\x02\x12\x1b\n" +
 	"\x17DRIFT_KIND_MISSING_FILE\x10\x03\x12\x1f\n" +
-	"\x1bDRIFT_KIND_UNIT_STATE_DRIFT\x10\x042\x97\t\n" +
+	"\x1bDRIFT_KIND_UNIT_STATE_DRIFT\x10\x04*b\n" +
+	"\rArchiveFormat\x12\x1e\n" +
+	"\x1aARCHIVE_FORMAT_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12ARCHIVE_FORMAT_ZIP\x10\x01\x12\x19\n" +
+	"\x15ARCHIVE_FORMAT_TAR_GZ\x10\x02*\x9d\x01\n" +
+	"\x0eAccessProtocol\x12\x1f\n" +
+	"\x1bACCESS_PROTOCOL_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14ACCESS_PROTOCOL_SFTP\x10\x01\x12\x17\n" +
+	"\x13ACCESS_PROTOCOL_SSH\x10\x02\x12\x18\n" +
+	"\x14ACCESS_PROTOCOL_FTPS\x10\x03\x12\x1d\n" +
+	"\x19ACCESS_PROTOCOL_SFTP_FTPS\x10\x04*\xc0\x01\n" +
+	"\x0eDatabaseEngine\x12\x1f\n" +
+	"\x1bDATABASE_ENGINE_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aDATABASE_ENGINE_POSTGRESQL\x10\x01\x12\x19\n" +
+	"\x15DATABASE_ENGINE_MYSQL\x10\x02\x12\x1b\n" +
+	"\x17DATABASE_ENGINE_MARIADB\x10\x03\x12\x1a\n" +
+	"\x16DATABASE_ENGINE_VALKEY\x10\x04\x12\x19\n" +
+	"\x15DATABASE_ENGINE_REDIS\x10\x052\x81\x1f\n" +
 	"\x10NodeAgentService\x12J\n" +
 	"\vGetHostInfo\x12\x1c.agent.v1.GetHostInfoRequest\x1a\x1d.agent.v1.GetHostInfoResponse\x12P\n" +
 	"\rEnsureAppUser\x12\x1e.agent.v1.EnsureAppUserRequest\x1a\x1f.agent.v1.EnsureAppUserResponse\x12M\n" +
@@ -3871,7 +10089,41 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"StreamLogs\x12\x1b.agent.v1.StreamLogsRequest\x1a\x12.agent.v1.LogChunk0\x01\x12G\n" +
 	"\n" +
 	"CheckDrift\x12\x1b.agent.v1.CheckDriftRequest\x1a\x1c.agent.v1.CheckDriftResponse\x12h\n" +
-	"\x15RunHostRuntimeCommand\x12&.agent.v1.RunHostRuntimeCommandRequest\x1a'.agent.v1.RunHostRuntimeCommandResponseB=Z;github.com/hosting-panel/hosting-panel/gen/agent/v1;agentv1b\x06proto3"
+	"\x15RunHostRuntimeCommand\x12&.agent.v1.RunHostRuntimeCommandRequest\x1a'.agent.v1.RunHostRuntimeCommandResponse\x12P\n" +
+	"\rListDirectory\x12\x1e.agent.v1.ListDirectoryRequest\x1a\x1f.agent.v1.ListDirectoryResponse\x12D\n" +
+	"\tStatEntry\x12\x1a.agent.v1.StatEntryRequest\x1a\x1b.agent.v1.StatEntryResponse\x12A\n" +
+	"\bReadFile\x12\x19.agent.v1.ReadFileRequest\x1a\x1a.agent.v1.ReadFileResponse\x12V\n" +
+	"\x0fWriteFileAtomic\x12 .agent.v1.WriteFileAtomicRequest\x1a!.agent.v1.WriteFileAtomicResponse\x12J\n" +
+	"\vCreateEntry\x12\x1c.agent.v1.CreateEntryRequest\x1a\x1d.agent.v1.CreateEntryResponse\x12D\n" +
+	"\tMoveEntry\x12\x1a.agent.v1.MoveEntryRequest\x1a\x1b.agent.v1.MoveEntryResponse\x12D\n" +
+	"\tCopyEntry\x12\x1a.agent.v1.CopyEntryRequest\x1a\x1b.agent.v1.CopyEntryResponse\x12P\n" +
+	"\rDeleteEntries\x12\x1e.agent.v1.DeleteEntriesRequest\x1a\x1f.agent.v1.DeleteEntriesResponse\x12M\n" +
+	"\fChmodEntries\x12\x1d.agent.v1.ChmodEntriesRequest\x1a\x1e.agent.v1.ChmodEntriesResponse\x12V\n" +
+	"\x0fCompressEntries\x12 .agent.v1.CompressEntriesRequest\x1a!.agent.v1.CompressEntriesResponse\x12_\n" +
+	"\x12ExtractArchiveFile\x12#.agent.v1.ExtractArchiveFileRequest\x1a$.agent.v1.ExtractArchiveFileResponse\x12J\n" +
+	"\vSearchFiles\x12\x1c.agent.v1.SearchFilesRequest\x1a\x1d.agent.v1.SearchFilesResponse\x12\\\n" +
+	"\x11SyncAccessAccount\x12\".agent.v1.SyncAccessAccountRequest\x1a#.agent.v1.SyncAccessAccountResponse\x12b\n" +
+	"\x13DeleteAccessAccount\x12$.agent.v1.DeleteAccessAccountRequest\x1a%.agent.v1.DeleteAccessAccountResponse\x12J\n" +
+	"\vSyncSSHKeys\x12\x1c.agent.v1.SyncSSHKeysRequest\x1a\x1d.agent.v1.SyncSSHKeysResponse\x12q\n" +
+	"\x18ListActiveAccessSessions\x12).agent.v1.ListActiveAccessSessionsRequest\x1a*.agent.v1.ListActiveAccessSessionsResponse\x12\\\n" +
+	"\x11KickAccessSession\x12\".agent.v1.KickAccessSessionRequest\x1a#.agent.v1.KickAccessSessionResponse\x12K\n" +
+	"\x12OpenTerminalStream\x12\x17.agent.v1.TerminalInput\x1a\x18.agent.v1.TerminalOutput(\x010\x01\x12P\n" +
+	"\rApplyCronUnit\x12\x1e.agent.v1.ApplyCronUnitRequest\x1a\x1f.agent.v1.ApplyCronUnitResponse\x12S\n" +
+	"\x0eRemoveCronUnit\x12\x1f.agent.v1.RemoveCronUnitRequest\x1a .agent.v1.RemoveCronUnitResponse\x12G\n" +
+	"\n" +
+	"RunCronNow\x12\x1b.agent.v1.RunCronNowRequest\x1a\x1c.agent.v1.RunCronNowResponse\x12\\\n" +
+	"\x11ProvisionDatabase\x12\".agent.v1.ProvisionDatabaseRequest\x1a#.agent.v1.ProvisionDatabaseResponse\x12M\n" +
+	"\fDropDatabase\x12\x1d.agent.v1.DropDatabaseRequest\x1a\x1e.agent.v1.DropDatabaseResponse\x12M\n" +
+	"\fDumpDatabase\x12\x1d.agent.v1.DumpDatabaseRequest\x1a\x1e.agent.v1.DumpDatabaseResponse\x12V\n" +
+	"\x0fRestoreDatabase\x12 .agent.v1.RestoreDatabaseRequest\x1a!.agent.v1.RestoreDatabaseResponse\x12V\n" +
+	"\x0fCreateAppBackup\x12 .agent.v1.CreateAppBackupRequest\x1a!.agent.v1.CreateAppBackupResponse\x12Y\n" +
+	"\x10RestoreAppBackup\x12!.agent.v1.RestoreAppBackupRequest\x1a\".agent.v1.RestoreAppBackupResponse\x12\\\n" +
+	"\x11ApplyFirewallRule\x12\".agent.v1.ApplyFirewallRuleRequest\x1a#.agent.v1.ApplyFirewallRuleResponse\x12_\n" +
+	"\x12DeleteFirewallRule\x12#.agent.v1.DeleteFirewallRuleRequest\x1a$.agent.v1.DeleteFirewallRuleResponse\x12\\\n" +
+	"\x11ListFail2BanJails\x12\".agent.v1.ListFail2BanJailsRequest\x1a#.agent.v1.ListFail2BanJailsResponse\x12>\n" +
+	"\aUnbanIP\x12\x18.agent.v1.UnbanIPRequest\x1a\x19.agent.v1.UnbanIPResponse\x12Y\n" +
+	"\x10ListHostServices\x12!.agent.v1.ListHostServicesRequest\x1a\".agent.v1.ListHostServicesResponse\x12\\\n" +
+	"\x11ManageHostService\x12\".agent.v1.ManageHostServiceRequest\x1a#.agent.v1.ManageHostServiceResponseB=Z;github.com/hosting-panel/hosting-panel/gen/agent/v1;agentv1b\x06proto3"
 
 var (
 	file_agent_v1_agent_proto_rawDescOnce sync.Once
@@ -3885,112 +10137,288 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_agent_v1_agent_proto_rawDescData
 }
 
-var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 40)
+var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 117)
 var file_agent_v1_agent_proto_goTypes = []any{
-	(UpstreamKind)(0),                     // 0: agent.v1.UpstreamKind
-	(ReleaseSourceType)(0),                // 1: agent.v1.ReleaseSourceType
-	(ProcessAction)(0),                    // 2: agent.v1.ProcessAction
-	(ProcessStatus)(0),                    // 3: agent.v1.ProcessStatus
-	(ProbeType)(0),                        // 4: agent.v1.ProbeType
-	(LogSource)(0),                        // 5: agent.v1.LogSource
-	(DriftKind)(0),                        // 6: agent.v1.DriftKind
-	(*CgroupLimits)(nil),                  // 7: agent.v1.CgroupLimits
-	(*HardeningOptions)(nil),              // 8: agent.v1.HardeningOptions
-	(*UpstreamTarget)(nil),                // 9: agent.v1.UpstreamTarget
-	(*GetHostInfoRequest)(nil),            // 10: agent.v1.GetHostInfoRequest
-	(*InstalledRuntimeInfo)(nil),          // 11: agent.v1.InstalledRuntimeInfo
-	(*GetHostInfoResponse)(nil),           // 12: agent.v1.GetHostInfoResponse
-	(*EnsureAppUserRequest)(nil),          // 13: agent.v1.EnsureAppUserRequest
-	(*EnsureAppUserResponse)(nil),         // 14: agent.v1.EnsureAppUserResponse
-	(*StageReleaseRequest)(nil),           // 15: agent.v1.StageReleaseRequest
-	(*StageReleaseResponse)(nil),          // 16: agent.v1.StageReleaseResponse
-	(*RunBuildRequest)(nil),               // 17: agent.v1.RunBuildRequest
-	(*BuildLogChunk)(nil),                 // 18: agent.v1.BuildLogChunk
-	(*WriteSecretsFileRequest)(nil),       // 19: agent.v1.WriteSecretsFileRequest
-	(*WriteSecretsFileResponse)(nil),      // 20: agent.v1.WriteSecretsFileResponse
-	(*ApplyServiceUnitRequest)(nil),       // 21: agent.v1.ApplyServiceUnitRequest
-	(*ApplyServiceUnitResponse)(nil),      // 22: agent.v1.ApplyServiceUnitResponse
-	(*StageAndValidateNginxRequest)(nil),  // 23: agent.v1.StageAndValidateNginxRequest
-	(*StageAndValidateNginxResponse)(nil), // 24: agent.v1.StageAndValidateNginxResponse
-	(*AtomicCutoverRequest)(nil),          // 25: agent.v1.AtomicCutoverRequest
-	(*AtomicCutoverResponse)(nil),         // 26: agent.v1.AtomicCutoverResponse
-	(*ManageProcessRequest)(nil),          // 27: agent.v1.ManageProcessRequest
-	(*ManageProcessResponse)(nil),         // 28: agent.v1.ManageProcessResponse
-	(*RunHealthProbeRequest)(nil),         // 29: agent.v1.RunHealthProbeRequest
-	(*RunHealthProbeResponse)(nil),        // 30: agent.v1.RunHealthProbeResponse
-	(*GetMetricsRequest)(nil),             // 31: agent.v1.GetMetricsRequest
-	(*GetMetricsResponse)(nil),            // 32: agent.v1.GetMetricsResponse
-	(*StreamLogsRequest)(nil),             // 33: agent.v1.StreamLogsRequest
-	(*LogChunk)(nil),                      // 34: agent.v1.LogChunk
-	(*ManagedAsset)(nil),                  // 35: agent.v1.ManagedAsset
-	(*DriftItem)(nil),                     // 36: agent.v1.DriftItem
-	(*CheckDriftRequest)(nil),             // 37: agent.v1.CheckDriftRequest
-	(*CheckDriftResponse)(nil),            // 38: agent.v1.CheckDriftResponse
-	(*RunHostRuntimeCommandRequest)(nil),  // 39: agent.v1.RunHostRuntimeCommandRequest
-	(*RunHostRuntimeCommandResponse)(nil), // 40: agent.v1.RunHostRuntimeCommandResponse
-	nil,                                   // 41: agent.v1.RunBuildRequest.EnvEntry
-	nil,                                   // 42: agent.v1.WriteSecretsFileRequest.EnvEntry
-	nil,                                   // 43: agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
-	nil,                                   // 44: agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
-	nil,                                   // 45: agent.v1.RunHealthProbeRequest.HeadersEntry
-	nil,                                   // 46: agent.v1.RunHostRuntimeCommandRequest.EnvEntry
+	(UpstreamKind)(0),                        // 0: agent.v1.UpstreamKind
+	(ReleaseSourceType)(0),                   // 1: agent.v1.ReleaseSourceType
+	(ProcessAction)(0),                       // 2: agent.v1.ProcessAction
+	(ProcessStatus)(0),                       // 3: agent.v1.ProcessStatus
+	(ProbeType)(0),                           // 4: agent.v1.ProbeType
+	(LogSource)(0),                           // 5: agent.v1.LogSource
+	(DriftKind)(0),                           // 6: agent.v1.DriftKind
+	(ArchiveFormat)(0),                       // 7: agent.v1.ArchiveFormat
+	(AccessProtocol)(0),                      // 8: agent.v1.AccessProtocol
+	(DatabaseEngine)(0),                      // 9: agent.v1.DatabaseEngine
+	(*CgroupLimits)(nil),                     // 10: agent.v1.CgroupLimits
+	(*HardeningOptions)(nil),                 // 11: agent.v1.HardeningOptions
+	(*UpstreamTarget)(nil),                   // 12: agent.v1.UpstreamTarget
+	(*GetHostInfoRequest)(nil),               // 13: agent.v1.GetHostInfoRequest
+	(*InstalledRuntimeInfo)(nil),             // 14: agent.v1.InstalledRuntimeInfo
+	(*GetHostInfoResponse)(nil),              // 15: agent.v1.GetHostInfoResponse
+	(*EnsureAppUserRequest)(nil),             // 16: agent.v1.EnsureAppUserRequest
+	(*EnsureAppUserResponse)(nil),            // 17: agent.v1.EnsureAppUserResponse
+	(*StageReleaseRequest)(nil),              // 18: agent.v1.StageReleaseRequest
+	(*StageReleaseResponse)(nil),             // 19: agent.v1.StageReleaseResponse
+	(*RunBuildRequest)(nil),                  // 20: agent.v1.RunBuildRequest
+	(*BuildLogChunk)(nil),                    // 21: agent.v1.BuildLogChunk
+	(*WriteSecretsFileRequest)(nil),          // 22: agent.v1.WriteSecretsFileRequest
+	(*WriteSecretsFileResponse)(nil),         // 23: agent.v1.WriteSecretsFileResponse
+	(*ApplyServiceUnitRequest)(nil),          // 24: agent.v1.ApplyServiceUnitRequest
+	(*ApplyServiceUnitResponse)(nil),         // 25: agent.v1.ApplyServiceUnitResponse
+	(*StageAndValidateNginxRequest)(nil),     // 26: agent.v1.StageAndValidateNginxRequest
+	(*StageAndValidateNginxResponse)(nil),    // 27: agent.v1.StageAndValidateNginxResponse
+	(*AtomicCutoverRequest)(nil),             // 28: agent.v1.AtomicCutoverRequest
+	(*AtomicCutoverResponse)(nil),            // 29: agent.v1.AtomicCutoverResponse
+	(*ManageProcessRequest)(nil),             // 30: agent.v1.ManageProcessRequest
+	(*ManageProcessResponse)(nil),            // 31: agent.v1.ManageProcessResponse
+	(*RunHealthProbeRequest)(nil),            // 32: agent.v1.RunHealthProbeRequest
+	(*RunHealthProbeResponse)(nil),           // 33: agent.v1.RunHealthProbeResponse
+	(*GetMetricsRequest)(nil),                // 34: agent.v1.GetMetricsRequest
+	(*GetMetricsResponse)(nil),               // 35: agent.v1.GetMetricsResponse
+	(*StreamLogsRequest)(nil),                // 36: agent.v1.StreamLogsRequest
+	(*LogChunk)(nil),                         // 37: agent.v1.LogChunk
+	(*ManagedAsset)(nil),                     // 38: agent.v1.ManagedAsset
+	(*DriftItem)(nil),                        // 39: agent.v1.DriftItem
+	(*CheckDriftRequest)(nil),                // 40: agent.v1.CheckDriftRequest
+	(*CheckDriftResponse)(nil),               // 41: agent.v1.CheckDriftResponse
+	(*RunHostRuntimeCommandRequest)(nil),     // 42: agent.v1.RunHostRuntimeCommandRequest
+	(*RunHostRuntimeCommandResponse)(nil),    // 43: agent.v1.RunHostRuntimeCommandResponse
+	(*FileEntry)(nil),                        // 44: agent.v1.FileEntry
+	(*ListDirectoryRequest)(nil),             // 45: agent.v1.ListDirectoryRequest
+	(*ListDirectoryResponse)(nil),            // 46: agent.v1.ListDirectoryResponse
+	(*StatEntryRequest)(nil),                 // 47: agent.v1.StatEntryRequest
+	(*StatEntryResponse)(nil),                // 48: agent.v1.StatEntryResponse
+	(*ReadFileRequest)(nil),                  // 49: agent.v1.ReadFileRequest
+	(*ReadFileResponse)(nil),                 // 50: agent.v1.ReadFileResponse
+	(*WriteFileAtomicRequest)(nil),           // 51: agent.v1.WriteFileAtomicRequest
+	(*WriteFileAtomicResponse)(nil),          // 52: agent.v1.WriteFileAtomicResponse
+	(*CreateEntryRequest)(nil),               // 53: agent.v1.CreateEntryRequest
+	(*CreateEntryResponse)(nil),              // 54: agent.v1.CreateEntryResponse
+	(*MoveEntryRequest)(nil),                 // 55: agent.v1.MoveEntryRequest
+	(*MoveEntryResponse)(nil),                // 56: agent.v1.MoveEntryResponse
+	(*CopyEntryRequest)(nil),                 // 57: agent.v1.CopyEntryRequest
+	(*CopyEntryResponse)(nil),                // 58: agent.v1.CopyEntryResponse
+	(*DeleteEntriesRequest)(nil),             // 59: agent.v1.DeleteEntriesRequest
+	(*DeleteEntriesResponse)(nil),            // 60: agent.v1.DeleteEntriesResponse
+	(*ChmodEntriesRequest)(nil),              // 61: agent.v1.ChmodEntriesRequest
+	(*ChmodEntriesResponse)(nil),             // 62: agent.v1.ChmodEntriesResponse
+	(*CompressEntriesRequest)(nil),           // 63: agent.v1.CompressEntriesRequest
+	(*CompressEntriesResponse)(nil),          // 64: agent.v1.CompressEntriesResponse
+	(*ExtractArchiveFileRequest)(nil),        // 65: agent.v1.ExtractArchiveFileRequest
+	(*ExtractArchiveFileResponse)(nil),       // 66: agent.v1.ExtractArchiveFileResponse
+	(*SearchFilesRequest)(nil),               // 67: agent.v1.SearchFilesRequest
+	(*FileSearchMatch)(nil),                  // 68: agent.v1.FileSearchMatch
+	(*SearchFilesResponse)(nil),              // 69: agent.v1.SearchFilesResponse
+	(*SyncAccessAccountRequest)(nil),         // 70: agent.v1.SyncAccessAccountRequest
+	(*SyncAccessAccountResponse)(nil),        // 71: agent.v1.SyncAccessAccountResponse
+	(*DeleteAccessAccountRequest)(nil),       // 72: agent.v1.DeleteAccessAccountRequest
+	(*DeleteAccessAccountResponse)(nil),      // 73: agent.v1.DeleteAccessAccountResponse
+	(*SSHAuthorizedKey)(nil),                 // 74: agent.v1.SSHAuthorizedKey
+	(*SyncSSHKeysRequest)(nil),               // 75: agent.v1.SyncSSHKeysRequest
+	(*SyncSSHKeysResponse)(nil),              // 76: agent.v1.SyncSSHKeysResponse
+	(*ActiveAccessSession)(nil),              // 77: agent.v1.ActiveAccessSession
+	(*ListActiveAccessSessionsRequest)(nil),  // 78: agent.v1.ListActiveAccessSessionsRequest
+	(*ListActiveAccessSessionsResponse)(nil), // 79: agent.v1.ListActiveAccessSessionsResponse
+	(*KickAccessSessionRequest)(nil),         // 80: agent.v1.KickAccessSessionRequest
+	(*KickAccessSessionResponse)(nil),        // 81: agent.v1.KickAccessSessionResponse
+	(*TerminalInit)(nil),                     // 82: agent.v1.TerminalInit
+	(*TerminalResize)(nil),                   // 83: agent.v1.TerminalResize
+	(*TerminalInput)(nil),                    // 84: agent.v1.TerminalInput
+	(*TerminalOutput)(nil),                   // 85: agent.v1.TerminalOutput
+	(*ApplyCronUnitRequest)(nil),             // 86: agent.v1.ApplyCronUnitRequest
+	(*ApplyCronUnitResponse)(nil),            // 87: agent.v1.ApplyCronUnitResponse
+	(*RemoveCronUnitRequest)(nil),            // 88: agent.v1.RemoveCronUnitRequest
+	(*RemoveCronUnitResponse)(nil),           // 89: agent.v1.RemoveCronUnitResponse
+	(*RunCronNowRequest)(nil),                // 90: agent.v1.RunCronNowRequest
+	(*RunCronNowResponse)(nil),               // 91: agent.v1.RunCronNowResponse
+	(*ProvisionDatabaseRequest)(nil),         // 92: agent.v1.ProvisionDatabaseRequest
+	(*ProvisionDatabaseResponse)(nil),        // 93: agent.v1.ProvisionDatabaseResponse
+	(*DropDatabaseRequest)(nil),              // 94: agent.v1.DropDatabaseRequest
+	(*DropDatabaseResponse)(nil),             // 95: agent.v1.DropDatabaseResponse
+	(*DumpDatabaseRequest)(nil),              // 96: agent.v1.DumpDatabaseRequest
+	(*DumpDatabaseResponse)(nil),             // 97: agent.v1.DumpDatabaseResponse
+	(*RestoreDatabaseRequest)(nil),           // 98: agent.v1.RestoreDatabaseRequest
+	(*RestoreDatabaseResponse)(nil),          // 99: agent.v1.RestoreDatabaseResponse
+	(*BackupDatabaseSpec)(nil),               // 100: agent.v1.BackupDatabaseSpec
+	(*BackupS3Target)(nil),                   // 101: agent.v1.BackupS3Target
+	(*CreateAppBackupRequest)(nil),           // 102: agent.v1.CreateAppBackupRequest
+	(*CreateAppBackupResponse)(nil),          // 103: agent.v1.CreateAppBackupResponse
+	(*RestoreAppBackupRequest)(nil),          // 104: agent.v1.RestoreAppBackupRequest
+	(*RestoreAppBackupResponse)(nil),         // 105: agent.v1.RestoreAppBackupResponse
+	(*ApplyFirewallRuleRequest)(nil),         // 106: agent.v1.ApplyFirewallRuleRequest
+	(*ApplyFirewallRuleResponse)(nil),        // 107: agent.v1.ApplyFirewallRuleResponse
+	(*DeleteFirewallRuleRequest)(nil),        // 108: agent.v1.DeleteFirewallRuleRequest
+	(*DeleteFirewallRuleResponse)(nil),       // 109: agent.v1.DeleteFirewallRuleResponse
+	(*Fail2BanJailInfo)(nil),                 // 110: agent.v1.Fail2BanJailInfo
+	(*ListFail2BanJailsRequest)(nil),         // 111: agent.v1.ListFail2BanJailsRequest
+	(*ListFail2BanJailsResponse)(nil),        // 112: agent.v1.ListFail2BanJailsResponse
+	(*UnbanIPRequest)(nil),                   // 113: agent.v1.UnbanIPRequest
+	(*UnbanIPResponse)(nil),                  // 114: agent.v1.UnbanIPResponse
+	(*HostServiceInfo)(nil),                  // 115: agent.v1.HostServiceInfo
+	(*ListHostServicesRequest)(nil),          // 116: agent.v1.ListHostServicesRequest
+	(*ListHostServicesResponse)(nil),         // 117: agent.v1.ListHostServicesResponse
+	(*ManageHostServiceRequest)(nil),         // 118: agent.v1.ManageHostServiceRequest
+	(*ManageHostServiceResponse)(nil),        // 119: agent.v1.ManageHostServiceResponse
+	nil,                                      // 120: agent.v1.RunBuildRequest.EnvEntry
+	nil,                                      // 121: agent.v1.WriteSecretsFileRequest.EnvEntry
+	nil,                                      // 122: agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
+	nil,                                      // 123: agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
+	nil,                                      // 124: agent.v1.RunHealthProbeRequest.HeadersEntry
+	nil,                                      // 125: agent.v1.RunHostRuntimeCommandRequest.EnvEntry
+	nil,                                      // 126: agent.v1.TerminalInit.EnvEntry
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
-	0,  // 0: agent.v1.UpstreamTarget.kind:type_name -> agent.v1.UpstreamKind
-	11, // 1: agent.v1.GetHostInfoResponse.installed_runtimes:type_name -> agent.v1.InstalledRuntimeInfo
-	1,  // 2: agent.v1.StageReleaseRequest.source_type:type_name -> agent.v1.ReleaseSourceType
-	41, // 3: agent.v1.RunBuildRequest.env:type_name -> agent.v1.RunBuildRequest.EnvEntry
-	7,  // 4: agent.v1.RunBuildRequest.limits:type_name -> agent.v1.CgroupLimits
-	42, // 5: agent.v1.WriteSecretsFileRequest.env:type_name -> agent.v1.WriteSecretsFileRequest.EnvEntry
-	7,  // 6: agent.v1.ApplyServiceUnitRequest.limits:type_name -> agent.v1.CgroupLimits
-	8,  // 7: agent.v1.ApplyServiceUnitRequest.hardening:type_name -> agent.v1.HardeningOptions
-	9,  // 8: agent.v1.StageAndValidateNginxRequest.upstream:type_name -> agent.v1.UpstreamTarget
-	43, // 9: agent.v1.StageAndValidateNginxRequest.static_locations:type_name -> agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
-	44, // 10: agent.v1.StageAndValidateNginxRequest.extra_headers:type_name -> agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
-	2,  // 11: agent.v1.ManageProcessRequest.action:type_name -> agent.v1.ProcessAction
-	3,  // 12: agent.v1.ManageProcessResponse.status:type_name -> agent.v1.ProcessStatus
-	4,  // 13: agent.v1.RunHealthProbeRequest.probe_type:type_name -> agent.v1.ProbeType
-	45, // 14: agent.v1.RunHealthProbeRequest.headers:type_name -> agent.v1.RunHealthProbeRequest.HeadersEntry
-	5,  // 15: agent.v1.StreamLogsRequest.source:type_name -> agent.v1.LogSource
-	5,  // 16: agent.v1.LogChunk.source:type_name -> agent.v1.LogSource
-	6,  // 17: agent.v1.DriftItem.drift_kind:type_name -> agent.v1.DriftKind
-	35, // 18: agent.v1.CheckDriftRequest.assets:type_name -> agent.v1.ManagedAsset
-	36, // 19: agent.v1.CheckDriftResponse.items:type_name -> agent.v1.DriftItem
-	46, // 20: agent.v1.RunHostRuntimeCommandRequest.env:type_name -> agent.v1.RunHostRuntimeCommandRequest.EnvEntry
-	10, // 21: agent.v1.NodeAgentService.GetHostInfo:input_type -> agent.v1.GetHostInfoRequest
-	13, // 22: agent.v1.NodeAgentService.EnsureAppUser:input_type -> agent.v1.EnsureAppUserRequest
-	15, // 23: agent.v1.NodeAgentService.StageRelease:input_type -> agent.v1.StageReleaseRequest
-	17, // 24: agent.v1.NodeAgentService.RunBuild:input_type -> agent.v1.RunBuildRequest
-	19, // 25: agent.v1.NodeAgentService.WriteSecretsFile:input_type -> agent.v1.WriteSecretsFileRequest
-	21, // 26: agent.v1.NodeAgentService.ApplyServiceUnit:input_type -> agent.v1.ApplyServiceUnitRequest
-	23, // 27: agent.v1.NodeAgentService.StageAndValidateNginx:input_type -> agent.v1.StageAndValidateNginxRequest
-	25, // 28: agent.v1.NodeAgentService.AtomicCutover:input_type -> agent.v1.AtomicCutoverRequest
-	27, // 29: agent.v1.NodeAgentService.ManageProcess:input_type -> agent.v1.ManageProcessRequest
-	29, // 30: agent.v1.NodeAgentService.RunHealthProbe:input_type -> agent.v1.RunHealthProbeRequest
-	31, // 31: agent.v1.NodeAgentService.GetMetrics:input_type -> agent.v1.GetMetricsRequest
-	33, // 32: agent.v1.NodeAgentService.StreamLogs:input_type -> agent.v1.StreamLogsRequest
-	37, // 33: agent.v1.NodeAgentService.CheckDrift:input_type -> agent.v1.CheckDriftRequest
-	39, // 34: agent.v1.NodeAgentService.RunHostRuntimeCommand:input_type -> agent.v1.RunHostRuntimeCommandRequest
-	12, // 35: agent.v1.NodeAgentService.GetHostInfo:output_type -> agent.v1.GetHostInfoResponse
-	14, // 36: agent.v1.NodeAgentService.EnsureAppUser:output_type -> agent.v1.EnsureAppUserResponse
-	16, // 37: agent.v1.NodeAgentService.StageRelease:output_type -> agent.v1.StageReleaseResponse
-	18, // 38: agent.v1.NodeAgentService.RunBuild:output_type -> agent.v1.BuildLogChunk
-	20, // 39: agent.v1.NodeAgentService.WriteSecretsFile:output_type -> agent.v1.WriteSecretsFileResponse
-	22, // 40: agent.v1.NodeAgentService.ApplyServiceUnit:output_type -> agent.v1.ApplyServiceUnitResponse
-	24, // 41: agent.v1.NodeAgentService.StageAndValidateNginx:output_type -> agent.v1.StageAndValidateNginxResponse
-	26, // 42: agent.v1.NodeAgentService.AtomicCutover:output_type -> agent.v1.AtomicCutoverResponse
-	28, // 43: agent.v1.NodeAgentService.ManageProcess:output_type -> agent.v1.ManageProcessResponse
-	30, // 44: agent.v1.NodeAgentService.RunHealthProbe:output_type -> agent.v1.RunHealthProbeResponse
-	32, // 45: agent.v1.NodeAgentService.GetMetrics:output_type -> agent.v1.GetMetricsResponse
-	34, // 46: agent.v1.NodeAgentService.StreamLogs:output_type -> agent.v1.LogChunk
-	38, // 47: agent.v1.NodeAgentService.CheckDrift:output_type -> agent.v1.CheckDriftResponse
-	40, // 48: agent.v1.NodeAgentService.RunHostRuntimeCommand:output_type -> agent.v1.RunHostRuntimeCommandResponse
-	35, // [35:49] is the sub-list for method output_type
-	21, // [21:35] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	0,   // 0: agent.v1.UpstreamTarget.kind:type_name -> agent.v1.UpstreamKind
+	14,  // 1: agent.v1.GetHostInfoResponse.installed_runtimes:type_name -> agent.v1.InstalledRuntimeInfo
+	1,   // 2: agent.v1.StageReleaseRequest.source_type:type_name -> agent.v1.ReleaseSourceType
+	120, // 3: agent.v1.RunBuildRequest.env:type_name -> agent.v1.RunBuildRequest.EnvEntry
+	10,  // 4: agent.v1.RunBuildRequest.limits:type_name -> agent.v1.CgroupLimits
+	121, // 5: agent.v1.WriteSecretsFileRequest.env:type_name -> agent.v1.WriteSecretsFileRequest.EnvEntry
+	10,  // 6: agent.v1.ApplyServiceUnitRequest.limits:type_name -> agent.v1.CgroupLimits
+	11,  // 7: agent.v1.ApplyServiceUnitRequest.hardening:type_name -> agent.v1.HardeningOptions
+	12,  // 8: agent.v1.StageAndValidateNginxRequest.upstream:type_name -> agent.v1.UpstreamTarget
+	122, // 9: agent.v1.StageAndValidateNginxRequest.static_locations:type_name -> agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
+	123, // 10: agent.v1.StageAndValidateNginxRequest.extra_headers:type_name -> agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
+	2,   // 11: agent.v1.ManageProcessRequest.action:type_name -> agent.v1.ProcessAction
+	3,   // 12: agent.v1.ManageProcessResponse.status:type_name -> agent.v1.ProcessStatus
+	4,   // 13: agent.v1.RunHealthProbeRequest.probe_type:type_name -> agent.v1.ProbeType
+	124, // 14: agent.v1.RunHealthProbeRequest.headers:type_name -> agent.v1.RunHealthProbeRequest.HeadersEntry
+	5,   // 15: agent.v1.StreamLogsRequest.source:type_name -> agent.v1.LogSource
+	5,   // 16: agent.v1.LogChunk.source:type_name -> agent.v1.LogSource
+	6,   // 17: agent.v1.DriftItem.drift_kind:type_name -> agent.v1.DriftKind
+	38,  // 18: agent.v1.CheckDriftRequest.assets:type_name -> agent.v1.ManagedAsset
+	39,  // 19: agent.v1.CheckDriftResponse.items:type_name -> agent.v1.DriftItem
+	125, // 20: agent.v1.RunHostRuntimeCommandRequest.env:type_name -> agent.v1.RunHostRuntimeCommandRequest.EnvEntry
+	44,  // 21: agent.v1.ListDirectoryResponse.entries:type_name -> agent.v1.FileEntry
+	44,  // 22: agent.v1.StatEntryResponse.entry:type_name -> agent.v1.FileEntry
+	44,  // 23: agent.v1.CreateEntryResponse.entry:type_name -> agent.v1.FileEntry
+	44,  // 24: agent.v1.MoveEntryResponse.entry:type_name -> agent.v1.FileEntry
+	44,  // 25: agent.v1.CopyEntryResponse.entry:type_name -> agent.v1.FileEntry
+	7,   // 26: agent.v1.CompressEntriesRequest.format:type_name -> agent.v1.ArchiveFormat
+	44,  // 27: agent.v1.FileSearchMatch.entry:type_name -> agent.v1.FileEntry
+	68,  // 28: agent.v1.SearchFilesResponse.matches:type_name -> agent.v1.FileSearchMatch
+	8,   // 29: agent.v1.SyncAccessAccountRequest.protocol:type_name -> agent.v1.AccessProtocol
+	8,   // 30: agent.v1.DeleteAccessAccountRequest.protocol:type_name -> agent.v1.AccessProtocol
+	74,  // 31: agent.v1.SyncSSHKeysRequest.keys:type_name -> agent.v1.SSHAuthorizedKey
+	8,   // 32: agent.v1.ActiveAccessSession.protocol:type_name -> agent.v1.AccessProtocol
+	77,  // 33: agent.v1.ListActiveAccessSessionsResponse.sessions:type_name -> agent.v1.ActiveAccessSession
+	8,   // 34: agent.v1.KickAccessSessionRequest.protocol:type_name -> agent.v1.AccessProtocol
+	126, // 35: agent.v1.TerminalInit.env:type_name -> agent.v1.TerminalInit.EnvEntry
+	82,  // 36: agent.v1.TerminalInput.init:type_name -> agent.v1.TerminalInit
+	83,  // 37: agent.v1.TerminalInput.resize:type_name -> agent.v1.TerminalResize
+	9,   // 38: agent.v1.ProvisionDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
+	9,   // 39: agent.v1.DropDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
+	9,   // 40: agent.v1.DumpDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
+	9,   // 41: agent.v1.RestoreDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
+	9,   // 42: agent.v1.BackupDatabaseSpec.engine:type_name -> agent.v1.DatabaseEngine
+	100, // 43: agent.v1.CreateAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	101, // 44: agent.v1.CreateAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	101, // 45: agent.v1.RestoreAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	100, // 46: agent.v1.RestoreAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	110, // 47: agent.v1.ListFail2BanJailsResponse.jails:type_name -> agent.v1.Fail2BanJailInfo
+	115, // 48: agent.v1.ListHostServicesResponse.services:type_name -> agent.v1.HostServiceInfo
+	2,   // 49: agent.v1.ManageHostServiceRequest.action:type_name -> agent.v1.ProcessAction
+	115, // 50: agent.v1.ManageHostServiceResponse.service:type_name -> agent.v1.HostServiceInfo
+	13,  // 51: agent.v1.NodeAgentService.GetHostInfo:input_type -> agent.v1.GetHostInfoRequest
+	16,  // 52: agent.v1.NodeAgentService.EnsureAppUser:input_type -> agent.v1.EnsureAppUserRequest
+	18,  // 53: agent.v1.NodeAgentService.StageRelease:input_type -> agent.v1.StageReleaseRequest
+	20,  // 54: agent.v1.NodeAgentService.RunBuild:input_type -> agent.v1.RunBuildRequest
+	22,  // 55: agent.v1.NodeAgentService.WriteSecretsFile:input_type -> agent.v1.WriteSecretsFileRequest
+	24,  // 56: agent.v1.NodeAgentService.ApplyServiceUnit:input_type -> agent.v1.ApplyServiceUnitRequest
+	26,  // 57: agent.v1.NodeAgentService.StageAndValidateNginx:input_type -> agent.v1.StageAndValidateNginxRequest
+	28,  // 58: agent.v1.NodeAgentService.AtomicCutover:input_type -> agent.v1.AtomicCutoverRequest
+	30,  // 59: agent.v1.NodeAgentService.ManageProcess:input_type -> agent.v1.ManageProcessRequest
+	32,  // 60: agent.v1.NodeAgentService.RunHealthProbe:input_type -> agent.v1.RunHealthProbeRequest
+	34,  // 61: agent.v1.NodeAgentService.GetMetrics:input_type -> agent.v1.GetMetricsRequest
+	36,  // 62: agent.v1.NodeAgentService.StreamLogs:input_type -> agent.v1.StreamLogsRequest
+	40,  // 63: agent.v1.NodeAgentService.CheckDrift:input_type -> agent.v1.CheckDriftRequest
+	42,  // 64: agent.v1.NodeAgentService.RunHostRuntimeCommand:input_type -> agent.v1.RunHostRuntimeCommandRequest
+	45,  // 65: agent.v1.NodeAgentService.ListDirectory:input_type -> agent.v1.ListDirectoryRequest
+	47,  // 66: agent.v1.NodeAgentService.StatEntry:input_type -> agent.v1.StatEntryRequest
+	49,  // 67: agent.v1.NodeAgentService.ReadFile:input_type -> agent.v1.ReadFileRequest
+	51,  // 68: agent.v1.NodeAgentService.WriteFileAtomic:input_type -> agent.v1.WriteFileAtomicRequest
+	53,  // 69: agent.v1.NodeAgentService.CreateEntry:input_type -> agent.v1.CreateEntryRequest
+	55,  // 70: agent.v1.NodeAgentService.MoveEntry:input_type -> agent.v1.MoveEntryRequest
+	57,  // 71: agent.v1.NodeAgentService.CopyEntry:input_type -> agent.v1.CopyEntryRequest
+	59,  // 72: agent.v1.NodeAgentService.DeleteEntries:input_type -> agent.v1.DeleteEntriesRequest
+	61,  // 73: agent.v1.NodeAgentService.ChmodEntries:input_type -> agent.v1.ChmodEntriesRequest
+	63,  // 74: agent.v1.NodeAgentService.CompressEntries:input_type -> agent.v1.CompressEntriesRequest
+	65,  // 75: agent.v1.NodeAgentService.ExtractArchiveFile:input_type -> agent.v1.ExtractArchiveFileRequest
+	67,  // 76: agent.v1.NodeAgentService.SearchFiles:input_type -> agent.v1.SearchFilesRequest
+	70,  // 77: agent.v1.NodeAgentService.SyncAccessAccount:input_type -> agent.v1.SyncAccessAccountRequest
+	72,  // 78: agent.v1.NodeAgentService.DeleteAccessAccount:input_type -> agent.v1.DeleteAccessAccountRequest
+	75,  // 79: agent.v1.NodeAgentService.SyncSSHKeys:input_type -> agent.v1.SyncSSHKeysRequest
+	78,  // 80: agent.v1.NodeAgentService.ListActiveAccessSessions:input_type -> agent.v1.ListActiveAccessSessionsRequest
+	80,  // 81: agent.v1.NodeAgentService.KickAccessSession:input_type -> agent.v1.KickAccessSessionRequest
+	84,  // 82: agent.v1.NodeAgentService.OpenTerminalStream:input_type -> agent.v1.TerminalInput
+	86,  // 83: agent.v1.NodeAgentService.ApplyCronUnit:input_type -> agent.v1.ApplyCronUnitRequest
+	88,  // 84: agent.v1.NodeAgentService.RemoveCronUnit:input_type -> agent.v1.RemoveCronUnitRequest
+	90,  // 85: agent.v1.NodeAgentService.RunCronNow:input_type -> agent.v1.RunCronNowRequest
+	92,  // 86: agent.v1.NodeAgentService.ProvisionDatabase:input_type -> agent.v1.ProvisionDatabaseRequest
+	94,  // 87: agent.v1.NodeAgentService.DropDatabase:input_type -> agent.v1.DropDatabaseRequest
+	96,  // 88: agent.v1.NodeAgentService.DumpDatabase:input_type -> agent.v1.DumpDatabaseRequest
+	98,  // 89: agent.v1.NodeAgentService.RestoreDatabase:input_type -> agent.v1.RestoreDatabaseRequest
+	102, // 90: agent.v1.NodeAgentService.CreateAppBackup:input_type -> agent.v1.CreateAppBackupRequest
+	104, // 91: agent.v1.NodeAgentService.RestoreAppBackup:input_type -> agent.v1.RestoreAppBackupRequest
+	106, // 92: agent.v1.NodeAgentService.ApplyFirewallRule:input_type -> agent.v1.ApplyFirewallRuleRequest
+	108, // 93: agent.v1.NodeAgentService.DeleteFirewallRule:input_type -> agent.v1.DeleteFirewallRuleRequest
+	111, // 94: agent.v1.NodeAgentService.ListFail2BanJails:input_type -> agent.v1.ListFail2BanJailsRequest
+	113, // 95: agent.v1.NodeAgentService.UnbanIP:input_type -> agent.v1.UnbanIPRequest
+	116, // 96: agent.v1.NodeAgentService.ListHostServices:input_type -> agent.v1.ListHostServicesRequest
+	118, // 97: agent.v1.NodeAgentService.ManageHostService:input_type -> agent.v1.ManageHostServiceRequest
+	15,  // 98: agent.v1.NodeAgentService.GetHostInfo:output_type -> agent.v1.GetHostInfoResponse
+	17,  // 99: agent.v1.NodeAgentService.EnsureAppUser:output_type -> agent.v1.EnsureAppUserResponse
+	19,  // 100: agent.v1.NodeAgentService.StageRelease:output_type -> agent.v1.StageReleaseResponse
+	21,  // 101: agent.v1.NodeAgentService.RunBuild:output_type -> agent.v1.BuildLogChunk
+	23,  // 102: agent.v1.NodeAgentService.WriteSecretsFile:output_type -> agent.v1.WriteSecretsFileResponse
+	25,  // 103: agent.v1.NodeAgentService.ApplyServiceUnit:output_type -> agent.v1.ApplyServiceUnitResponse
+	27,  // 104: agent.v1.NodeAgentService.StageAndValidateNginx:output_type -> agent.v1.StageAndValidateNginxResponse
+	29,  // 105: agent.v1.NodeAgentService.AtomicCutover:output_type -> agent.v1.AtomicCutoverResponse
+	31,  // 106: agent.v1.NodeAgentService.ManageProcess:output_type -> agent.v1.ManageProcessResponse
+	33,  // 107: agent.v1.NodeAgentService.RunHealthProbe:output_type -> agent.v1.RunHealthProbeResponse
+	35,  // 108: agent.v1.NodeAgentService.GetMetrics:output_type -> agent.v1.GetMetricsResponse
+	37,  // 109: agent.v1.NodeAgentService.StreamLogs:output_type -> agent.v1.LogChunk
+	41,  // 110: agent.v1.NodeAgentService.CheckDrift:output_type -> agent.v1.CheckDriftResponse
+	43,  // 111: agent.v1.NodeAgentService.RunHostRuntimeCommand:output_type -> agent.v1.RunHostRuntimeCommandResponse
+	46,  // 112: agent.v1.NodeAgentService.ListDirectory:output_type -> agent.v1.ListDirectoryResponse
+	48,  // 113: agent.v1.NodeAgentService.StatEntry:output_type -> agent.v1.StatEntryResponse
+	50,  // 114: agent.v1.NodeAgentService.ReadFile:output_type -> agent.v1.ReadFileResponse
+	52,  // 115: agent.v1.NodeAgentService.WriteFileAtomic:output_type -> agent.v1.WriteFileAtomicResponse
+	54,  // 116: agent.v1.NodeAgentService.CreateEntry:output_type -> agent.v1.CreateEntryResponse
+	56,  // 117: agent.v1.NodeAgentService.MoveEntry:output_type -> agent.v1.MoveEntryResponse
+	58,  // 118: agent.v1.NodeAgentService.CopyEntry:output_type -> agent.v1.CopyEntryResponse
+	60,  // 119: agent.v1.NodeAgentService.DeleteEntries:output_type -> agent.v1.DeleteEntriesResponse
+	62,  // 120: agent.v1.NodeAgentService.ChmodEntries:output_type -> agent.v1.ChmodEntriesResponse
+	64,  // 121: agent.v1.NodeAgentService.CompressEntries:output_type -> agent.v1.CompressEntriesResponse
+	66,  // 122: agent.v1.NodeAgentService.ExtractArchiveFile:output_type -> agent.v1.ExtractArchiveFileResponse
+	69,  // 123: agent.v1.NodeAgentService.SearchFiles:output_type -> agent.v1.SearchFilesResponse
+	71,  // 124: agent.v1.NodeAgentService.SyncAccessAccount:output_type -> agent.v1.SyncAccessAccountResponse
+	73,  // 125: agent.v1.NodeAgentService.DeleteAccessAccount:output_type -> agent.v1.DeleteAccessAccountResponse
+	76,  // 126: agent.v1.NodeAgentService.SyncSSHKeys:output_type -> agent.v1.SyncSSHKeysResponse
+	79,  // 127: agent.v1.NodeAgentService.ListActiveAccessSessions:output_type -> agent.v1.ListActiveAccessSessionsResponse
+	81,  // 128: agent.v1.NodeAgentService.KickAccessSession:output_type -> agent.v1.KickAccessSessionResponse
+	85,  // 129: agent.v1.NodeAgentService.OpenTerminalStream:output_type -> agent.v1.TerminalOutput
+	87,  // 130: agent.v1.NodeAgentService.ApplyCronUnit:output_type -> agent.v1.ApplyCronUnitResponse
+	89,  // 131: agent.v1.NodeAgentService.RemoveCronUnit:output_type -> agent.v1.RemoveCronUnitResponse
+	91,  // 132: agent.v1.NodeAgentService.RunCronNow:output_type -> agent.v1.RunCronNowResponse
+	93,  // 133: agent.v1.NodeAgentService.ProvisionDatabase:output_type -> agent.v1.ProvisionDatabaseResponse
+	95,  // 134: agent.v1.NodeAgentService.DropDatabase:output_type -> agent.v1.DropDatabaseResponse
+	97,  // 135: agent.v1.NodeAgentService.DumpDatabase:output_type -> agent.v1.DumpDatabaseResponse
+	99,  // 136: agent.v1.NodeAgentService.RestoreDatabase:output_type -> agent.v1.RestoreDatabaseResponse
+	103, // 137: agent.v1.NodeAgentService.CreateAppBackup:output_type -> agent.v1.CreateAppBackupResponse
+	105, // 138: agent.v1.NodeAgentService.RestoreAppBackup:output_type -> agent.v1.RestoreAppBackupResponse
+	107, // 139: agent.v1.NodeAgentService.ApplyFirewallRule:output_type -> agent.v1.ApplyFirewallRuleResponse
+	109, // 140: agent.v1.NodeAgentService.DeleteFirewallRule:output_type -> agent.v1.DeleteFirewallRuleResponse
+	112, // 141: agent.v1.NodeAgentService.ListFail2BanJails:output_type -> agent.v1.ListFail2BanJailsResponse
+	114, // 142: agent.v1.NodeAgentService.UnbanIP:output_type -> agent.v1.UnbanIPResponse
+	117, // 143: agent.v1.NodeAgentService.ListHostServices:output_type -> agent.v1.ListHostServicesResponse
+	119, // 144: agent.v1.NodeAgentService.ManageHostService:output_type -> agent.v1.ManageHostServiceResponse
+	98,  // [98:145] is the sub-list for method output_type
+	51,  // [51:98] is the sub-list for method input_type
+	51,  // [51:51] is the sub-list for extension type_name
+	51,  // [51:51] is the sub-list for extension extendee
+	0,   // [0:51] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -3998,13 +10426,19 @@ func file_agent_v1_agent_proto_init() {
 	if File_agent_v1_agent_proto != nil {
 		return
 	}
+	file_agent_v1_agent_proto_msgTypes[74].OneofWrappers = []any{
+		(*TerminalInput_Init)(nil),
+		(*TerminalInput_StdinData)(nil),
+		(*TerminalInput_Resize)(nil),
+		(*TerminalInput_Close)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
-			NumEnums:      7,
-			NumMessages:   40,
+			NumEnums:      10,
+			NumMessages:   117,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

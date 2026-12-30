@@ -17,9 +17,26 @@ import (
 	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
+	"github.com/hosting-panel/hosting-panel/internal/modules/access"
+	accesshttp "github.com/hosting-panel/hosting-panel/internal/modules/access/http"
+	accessrepo "github.com/hosting-panel/hosting-panel/internal/modules/access/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/applications"
 	appshttp "github.com/hosting-panel/hosting-panel/internal/modules/applications/http"
 	appsrepo "github.com/hosting-panel/hosting-panel/internal/modules/applications/repo"
+	"github.com/hosting-panel/hosting-panel/internal/modules/backups"
+	backupshttp "github.com/hosting-panel/hosting-panel/internal/modules/backups/http"
+	backupsrepo "github.com/hosting-panel/hosting-panel/internal/modules/backups/repo"
+	"github.com/hosting-panel/hosting-panel/internal/modules/cron"
+	cronhttp "github.com/hosting-panel/hosting-panel/internal/modules/cron/http"
+	cronrepo "github.com/hosting-panel/hosting-panel/internal/modules/cron/repo"
+	"github.com/hosting-panel/hosting-panel/internal/modules/databases"
+	databaseshttp "github.com/hosting-panel/hosting-panel/internal/modules/databases/http"
+	databasesrepo "github.com/hosting-panel/hosting-panel/internal/modules/databases/repo"
+	"github.com/hosting-panel/hosting-panel/internal/modules/domains"
+	domainshttp "github.com/hosting-panel/hosting-panel/internal/modules/domains/http"
+	domainsrepo "github.com/hosting-panel/hosting-panel/internal/modules/domains/repo"
+	"github.com/hosting-panel/hosting-panel/internal/modules/files"
+	fileshttp "github.com/hosting-panel/hosting-panel/internal/modules/files/http"
 	"github.com/hosting-panel/hosting-panel/internal/modules/identity"
 	identityhttp "github.com/hosting-panel/hosting-panel/internal/modules/identity/http"
 	identityrepo "github.com/hosting-panel/hosting-panel/internal/modules/identity/repo"
@@ -33,6 +50,9 @@ import (
 	runtimeshttp "github.com/hosting-panel/hosting-panel/internal/modules/runtimes/http"
 	runtimeproviders "github.com/hosting-panel/hosting-panel/internal/modules/runtimes/providers"
 	runtimesrepo "github.com/hosting-panel/hosting-panel/internal/modules/runtimes/repo"
+	"github.com/hosting-panel/hosting-panel/internal/modules/security"
+	securityhttp "github.com/hosting-panel/hosting-panel/internal/modules/security/http"
+	securityrepo "github.com/hosting-panel/hosting-panel/internal/modules/security/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/tenancy"
 	tenancyhttp "github.com/hosting-panel/hosting-panel/internal/modules/tenancy/http"
 	tenancyrepo "github.com/hosting-panel/hosting-panel/internal/modules/tenancy/repo"
@@ -71,6 +91,13 @@ type App struct {
 	appsSvc         *applications.Service
 	workflowsSvc    *workflows.Service
 	obsSvc          *observability.Service
+	filesSvc        *files.Service
+	accessSvc       *access.Service
+	domainsSvc      *domains.Service
+	cronSvc         *cron.Service
+	databasesSvc    *databases.Service
+	backupsSvc      *backups.Service
+	securitySvc     *security.Service
 
 	handler   http.Handler
 	closed    atomic.Bool
@@ -79,7 +106,7 @@ type App struct {
 }
 
 // BuildApp validates configuration, verifies Dual Valkey isolation policies, runs idempotent
-// PostgreSQL migrations, starts cross-replica L1 cache Pub/Sub invalidation, wires all 7
+// PostgreSQL migrations, starts cross-replica L1 cache Pub/Sub invalidation, wires all 14
 // Modular Monolith modules via explicit constructor DI, optionally seeds the bootstrap admin,
 // and mounts the unified HTTP API + embedded SPA handler.
 func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
@@ -271,6 +298,103 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		Encryptor:    encryptor,
 	})
 
+	// Shared node-agent dialer adapter for Wave 2 gRPC modules.
+	sharedAgentDialer := newNodeAgentDialerAdapter(nodesSvc, agentDialer)
+
+	// 8. Files module (strict no-store jail-safe application file manager over node-agent gRPC).
+	filesSvc := files.NewService(files.Dependencies{
+		Authorizer: newFilesAuthorizerAdapter(tenancyAuthz),
+		AppLookup:  newFilesAppLookupAdapter(appsStore, appsCache),
+		Dialer:     sharedAgentDialer,
+		Audit:      newFilesAuditSinkAdapter(identitySvc),
+	})
+
+	// 9. Access module (SFTP/SSH/FTPS accounts, SSH keys, live sessions, FileZilla export, WebSocket PTY terminal).
+	accessStore := accessrepo.NewPostgresStore(pool)
+	accessCache := accessrepo.NewAccountCacheAdapter(twoTierCache, invalidator, accessrepo.CacheOptions{})
+	accessTxRunner := accessrepo.NewTxRunner(txMgr)
+	accessSvc := access.NewService(access.Dependencies{
+		Store:      accessStore,
+		Authorizer: newAccessAuthorizerAdapter(tenancyAuthz),
+		AppLookup:  newAccessAppLookupAdapter(appsStore, appsCache, nodesSvc),
+		Dialer:     sharedAgentDialer,
+		Cache:      accessCache,
+		TxRunner:   accessTxRunner,
+		Audit:      newAccessAuditSinkAdapter(identitySvc),
+	})
+
+	// 10. Domains module (ACME + AES-256-GCM custom TLS certificates, HTTP redirects, per-app Nginx tuning & live validation).
+	domainsStore := domainsrepo.NewPostgresStore(pool)
+	domainsCache := domainsrepo.NewCacheAdapter(twoTierCache, invalidator, domainsrepo.CacheOptions{})
+	domainsTxRunner := domainsrepo.NewTxRunner(txMgr)
+	domainsSvc := domains.NewService(domains.Dependencies{
+		Store:      domainsStore,
+		Authorizer: newDomainsAuthorizerAdapter(tenancyAuthz),
+		AppLookup:  newDomainsAppScopeLookupAdapter(appsStore, appsCache),
+		Agent:      newDomainsNodeAgentAdapter(nodesSvc, agentDialer),
+		Cache:      domainsCache,
+		TxRunner:   domainsTxRunner,
+		Encryptor:  encryptor,
+	})
+
+	// 11. Cron module (per-app systemd.timer scheduled jobs + live uncached run execution history).
+	cronStore := cronrepo.NewPostgresStore(pool)
+	cronCache := cronrepo.NewCacheAdapter(twoTierCache, invalidator, cronrepo.CacheOptions{})
+	cronTxRunner := cronrepo.NewTxRunner(txMgr)
+	cronSvc := cron.NewService(cron.Dependencies{
+		Store:      cronStore,
+		Authorizer: newCronAuthorizerAdapter(tenancyAuthz),
+		AppLookup:  newCronAppScopeLookupAdapter(appsStore, appsCache),
+		Agent:      newCronNodeAgentAdapter(nodesSvc, agentDialer),
+		Cache:      cronCache,
+		TxRunner:   cronTxRunner,
+	})
+
+	// 12. Databases module (on-host PostgreSQL/MySQL/MariaDB provisioning, AES-256-GCM encrypted DSNs, dump/restore).
+	databasesStore := databasesrepo.NewPostgresStore(pool)
+	databasesCache := databasesrepo.NewDBCacheAdapter(twoTierCache, invalidator, databasesrepo.CacheOptions{})
+	databasesTxRunner := databasesrepo.NewTxRunner(txMgr)
+	databasesSvc := databases.NewService(databases.Dependencies{
+		Store:      databasesStore,
+		Authorizer: newDatabasesAuthorizerAdapter(tenancyAuthz),
+		Apps:       newDatabasesAppScopeLookupAdapter(appsStore, appsCache),
+		NodeAgent:  newDatabasesNodeAgentAdapter(nodesSvc, agentDialer),
+		Cache:      databasesCache,
+		TxRunner:   databasesTxRunner,
+		Encryptor:  encryptor,
+	})
+
+	// 13. Backups module (local + S3/R2/MinIO/B2 AES-256-GCM encrypted targets, per-app policies, live encrypted snapshots/restore).
+	backupsStore := backupsrepo.NewPostgresStore(pool)
+	backupsCache := backupsrepo.NewBackupCacheAdapter(twoTierCache, invalidator, backupsrepo.CacheOptions{})
+	backupsTxRunner := backupsrepo.NewTxRunner(txMgr)
+	backupsSvc := backups.NewService(backups.Dependencies{
+		Store:               backupsStore,
+		Authorizer:          newBackupsAuthorizerAdapter(tenancyAuthz),
+		Apps:                newBackupsAppScopeLookupAdapter(appsStore, appsCache),
+		Databases:           databasesSvc,
+		NodeAgent:           newBackupsNodeAgentAdapter(nodesSvc, agentDialer),
+		Cache:               backupsCache,
+		TxRunner:            backupsTxRunner,
+		Encryptor:           encryptor,
+		BackupEncryptionKey: deriveBackupArchiveKey(cfg.MasterKEK),
+	})
+
+	// 14. Security module (host firewall, live Fail2Ban & host services, per-site Basic Auth/IP rules, RFC 6238 2FA/TOTP).
+	securityStore := securityrepo.NewPostgresStore(pool)
+	securityCache := securityrepo.NewCacheAdapter(twoTierCache, invalidator, securityrepo.CacheOptions{})
+	securityTxRunner := securityrepo.NewTxRunner(txMgr)
+	securitySvc := security.NewService(security.Dependencies{
+		Store:      securityStore,
+		Authorizer: newSecurityAuthorizerAdapter(tenancyAuthz),
+		AppLookup:  newSecurityAppScopeLookupAdapter(appsStore, appsCache),
+		Agent:      newSecurityNodeAgentAdapter(nodesSvc, agentDialer),
+		Audit:      newSecurityAuditSinkAdapter(identitySvc),
+		Cache:      securityCache,
+		TxRunner:   securityTxRunner,
+		Encryptor:  encryptor,
+	})
+
 	// Optional idempotent bootstrap admin seeding.
 	if err := seedBootstrapAdminIfConfigured(ctx, identityRepo, identitySvc, tenancyRepo, tenancyTxRunner); err != nil {
 		cleanupOnErr()
@@ -296,6 +420,13 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		appsSvc:         appsSvc,
 		workflowsSvc:    workflowsSvc,
 		obsSvc:          obsSvc,
+		filesSvc:        filesSvc,
+		accessSvc:       accessSvc,
+		domainsSvc:      domainsSvc,
+		cronSvc:         cronSvc,
+		databasesSvc:    databasesSvc,
+		backupsSvc:      backupsSvc,
+		securitySvc:     securitySvc,
 	}
 	app.handler = app.buildHTTPHandler(cfg, tenancyAuthz)
 	return app, nil
@@ -345,6 +476,27 @@ func (a *App) Workflows() *workflows.Service { return a.workflowsSvc }
 // Observability returns the wired observability module Service.
 func (a *App) Observability() *observability.Service { return a.obsSvc }
 
+// Files returns the wired files module Service.
+func (a *App) Files() *files.Service { return a.filesSvc }
+
+// Access returns the wired access module Service.
+func (a *App) Access() *access.Service { return a.accessSvc }
+
+// Domains returns the wired domains module Service.
+func (a *App) Domains() *domains.Service { return a.domainsSvc }
+
+// Cron returns the wired cron module Service.
+func (a *App) Cron() *cron.Service { return a.cronSvc }
+
+// Databases returns the wired databases module Service.
+func (a *App) Databases() *databases.Service { return a.databasesSvc }
+
+// Backups returns the wired backups module Service.
+func (a *App) Backups() *backups.Service { return a.backupsSvc }
+
+// Security returns the wired security module Service.
+func (a *App) Security() *security.Service { return a.securitySvc }
+
 // Close gracefully terminates the L1 Pub/Sub subscriber and closes Valkey and PostgreSQL pools.
 func (a *App) Close(_ context.Context) error {
 	if a == nil {
@@ -382,15 +534,15 @@ func (a *App) buildHTTPHandler(cfg config.Config, tenancyAuthz tenancy.Authorize
 
 	// Identity mounts /api/v1/auth/login (public, no-store) plus authenticated no-store
 	// /api/v1/auth/{logout,session,csrf,tokens,tokens/{id}} and /api/v1/audit.
+	// Note: /api/v1/auth/2fa/* routes are mounted on authedMux by securityhttp.RegisterRoutes
+	// and fall through /api/v1/ with session/token auth, CSRF, and strict no-store headers;
+	// unknown /api/v1/auth/* paths return 404 RFC 9457 JSON with strict no-store headers.
 	identityhttp.RegisterRoutes(
 		rootMux,
 		a.identitySvc,
 		identityhttp.WithSecureCookie(cfg.SessionCookieSecure),
 		identityhttp.WithAuditAuthorizer(newAuditAuthorizer(tenancyAuthz)),
 	)
-	rootMux.Handle("/api/v1/auth/", httpkit.NoStoreMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		httpkit.WriteProblem(w, http.StatusNotFound, "Not Found", "unknown auth endpoint")
-	})))
 
 	authedMux := http.NewServeMux()
 	tenancyhttp.RegisterRoutes(authedMux, a.tenancySvc)
@@ -399,6 +551,13 @@ func (a *App) buildHTTPHandler(cfg config.Config, tenancyAuthz tenancy.Authorize
 	appshttp.RegisterRoutes(authedMux, a.appsSvc)
 	workflowshttp.RegisterRoutes(authedMux, a.workflowsSvc)
 	observabilityhttp.RegisterRoutes(authedMux, a.obsSvc)
+	fileshttp.RegisterRoutes(authedMux, a.filesSvc)
+	accesshttp.RegisterRoutes(authedMux, a.accessSvc)
+	domainshttp.RegisterRoutes(authedMux, a.domainsSvc)
+	cronhttp.RegisterRoutes(authedMux, a.cronSvc)
+	databaseshttp.RegisterRoutes(authedMux, a.databasesSvc)
+	backupshttp.RegisterRoutes(authedMux, a.backupsSvc)
+	securityhttp.RegisterRoutes(authedMux, a.securitySvc)
 
 	authMiddleware := identityhttp.AuthMiddleware(a.identitySvc)
 	protectedAPI := authOrNodeMTLSMiddleware(authMiddleware, authedMux)
@@ -517,13 +676,31 @@ func isSensitiveNoStorePath(p string) bool {
 	if strings.HasPrefix(p, "/api/v1/deployments/") && strings.HasSuffix(p, "/stream") {
 		return true
 	}
+	if rest, ok := strings.CutPrefix(p, "/api/v1/nodes/"); ok {
+		if _, suffix, hasSlash := strings.Cut(rest, "/"); hasSlash {
+			if suffix == "fail2ban" || strings.HasPrefix(suffix, "fail2ban/") ||
+				suffix == "services" || strings.HasPrefix(suffix, "services/") {
+				return true
+			}
+		}
+	}
 	if rest, ok := strings.CutPrefix(p, "/api/v1/apps/"); ok {
 		if _, suffix, hasSlash := strings.Cut(rest, "/"); hasSlash {
 			if suffix == "secrets" || strings.HasPrefix(suffix, "secrets/") ||
 				suffix == "staging/clone" || suffix == "staging/promote" ||
 				strings.HasPrefix(suffix, "process/") ||
 				suffix == "logs/stream" ||
-				suffix == "metrics/live" {
+				suffix == "metrics/live" ||
+				suffix == "files" || strings.HasPrefix(suffix, "files/") ||
+				suffix == "terminal/ws" ||
+				suffix == "access/ssh-keys" || strings.HasPrefix(suffix, "access/ssh-keys/") ||
+				suffix == "access/sessions" || strings.HasPrefix(suffix, "access/sessions/") ||
+				(strings.HasPrefix(suffix, "access/accounts/") && (strings.HasSuffix(suffix, "/rotate-password") || strings.HasSuffix(suffix, "/filezilla"))) ||
+				suffix == "certificates/issue-acme" ||
+				suffix == "nginx/validate" ||
+				(strings.HasPrefix(suffix, "cron/") && (strings.HasSuffix(suffix, "/run") || strings.HasSuffix(suffix, "/runs"))) ||
+				(strings.HasPrefix(suffix, "databases/") && (strings.HasSuffix(suffix, "/rotate-password") || strings.HasSuffix(suffix, "/dump") || strings.HasSuffix(suffix, "/restore"))) ||
+				suffix == "backups" || strings.HasPrefix(suffix, "backups/") {
 				return true
 			}
 		}

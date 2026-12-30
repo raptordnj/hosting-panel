@@ -103,7 +103,7 @@ export function ProcessControlCard({ appId }: ProcessControlCardProps) {
   return (
     <section
       aria-label="Process Supervision"
-      className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-5"
+      className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
@@ -158,7 +158,7 @@ export function ProcessControlCard({ appId }: ProcessControlCardProps) {
         </p>
       ) : proc ? (
         <div className="mt-4 space-y-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div className="hp-num grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-3">
               <div className="text-[11px] uppercase tracking-wider text-slate-500">Main PID</div>
               <div className="mt-1 font-mono text-base font-semibold text-slate-100">

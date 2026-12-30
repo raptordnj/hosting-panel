@@ -187,7 +187,7 @@ export function LiveLogViewer({ appId, initialSource = 'journald' }: LiveLogView
   return (
     <section
       aria-label="Live Log Viewer"
-      className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-5"
+      className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
@@ -272,7 +272,7 @@ export function LiveLogViewer({ appId, initialSource = 'journald' }: LiveLogView
       <div
         role="log"
         aria-live="polite"
-        className="mt-4 h-72 overflow-y-auto rounded-lg border border-slate-800 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-slate-200"
+        className="hp-terminal mt-4 h-72 overflow-y-auto rounded-xl border border-slate-800 p-3 font-mono text-xs leading-relaxed"
       >
         {filteredLines.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-slate-500">

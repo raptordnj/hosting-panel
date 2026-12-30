@@ -122,7 +122,7 @@ export function SecretsEditorCard({ appId }: SecretsEditorCardProps) {
   return (
     <section
       aria-label="Encrypted Secrets"
-      className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-5"
+      className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">

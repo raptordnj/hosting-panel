@@ -19,20 +19,53 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	NodeAgentService_GetHostInfo_FullMethodName           = "/agent.v1.NodeAgentService/GetHostInfo"
-	NodeAgentService_EnsureAppUser_FullMethodName         = "/agent.v1.NodeAgentService/EnsureAppUser"
-	NodeAgentService_StageRelease_FullMethodName          = "/agent.v1.NodeAgentService/StageRelease"
-	NodeAgentService_RunBuild_FullMethodName              = "/agent.v1.NodeAgentService/RunBuild"
-	NodeAgentService_WriteSecretsFile_FullMethodName      = "/agent.v1.NodeAgentService/WriteSecretsFile"
-	NodeAgentService_ApplyServiceUnit_FullMethodName      = "/agent.v1.NodeAgentService/ApplyServiceUnit"
-	NodeAgentService_StageAndValidateNginx_FullMethodName = "/agent.v1.NodeAgentService/StageAndValidateNginx"
-	NodeAgentService_AtomicCutover_FullMethodName         = "/agent.v1.NodeAgentService/AtomicCutover"
-	NodeAgentService_ManageProcess_FullMethodName         = "/agent.v1.NodeAgentService/ManageProcess"
-	NodeAgentService_RunHealthProbe_FullMethodName        = "/agent.v1.NodeAgentService/RunHealthProbe"
-	NodeAgentService_GetMetrics_FullMethodName            = "/agent.v1.NodeAgentService/GetMetrics"
-	NodeAgentService_StreamLogs_FullMethodName            = "/agent.v1.NodeAgentService/StreamLogs"
-	NodeAgentService_CheckDrift_FullMethodName            = "/agent.v1.NodeAgentService/CheckDrift"
-	NodeAgentService_RunHostRuntimeCommand_FullMethodName = "/agent.v1.NodeAgentService/RunHostRuntimeCommand"
+	NodeAgentService_GetHostInfo_FullMethodName              = "/agent.v1.NodeAgentService/GetHostInfo"
+	NodeAgentService_EnsureAppUser_FullMethodName            = "/agent.v1.NodeAgentService/EnsureAppUser"
+	NodeAgentService_StageRelease_FullMethodName             = "/agent.v1.NodeAgentService/StageRelease"
+	NodeAgentService_RunBuild_FullMethodName                 = "/agent.v1.NodeAgentService/RunBuild"
+	NodeAgentService_WriteSecretsFile_FullMethodName         = "/agent.v1.NodeAgentService/WriteSecretsFile"
+	NodeAgentService_ApplyServiceUnit_FullMethodName         = "/agent.v1.NodeAgentService/ApplyServiceUnit"
+	NodeAgentService_StageAndValidateNginx_FullMethodName    = "/agent.v1.NodeAgentService/StageAndValidateNginx"
+	NodeAgentService_AtomicCutover_FullMethodName            = "/agent.v1.NodeAgentService/AtomicCutover"
+	NodeAgentService_ManageProcess_FullMethodName            = "/agent.v1.NodeAgentService/ManageProcess"
+	NodeAgentService_RunHealthProbe_FullMethodName           = "/agent.v1.NodeAgentService/RunHealthProbe"
+	NodeAgentService_GetMetrics_FullMethodName               = "/agent.v1.NodeAgentService/GetMetrics"
+	NodeAgentService_StreamLogs_FullMethodName               = "/agent.v1.NodeAgentService/StreamLogs"
+	NodeAgentService_CheckDrift_FullMethodName               = "/agent.v1.NodeAgentService/CheckDrift"
+	NodeAgentService_RunHostRuntimeCommand_FullMethodName    = "/agent.v1.NodeAgentService/RunHostRuntimeCommand"
+	NodeAgentService_ListDirectory_FullMethodName            = "/agent.v1.NodeAgentService/ListDirectory"
+	NodeAgentService_StatEntry_FullMethodName                = "/agent.v1.NodeAgentService/StatEntry"
+	NodeAgentService_ReadFile_FullMethodName                 = "/agent.v1.NodeAgentService/ReadFile"
+	NodeAgentService_WriteFileAtomic_FullMethodName          = "/agent.v1.NodeAgentService/WriteFileAtomic"
+	NodeAgentService_CreateEntry_FullMethodName              = "/agent.v1.NodeAgentService/CreateEntry"
+	NodeAgentService_MoveEntry_FullMethodName                = "/agent.v1.NodeAgentService/MoveEntry"
+	NodeAgentService_CopyEntry_FullMethodName                = "/agent.v1.NodeAgentService/CopyEntry"
+	NodeAgentService_DeleteEntries_FullMethodName            = "/agent.v1.NodeAgentService/DeleteEntries"
+	NodeAgentService_ChmodEntries_FullMethodName             = "/agent.v1.NodeAgentService/ChmodEntries"
+	NodeAgentService_CompressEntries_FullMethodName          = "/agent.v1.NodeAgentService/CompressEntries"
+	NodeAgentService_ExtractArchiveFile_FullMethodName       = "/agent.v1.NodeAgentService/ExtractArchiveFile"
+	NodeAgentService_SearchFiles_FullMethodName              = "/agent.v1.NodeAgentService/SearchFiles"
+	NodeAgentService_SyncAccessAccount_FullMethodName        = "/agent.v1.NodeAgentService/SyncAccessAccount"
+	NodeAgentService_DeleteAccessAccount_FullMethodName      = "/agent.v1.NodeAgentService/DeleteAccessAccount"
+	NodeAgentService_SyncSSHKeys_FullMethodName              = "/agent.v1.NodeAgentService/SyncSSHKeys"
+	NodeAgentService_ListActiveAccessSessions_FullMethodName = "/agent.v1.NodeAgentService/ListActiveAccessSessions"
+	NodeAgentService_KickAccessSession_FullMethodName        = "/agent.v1.NodeAgentService/KickAccessSession"
+	NodeAgentService_OpenTerminalStream_FullMethodName       = "/agent.v1.NodeAgentService/OpenTerminalStream"
+	NodeAgentService_ApplyCronUnit_FullMethodName            = "/agent.v1.NodeAgentService/ApplyCronUnit"
+	NodeAgentService_RemoveCronUnit_FullMethodName           = "/agent.v1.NodeAgentService/RemoveCronUnit"
+	NodeAgentService_RunCronNow_FullMethodName               = "/agent.v1.NodeAgentService/RunCronNow"
+	NodeAgentService_ProvisionDatabase_FullMethodName        = "/agent.v1.NodeAgentService/ProvisionDatabase"
+	NodeAgentService_DropDatabase_FullMethodName             = "/agent.v1.NodeAgentService/DropDatabase"
+	NodeAgentService_DumpDatabase_FullMethodName             = "/agent.v1.NodeAgentService/DumpDatabase"
+	NodeAgentService_RestoreDatabase_FullMethodName          = "/agent.v1.NodeAgentService/RestoreDatabase"
+	NodeAgentService_CreateAppBackup_FullMethodName          = "/agent.v1.NodeAgentService/CreateAppBackup"
+	NodeAgentService_RestoreAppBackup_FullMethodName         = "/agent.v1.NodeAgentService/RestoreAppBackup"
+	NodeAgentService_ApplyFirewallRule_FullMethodName        = "/agent.v1.NodeAgentService/ApplyFirewallRule"
+	NodeAgentService_DeleteFirewallRule_FullMethodName       = "/agent.v1.NodeAgentService/DeleteFirewallRule"
+	NodeAgentService_ListFail2BanJails_FullMethodName        = "/agent.v1.NodeAgentService/ListFail2BanJails"
+	NodeAgentService_UnbanIP_FullMethodName                  = "/agent.v1.NodeAgentService/UnbanIP"
+	NodeAgentService_ListHostServices_FullMethodName         = "/agent.v1.NodeAgentService/ListHostServices"
+	NodeAgentService_ManageHostService_FullMethodName        = "/agent.v1.NodeAgentService/ManageHostService"
 )
 
 // NodeAgentServiceClient is the client API for NodeAgentService service.
@@ -57,6 +90,42 @@ type NodeAgentServiceClient interface {
 	StreamLogs(ctx context.Context, in *StreamLogsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[LogChunk], error)
 	CheckDrift(ctx context.Context, in *CheckDriftRequest, opts ...grpc.CallOption) (*CheckDriftResponse, error)
 	RunHostRuntimeCommand(ctx context.Context, in *RunHostRuntimeCommandRequest, opts ...grpc.CallOption) (*RunHostRuntimeCommandResponse, error)
+	// --- File Manager RPCs (15-26) ---
+	ListDirectory(ctx context.Context, in *ListDirectoryRequest, opts ...grpc.CallOption) (*ListDirectoryResponse, error)
+	StatEntry(ctx context.Context, in *StatEntryRequest, opts ...grpc.CallOption) (*StatEntryResponse, error)
+	ReadFile(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (*ReadFileResponse, error)
+	WriteFileAtomic(ctx context.Context, in *WriteFileAtomicRequest, opts ...grpc.CallOption) (*WriteFileAtomicResponse, error)
+	CreateEntry(ctx context.Context, in *CreateEntryRequest, opts ...grpc.CallOption) (*CreateEntryResponse, error)
+	MoveEntry(ctx context.Context, in *MoveEntryRequest, opts ...grpc.CallOption) (*MoveEntryResponse, error)
+	CopyEntry(ctx context.Context, in *CopyEntryRequest, opts ...grpc.CallOption) (*CopyEntryResponse, error)
+	DeleteEntries(ctx context.Context, in *DeleteEntriesRequest, opts ...grpc.CallOption) (*DeleteEntriesResponse, error)
+	ChmodEntries(ctx context.Context, in *ChmodEntriesRequest, opts ...grpc.CallOption) (*ChmodEntriesResponse, error)
+	CompressEntries(ctx context.Context, in *CompressEntriesRequest, opts ...grpc.CallOption) (*CompressEntriesResponse, error)
+	ExtractArchiveFile(ctx context.Context, in *ExtractArchiveFileRequest, opts ...grpc.CallOption) (*ExtractArchiveFileResponse, error)
+	SearchFiles(ctx context.Context, in *SearchFilesRequest, opts ...grpc.CallOption) (*SearchFilesResponse, error)
+	// --- Access & Terminal RPCs (27-32) ---
+	SyncAccessAccount(ctx context.Context, in *SyncAccessAccountRequest, opts ...grpc.CallOption) (*SyncAccessAccountResponse, error)
+	DeleteAccessAccount(ctx context.Context, in *DeleteAccessAccountRequest, opts ...grpc.CallOption) (*DeleteAccessAccountResponse, error)
+	SyncSSHKeys(ctx context.Context, in *SyncSSHKeysRequest, opts ...grpc.CallOption) (*SyncSSHKeysResponse, error)
+	ListActiveAccessSessions(ctx context.Context, in *ListActiveAccessSessionsRequest, opts ...grpc.CallOption) (*ListActiveAccessSessionsResponse, error)
+	KickAccessSession(ctx context.Context, in *KickAccessSessionRequest, opts ...grpc.CallOption) (*KickAccessSessionResponse, error)
+	OpenTerminalStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[TerminalInput, TerminalOutput], error)
+	// --- Ops RPCs: Cron, Databases, Backups, Security, Host Services (33-47) ---
+	ApplyCronUnit(ctx context.Context, in *ApplyCronUnitRequest, opts ...grpc.CallOption) (*ApplyCronUnitResponse, error)
+	RemoveCronUnit(ctx context.Context, in *RemoveCronUnitRequest, opts ...grpc.CallOption) (*RemoveCronUnitResponse, error)
+	RunCronNow(ctx context.Context, in *RunCronNowRequest, opts ...grpc.CallOption) (*RunCronNowResponse, error)
+	ProvisionDatabase(ctx context.Context, in *ProvisionDatabaseRequest, opts ...grpc.CallOption) (*ProvisionDatabaseResponse, error)
+	DropDatabase(ctx context.Context, in *DropDatabaseRequest, opts ...grpc.CallOption) (*DropDatabaseResponse, error)
+	DumpDatabase(ctx context.Context, in *DumpDatabaseRequest, opts ...grpc.CallOption) (*DumpDatabaseResponse, error)
+	RestoreDatabase(ctx context.Context, in *RestoreDatabaseRequest, opts ...grpc.CallOption) (*RestoreDatabaseResponse, error)
+	CreateAppBackup(ctx context.Context, in *CreateAppBackupRequest, opts ...grpc.CallOption) (*CreateAppBackupResponse, error)
+	RestoreAppBackup(ctx context.Context, in *RestoreAppBackupRequest, opts ...grpc.CallOption) (*RestoreAppBackupResponse, error)
+	ApplyFirewallRule(ctx context.Context, in *ApplyFirewallRuleRequest, opts ...grpc.CallOption) (*ApplyFirewallRuleResponse, error)
+	DeleteFirewallRule(ctx context.Context, in *DeleteFirewallRuleRequest, opts ...grpc.CallOption) (*DeleteFirewallRuleResponse, error)
+	ListFail2BanJails(ctx context.Context, in *ListFail2BanJailsRequest, opts ...grpc.CallOption) (*ListFail2BanJailsResponse, error)
+	UnbanIP(ctx context.Context, in *UnbanIPRequest, opts ...grpc.CallOption) (*UnbanIPResponse, error)
+	ListHostServices(ctx context.Context, in *ListHostServicesRequest, opts ...grpc.CallOption) (*ListHostServicesResponse, error)
+	ManageHostService(ctx context.Context, in *ManageHostServiceRequest, opts ...grpc.CallOption) (*ManageHostServiceResponse, error)
 }
 
 type nodeAgentServiceClient struct {
@@ -225,6 +294,339 @@ func (c *nodeAgentServiceClient) RunHostRuntimeCommand(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *nodeAgentServiceClient) ListDirectory(ctx context.Context, in *ListDirectoryRequest, opts ...grpc.CallOption) (*ListDirectoryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListDirectoryResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ListDirectory_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) StatEntry(ctx context.Context, in *StatEntryRequest, opts ...grpc.CallOption) (*StatEntryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(StatEntryResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_StatEntry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ReadFile(ctx context.Context, in *ReadFileRequest, opts ...grpc.CallOption) (*ReadFileResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReadFileResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ReadFile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) WriteFileAtomic(ctx context.Context, in *WriteFileAtomicRequest, opts ...grpc.CallOption) (*WriteFileAtomicResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(WriteFileAtomicResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_WriteFileAtomic_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) CreateEntry(ctx context.Context, in *CreateEntryRequest, opts ...grpc.CallOption) (*CreateEntryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateEntryResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_CreateEntry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) MoveEntry(ctx context.Context, in *MoveEntryRequest, opts ...grpc.CallOption) (*MoveEntryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MoveEntryResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_MoveEntry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) CopyEntry(ctx context.Context, in *CopyEntryRequest, opts ...grpc.CallOption) (*CopyEntryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CopyEntryResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_CopyEntry_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) DeleteEntries(ctx context.Context, in *DeleteEntriesRequest, opts ...grpc.CallOption) (*DeleteEntriesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteEntriesResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_DeleteEntries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ChmodEntries(ctx context.Context, in *ChmodEntriesRequest, opts ...grpc.CallOption) (*ChmodEntriesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ChmodEntriesResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ChmodEntries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) CompressEntries(ctx context.Context, in *CompressEntriesRequest, opts ...grpc.CallOption) (*CompressEntriesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CompressEntriesResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_CompressEntries_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ExtractArchiveFile(ctx context.Context, in *ExtractArchiveFileRequest, opts ...grpc.CallOption) (*ExtractArchiveFileResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ExtractArchiveFileResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ExtractArchiveFile_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) SearchFiles(ctx context.Context, in *SearchFilesRequest, opts ...grpc.CallOption) (*SearchFilesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SearchFilesResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_SearchFiles_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) SyncAccessAccount(ctx context.Context, in *SyncAccessAccountRequest, opts ...grpc.CallOption) (*SyncAccessAccountResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyncAccessAccountResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_SyncAccessAccount_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) DeleteAccessAccount(ctx context.Context, in *DeleteAccessAccountRequest, opts ...grpc.CallOption) (*DeleteAccessAccountResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteAccessAccountResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_DeleteAccessAccount_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) SyncSSHKeys(ctx context.Context, in *SyncSSHKeysRequest, opts ...grpc.CallOption) (*SyncSSHKeysResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyncSSHKeysResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_SyncSSHKeys_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ListActiveAccessSessions(ctx context.Context, in *ListActiveAccessSessionsRequest, opts ...grpc.CallOption) (*ListActiveAccessSessionsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListActiveAccessSessionsResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ListActiveAccessSessions_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) KickAccessSession(ctx context.Context, in *KickAccessSessionRequest, opts ...grpc.CallOption) (*KickAccessSessionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(KickAccessSessionResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_KickAccessSession_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) OpenTerminalStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[TerminalInput, TerminalOutput], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NodeAgentService_ServiceDesc.Streams[2], NodeAgentService_OpenTerminalStream_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[TerminalInput, TerminalOutput]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeAgentService_OpenTerminalStreamClient = grpc.BidiStreamingClient[TerminalInput, TerminalOutput]
+
+func (c *nodeAgentServiceClient) ApplyCronUnit(ctx context.Context, in *ApplyCronUnitRequest, opts ...grpc.CallOption) (*ApplyCronUnitResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyCronUnitResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ApplyCronUnit_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) RemoveCronUnit(ctx context.Context, in *RemoveCronUnitRequest, opts ...grpc.CallOption) (*RemoveCronUnitResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveCronUnitResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_RemoveCronUnit_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) RunCronNow(ctx context.Context, in *RunCronNowRequest, opts ...grpc.CallOption) (*RunCronNowResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunCronNowResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_RunCronNow_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ProvisionDatabase(ctx context.Context, in *ProvisionDatabaseRequest, opts ...grpc.CallOption) (*ProvisionDatabaseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProvisionDatabaseResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ProvisionDatabase_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) DropDatabase(ctx context.Context, in *DropDatabaseRequest, opts ...grpc.CallOption) (*DropDatabaseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DropDatabaseResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_DropDatabase_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) DumpDatabase(ctx context.Context, in *DumpDatabaseRequest, opts ...grpc.CallOption) (*DumpDatabaseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DumpDatabaseResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_DumpDatabase_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) RestoreDatabase(ctx context.Context, in *RestoreDatabaseRequest, opts ...grpc.CallOption) (*RestoreDatabaseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestoreDatabaseResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_RestoreDatabase_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) CreateAppBackup(ctx context.Context, in *CreateAppBackupRequest, opts ...grpc.CallOption) (*CreateAppBackupResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateAppBackupResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_CreateAppBackup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) RestoreAppBackup(ctx context.Context, in *RestoreAppBackupRequest, opts ...grpc.CallOption) (*RestoreAppBackupResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestoreAppBackupResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_RestoreAppBackup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ApplyFirewallRule(ctx context.Context, in *ApplyFirewallRuleRequest, opts ...grpc.CallOption) (*ApplyFirewallRuleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyFirewallRuleResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ApplyFirewallRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) DeleteFirewallRule(ctx context.Context, in *DeleteFirewallRuleRequest, opts ...grpc.CallOption) (*DeleteFirewallRuleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteFirewallRuleResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_DeleteFirewallRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ListFail2BanJails(ctx context.Context, in *ListFail2BanJailsRequest, opts ...grpc.CallOption) (*ListFail2BanJailsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListFail2BanJailsResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ListFail2BanJails_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) UnbanIP(ctx context.Context, in *UnbanIPRequest, opts ...grpc.CallOption) (*UnbanIPResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UnbanIPResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_UnbanIP_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ListHostServices(ctx context.Context, in *ListHostServicesRequest, opts ...grpc.CallOption) (*ListHostServicesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListHostServicesResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ListHostServices_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ManageHostService(ctx context.Context, in *ManageHostServiceRequest, opts ...grpc.CallOption) (*ManageHostServiceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ManageHostServiceResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ManageHostService_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeAgentServiceServer is the server API for NodeAgentService service.
 // All implementations must embed UnimplementedNodeAgentServiceServer
 // for forward compatibility.
@@ -247,6 +649,42 @@ type NodeAgentServiceServer interface {
 	StreamLogs(*StreamLogsRequest, grpc.ServerStreamingServer[LogChunk]) error
 	CheckDrift(context.Context, *CheckDriftRequest) (*CheckDriftResponse, error)
 	RunHostRuntimeCommand(context.Context, *RunHostRuntimeCommandRequest) (*RunHostRuntimeCommandResponse, error)
+	// --- File Manager RPCs (15-26) ---
+	ListDirectory(context.Context, *ListDirectoryRequest) (*ListDirectoryResponse, error)
+	StatEntry(context.Context, *StatEntryRequest) (*StatEntryResponse, error)
+	ReadFile(context.Context, *ReadFileRequest) (*ReadFileResponse, error)
+	WriteFileAtomic(context.Context, *WriteFileAtomicRequest) (*WriteFileAtomicResponse, error)
+	CreateEntry(context.Context, *CreateEntryRequest) (*CreateEntryResponse, error)
+	MoveEntry(context.Context, *MoveEntryRequest) (*MoveEntryResponse, error)
+	CopyEntry(context.Context, *CopyEntryRequest) (*CopyEntryResponse, error)
+	DeleteEntries(context.Context, *DeleteEntriesRequest) (*DeleteEntriesResponse, error)
+	ChmodEntries(context.Context, *ChmodEntriesRequest) (*ChmodEntriesResponse, error)
+	CompressEntries(context.Context, *CompressEntriesRequest) (*CompressEntriesResponse, error)
+	ExtractArchiveFile(context.Context, *ExtractArchiveFileRequest) (*ExtractArchiveFileResponse, error)
+	SearchFiles(context.Context, *SearchFilesRequest) (*SearchFilesResponse, error)
+	// --- Access & Terminal RPCs (27-32) ---
+	SyncAccessAccount(context.Context, *SyncAccessAccountRequest) (*SyncAccessAccountResponse, error)
+	DeleteAccessAccount(context.Context, *DeleteAccessAccountRequest) (*DeleteAccessAccountResponse, error)
+	SyncSSHKeys(context.Context, *SyncSSHKeysRequest) (*SyncSSHKeysResponse, error)
+	ListActiveAccessSessions(context.Context, *ListActiveAccessSessionsRequest) (*ListActiveAccessSessionsResponse, error)
+	KickAccessSession(context.Context, *KickAccessSessionRequest) (*KickAccessSessionResponse, error)
+	OpenTerminalStream(grpc.BidiStreamingServer[TerminalInput, TerminalOutput]) error
+	// --- Ops RPCs: Cron, Databases, Backups, Security, Host Services (33-47) ---
+	ApplyCronUnit(context.Context, *ApplyCronUnitRequest) (*ApplyCronUnitResponse, error)
+	RemoveCronUnit(context.Context, *RemoveCronUnitRequest) (*RemoveCronUnitResponse, error)
+	RunCronNow(context.Context, *RunCronNowRequest) (*RunCronNowResponse, error)
+	ProvisionDatabase(context.Context, *ProvisionDatabaseRequest) (*ProvisionDatabaseResponse, error)
+	DropDatabase(context.Context, *DropDatabaseRequest) (*DropDatabaseResponse, error)
+	DumpDatabase(context.Context, *DumpDatabaseRequest) (*DumpDatabaseResponse, error)
+	RestoreDatabase(context.Context, *RestoreDatabaseRequest) (*RestoreDatabaseResponse, error)
+	CreateAppBackup(context.Context, *CreateAppBackupRequest) (*CreateAppBackupResponse, error)
+	RestoreAppBackup(context.Context, *RestoreAppBackupRequest) (*RestoreAppBackupResponse, error)
+	ApplyFirewallRule(context.Context, *ApplyFirewallRuleRequest) (*ApplyFirewallRuleResponse, error)
+	DeleteFirewallRule(context.Context, *DeleteFirewallRuleRequest) (*DeleteFirewallRuleResponse, error)
+	ListFail2BanJails(context.Context, *ListFail2BanJailsRequest) (*ListFail2BanJailsResponse, error)
+	UnbanIP(context.Context, *UnbanIPRequest) (*UnbanIPResponse, error)
+	ListHostServices(context.Context, *ListHostServicesRequest) (*ListHostServicesResponse, error)
+	ManageHostService(context.Context, *ManageHostServiceRequest) (*ManageHostServiceResponse, error)
 	mustEmbedUnimplementedNodeAgentServiceServer()
 }
 
@@ -298,6 +736,105 @@ func (UnimplementedNodeAgentServiceServer) CheckDrift(context.Context, *CheckDri
 }
 func (UnimplementedNodeAgentServiceServer) RunHostRuntimeCommand(context.Context, *RunHostRuntimeCommandRequest) (*RunHostRuntimeCommandResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RunHostRuntimeCommand not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ListDirectory(context.Context, *ListDirectoryRequest) (*ListDirectoryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListDirectory not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) StatEntry(context.Context, *StatEntryRequest) (*StatEntryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method StatEntry not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ReadFile(context.Context, *ReadFileRequest) (*ReadFileResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReadFile not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) WriteFileAtomic(context.Context, *WriteFileAtomicRequest) (*WriteFileAtomicResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method WriteFileAtomic not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) CreateEntry(context.Context, *CreateEntryRequest) (*CreateEntryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateEntry not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) MoveEntry(context.Context, *MoveEntryRequest) (*MoveEntryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MoveEntry not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) CopyEntry(context.Context, *CopyEntryRequest) (*CopyEntryResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CopyEntry not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) DeleteEntries(context.Context, *DeleteEntriesRequest) (*DeleteEntriesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteEntries not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ChmodEntries(context.Context, *ChmodEntriesRequest) (*ChmodEntriesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ChmodEntries not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) CompressEntries(context.Context, *CompressEntriesRequest) (*CompressEntriesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CompressEntries not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ExtractArchiveFile(context.Context, *ExtractArchiveFileRequest) (*ExtractArchiveFileResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExtractArchiveFile not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) SearchFiles(context.Context, *SearchFilesRequest) (*SearchFilesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SearchFiles not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) SyncAccessAccount(context.Context, *SyncAccessAccountRequest) (*SyncAccessAccountResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncAccessAccount not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) DeleteAccessAccount(context.Context, *DeleteAccessAccountRequest) (*DeleteAccessAccountResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteAccessAccount not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) SyncSSHKeys(context.Context, *SyncSSHKeysRequest) (*SyncSSHKeysResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncSSHKeys not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ListActiveAccessSessions(context.Context, *ListActiveAccessSessionsRequest) (*ListActiveAccessSessionsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListActiveAccessSessions not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) KickAccessSession(context.Context, *KickAccessSessionRequest) (*KickAccessSessionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method KickAccessSession not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) OpenTerminalStream(grpc.BidiStreamingServer[TerminalInput, TerminalOutput]) error {
+	return status.Error(codes.Unimplemented, "method OpenTerminalStream not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ApplyCronUnit(context.Context, *ApplyCronUnitRequest) (*ApplyCronUnitResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplyCronUnit not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) RemoveCronUnit(context.Context, *RemoveCronUnitRequest) (*RemoveCronUnitResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveCronUnit not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) RunCronNow(context.Context, *RunCronNowRequest) (*RunCronNowResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RunCronNow not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ProvisionDatabase(context.Context, *ProvisionDatabaseRequest) (*ProvisionDatabaseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ProvisionDatabase not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) DropDatabase(context.Context, *DropDatabaseRequest) (*DropDatabaseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DropDatabase not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) DumpDatabase(context.Context, *DumpDatabaseRequest) (*DumpDatabaseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DumpDatabase not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) RestoreDatabase(context.Context, *RestoreDatabaseRequest) (*RestoreDatabaseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestoreDatabase not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) CreateAppBackup(context.Context, *CreateAppBackupRequest) (*CreateAppBackupResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateAppBackup not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) RestoreAppBackup(context.Context, *RestoreAppBackupRequest) (*RestoreAppBackupResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestoreAppBackup not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ApplyFirewallRule(context.Context, *ApplyFirewallRuleRequest) (*ApplyFirewallRuleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplyFirewallRule not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) DeleteFirewallRule(context.Context, *DeleteFirewallRuleRequest) (*DeleteFirewallRuleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteFirewallRule not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ListFail2BanJails(context.Context, *ListFail2BanJailsRequest) (*ListFail2BanJailsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListFail2BanJails not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) UnbanIP(context.Context, *UnbanIPRequest) (*UnbanIPResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UnbanIP not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ListHostServices(context.Context, *ListHostServicesRequest) (*ListHostServicesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListHostServices not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ManageHostService(context.Context, *ManageHostServiceRequest) (*ManageHostServiceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ManageHostService not implemented")
 }
 func (UnimplementedNodeAgentServiceServer) mustEmbedUnimplementedNodeAgentServiceServer() {}
 func (UnimplementedNodeAgentServiceServer) testEmbeddedByValue()                          {}
@@ -558,6 +1095,589 @@ func _NodeAgentService_RunHostRuntimeCommand_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeAgentService_ListDirectory_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDirectoryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ListDirectory(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ListDirectory_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ListDirectory(ctx, req.(*ListDirectoryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_StatEntry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(StatEntryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).StatEntry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_StatEntry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).StatEntry(ctx, req.(*StatEntryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ReadFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReadFileRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ReadFile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ReadFile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ReadFile(ctx, req.(*ReadFileRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_WriteFileAtomic_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WriteFileAtomicRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).WriteFileAtomic(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_WriteFileAtomic_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).WriteFileAtomic(ctx, req.(*WriteFileAtomicRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_CreateEntry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateEntryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).CreateEntry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_CreateEntry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).CreateEntry(ctx, req.(*CreateEntryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_MoveEntry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MoveEntryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).MoveEntry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_MoveEntry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).MoveEntry(ctx, req.(*MoveEntryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_CopyEntry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CopyEntryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).CopyEntry(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_CopyEntry_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).CopyEntry(ctx, req.(*CopyEntryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_DeleteEntries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteEntriesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).DeleteEntries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_DeleteEntries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).DeleteEntries(ctx, req.(*DeleteEntriesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ChmodEntries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ChmodEntriesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ChmodEntries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ChmodEntries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ChmodEntries(ctx, req.(*ChmodEntriesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_CompressEntries_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CompressEntriesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).CompressEntries(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_CompressEntries_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).CompressEntries(ctx, req.(*CompressEntriesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ExtractArchiveFile_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ExtractArchiveFileRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ExtractArchiveFile(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ExtractArchiveFile_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ExtractArchiveFile(ctx, req.(*ExtractArchiveFileRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_SearchFiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SearchFilesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).SearchFiles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_SearchFiles_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).SearchFiles(ctx, req.(*SearchFilesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_SyncAccessAccount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncAccessAccountRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).SyncAccessAccount(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_SyncAccessAccount_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).SyncAccessAccount(ctx, req.(*SyncAccessAccountRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_DeleteAccessAccount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteAccessAccountRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).DeleteAccessAccount(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_DeleteAccessAccount_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).DeleteAccessAccount(ctx, req.(*DeleteAccessAccountRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_SyncSSHKeys_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncSSHKeysRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).SyncSSHKeys(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_SyncSSHKeys_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).SyncSSHKeys(ctx, req.(*SyncSSHKeysRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ListActiveAccessSessions_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListActiveAccessSessionsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ListActiveAccessSessions(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ListActiveAccessSessions_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ListActiveAccessSessions(ctx, req.(*ListActiveAccessSessionsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_KickAccessSession_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(KickAccessSessionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).KickAccessSession(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_KickAccessSession_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).KickAccessSession(ctx, req.(*KickAccessSessionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_OpenTerminalStream_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(NodeAgentServiceServer).OpenTerminalStream(&grpc.GenericServerStream[TerminalInput, TerminalOutput]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeAgentService_OpenTerminalStreamServer = grpc.BidiStreamingServer[TerminalInput, TerminalOutput]
+
+func _NodeAgentService_ApplyCronUnit_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyCronUnitRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ApplyCronUnit(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ApplyCronUnit_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ApplyCronUnit(ctx, req.(*ApplyCronUnitRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_RemoveCronUnit_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveCronUnitRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).RemoveCronUnit(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_RemoveCronUnit_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).RemoveCronUnit(ctx, req.(*RemoveCronUnitRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_RunCronNow_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunCronNowRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).RunCronNow(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_RunCronNow_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).RunCronNow(ctx, req.(*RunCronNowRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ProvisionDatabase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProvisionDatabaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ProvisionDatabase(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ProvisionDatabase_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ProvisionDatabase(ctx, req.(*ProvisionDatabaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_DropDatabase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DropDatabaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).DropDatabase(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_DropDatabase_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).DropDatabase(ctx, req.(*DropDatabaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_DumpDatabase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DumpDatabaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).DumpDatabase(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_DumpDatabase_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).DumpDatabase(ctx, req.(*DumpDatabaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_RestoreDatabase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestoreDatabaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).RestoreDatabase(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_RestoreDatabase_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).RestoreDatabase(ctx, req.(*RestoreDatabaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_CreateAppBackup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateAppBackupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).CreateAppBackup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_CreateAppBackup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).CreateAppBackup(ctx, req.(*CreateAppBackupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_RestoreAppBackup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestoreAppBackupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).RestoreAppBackup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_RestoreAppBackup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).RestoreAppBackup(ctx, req.(*RestoreAppBackupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ApplyFirewallRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyFirewallRuleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ApplyFirewallRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ApplyFirewallRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ApplyFirewallRule(ctx, req.(*ApplyFirewallRuleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_DeleteFirewallRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteFirewallRuleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).DeleteFirewallRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_DeleteFirewallRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).DeleteFirewallRule(ctx, req.(*DeleteFirewallRuleRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ListFail2BanJails_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFail2BanJailsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ListFail2BanJails(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ListFail2BanJails_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ListFail2BanJails(ctx, req.(*ListFail2BanJailsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_UnbanIP_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UnbanIPRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).UnbanIP(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_UnbanIP_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).UnbanIP(ctx, req.(*UnbanIPRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ListHostServices_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListHostServicesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ListHostServices(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ListHostServices_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ListHostServices(ctx, req.(*ListHostServicesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ManageHostService_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ManageHostServiceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ManageHostService(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ManageHostService_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ManageHostService(ctx, req.(*ManageHostServiceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeAgentService_ServiceDesc is the grpc.ServiceDesc for NodeAgentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -613,6 +1733,134 @@ var NodeAgentService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "RunHostRuntimeCommand",
 			Handler:    _NodeAgentService_RunHostRuntimeCommand_Handler,
 		},
+		{
+			MethodName: "ListDirectory",
+			Handler:    _NodeAgentService_ListDirectory_Handler,
+		},
+		{
+			MethodName: "StatEntry",
+			Handler:    _NodeAgentService_StatEntry_Handler,
+		},
+		{
+			MethodName: "ReadFile",
+			Handler:    _NodeAgentService_ReadFile_Handler,
+		},
+		{
+			MethodName: "WriteFileAtomic",
+			Handler:    _NodeAgentService_WriteFileAtomic_Handler,
+		},
+		{
+			MethodName: "CreateEntry",
+			Handler:    _NodeAgentService_CreateEntry_Handler,
+		},
+		{
+			MethodName: "MoveEntry",
+			Handler:    _NodeAgentService_MoveEntry_Handler,
+		},
+		{
+			MethodName: "CopyEntry",
+			Handler:    _NodeAgentService_CopyEntry_Handler,
+		},
+		{
+			MethodName: "DeleteEntries",
+			Handler:    _NodeAgentService_DeleteEntries_Handler,
+		},
+		{
+			MethodName: "ChmodEntries",
+			Handler:    _NodeAgentService_ChmodEntries_Handler,
+		},
+		{
+			MethodName: "CompressEntries",
+			Handler:    _NodeAgentService_CompressEntries_Handler,
+		},
+		{
+			MethodName: "ExtractArchiveFile",
+			Handler:    _NodeAgentService_ExtractArchiveFile_Handler,
+		},
+		{
+			MethodName: "SearchFiles",
+			Handler:    _NodeAgentService_SearchFiles_Handler,
+		},
+		{
+			MethodName: "SyncAccessAccount",
+			Handler:    _NodeAgentService_SyncAccessAccount_Handler,
+		},
+		{
+			MethodName: "DeleteAccessAccount",
+			Handler:    _NodeAgentService_DeleteAccessAccount_Handler,
+		},
+		{
+			MethodName: "SyncSSHKeys",
+			Handler:    _NodeAgentService_SyncSSHKeys_Handler,
+		},
+		{
+			MethodName: "ListActiveAccessSessions",
+			Handler:    _NodeAgentService_ListActiveAccessSessions_Handler,
+		},
+		{
+			MethodName: "KickAccessSession",
+			Handler:    _NodeAgentService_KickAccessSession_Handler,
+		},
+		{
+			MethodName: "ApplyCronUnit",
+			Handler:    _NodeAgentService_ApplyCronUnit_Handler,
+		},
+		{
+			MethodName: "RemoveCronUnit",
+			Handler:    _NodeAgentService_RemoveCronUnit_Handler,
+		},
+		{
+			MethodName: "RunCronNow",
+			Handler:    _NodeAgentService_RunCronNow_Handler,
+		},
+		{
+			MethodName: "ProvisionDatabase",
+			Handler:    _NodeAgentService_ProvisionDatabase_Handler,
+		},
+		{
+			MethodName: "DropDatabase",
+			Handler:    _NodeAgentService_DropDatabase_Handler,
+		},
+		{
+			MethodName: "DumpDatabase",
+			Handler:    _NodeAgentService_DumpDatabase_Handler,
+		},
+		{
+			MethodName: "RestoreDatabase",
+			Handler:    _NodeAgentService_RestoreDatabase_Handler,
+		},
+		{
+			MethodName: "CreateAppBackup",
+			Handler:    _NodeAgentService_CreateAppBackup_Handler,
+		},
+		{
+			MethodName: "RestoreAppBackup",
+			Handler:    _NodeAgentService_RestoreAppBackup_Handler,
+		},
+		{
+			MethodName: "ApplyFirewallRule",
+			Handler:    _NodeAgentService_ApplyFirewallRule_Handler,
+		},
+		{
+			MethodName: "DeleteFirewallRule",
+			Handler:    _NodeAgentService_DeleteFirewallRule_Handler,
+		},
+		{
+			MethodName: "ListFail2BanJails",
+			Handler:    _NodeAgentService_ListFail2BanJails_Handler,
+		},
+		{
+			MethodName: "UnbanIP",
+			Handler:    _NodeAgentService_UnbanIP_Handler,
+		},
+		{
+			MethodName: "ListHostServices",
+			Handler:    _NodeAgentService_ListHostServices_Handler,
+		},
+		{
+			MethodName: "ManageHostService",
+			Handler:    _NodeAgentService_ManageHostService_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
@@ -624,6 +1872,12 @@ var NodeAgentService_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "StreamLogs",
 			Handler:       _NodeAgentService_StreamLogs_Handler,
 			ServerStreams: true,
+		},
+		{
+			StreamName:    "OpenTerminalStream",
+			Handler:       _NodeAgentService_OpenTerminalStream_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
 		},
 	},
 	Metadata: "agent/v1/agent.proto",

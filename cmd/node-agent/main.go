@@ -51,6 +51,12 @@ func parseConfig(args []string) (AgentRuntimeConfig, error) {
 		systemdDir      = fsFlags.String("systemd-dir", envOrDefault("NODE_AGENT_SYSTEMD_DIR", defaultSystemdUnitsDir), "Directory for managed systemd service unit files")
 		lockDir         = fsFlags.String("lock-dir", envOrDefault("NODE_AGENT_LOCK_DIR", defaultLockDir), "Directory for host-level kernel flock(2) files")
 		cgroupRoot      = fsFlags.String("cgroup-root", envOrDefault("NODE_AGENT_CGROUP_ROOT", defaultCgroupRoot), "Root directory of cgroups v2 filesystem")
+		sshConfigPath   = fsFlags.String("ssh-config-path", envOrDefault("NODE_AGENT_SSH_CONFIG_PATH", defaultSSHConfigPath), "Managed OpenSSH drop-in configuration path")
+		proftpdConf     = fsFlags.String("proftpd-config-path", envOrDefault("NODE_AGENT_PROFTPD_CONFIG_PATH", defaultProFTPDConfigPath), "Managed ProFTPD drop-in configuration path")
+		proftpdAuthFile = fsFlags.String("proftpd-auth-user-file", envOrDefault("NODE_AGENT_PROFTPD_AUTH_USER_FILE", defaultProFTPDAuthUserFile), "Managed ProFTPD virtual AuthUserFile path")
+		accessStateDir  = fsFlags.String("access-state-dir", envOrDefault("NODE_AGENT_ACCESS_STATE_DIR", defaultAccessStateDir), "Directory for persisted access account registry state")
+		backupsDir      = fsFlags.String("backups-dir", envOrDefault("NODE_AGENT_BACKUPS_DIR", defaultBackupsDir), "Default directory for local application backups")
+		dumpsDir        = fsFlags.String("dumps-dir", envOrDefault("NODE_AGENT_DUMPS_DIR", defaultDumpsDir), "Default directory for per-app database dumps")
 		dryRunOS        = fsFlags.Bool("dry-run-os", envBoolOrDefault("NODE_AGENT_DRY_RUN_OS", false), "Skip external OS daemon commands (systemctl, nginx -t/-s, useradd) while performing real filesystem operations")
 		agentVersion    = fsFlags.String("version", envOrDefault("NODE_AGENT_VERSION", defaultAgentVersion), "Reported node-agent version string")
 	)
@@ -65,21 +71,27 @@ func parseConfig(args []string) (AgentRuntimeConfig, error) {
 	}
 
 	cfg := AgentRuntimeConfig{
-		UnixSocket:      *unixSocket,
-		SocketMode:      fs.FileMode(parsedMode),
-		MTLSAddr:        *mtlsAddr,
-		CACertFile:      *caCert,
-		ServerCertFile:  *serverCert,
-		ServerKeyFile:   *serverKey,
-		AppsRoot:        *appsRoot,
-		SecretsDir:      *secretsDir,
-		NginxManagedDir: *nginxManagedDir,
-		NginxStagingDir: *nginxStagingDir,
-		SystemdUnitsDir: *systemdDir,
-		LockDir:         *lockDir,
-		CgroupRoot:      *cgroupRoot,
-		DryRunOS:        *dryRunOS,
-		AgentVersion:    *agentVersion,
+		UnixSocket:          *unixSocket,
+		SocketMode:          fs.FileMode(parsedMode),
+		MTLSAddr:            *mtlsAddr,
+		CACertFile:          *caCert,
+		ServerCertFile:      *serverCert,
+		ServerKeyFile:       *serverKey,
+		AppsRoot:            *appsRoot,
+		SecretsDir:          *secretsDir,
+		NginxManagedDir:     *nginxManagedDir,
+		NginxStagingDir:     *nginxStagingDir,
+		SystemdUnitsDir:     *systemdDir,
+		LockDir:             *lockDir,
+		CgroupRoot:          *cgroupRoot,
+		SSHConfigPath:       *sshConfigPath,
+		ProFTPDConfigPath:   *proftpdConf,
+		ProFTPDAuthUserFile: *proftpdAuthFile,
+		AccessStateDir:      *accessStateDir,
+		BackupsDir:          *backupsDir,
+		DumpsDir:            *dumpsDir,
+		DryRunOS:            *dryRunOS,
+		AgentVersion:        *agentVersion,
 	}
 	return cfg.withDefaults(), nil
 }
@@ -94,6 +106,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("build node-agent server: %w", err)
 	}
+	defer func() { _ = agentSrv.Close() }()
 
 	srvCfg := BuildServerConfig(cfg)
 	srvCfg.OnReady = func(addrs server.BoundAddresses) {

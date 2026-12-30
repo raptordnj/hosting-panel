@@ -98,7 +98,7 @@ export function MetricsChartsCard({ appId, initialWindow = '1h' }: MetricsCharts
   return (
     <section
       aria-label="Metrics & Telemetry"
-      className="rounded-xl border border-slate-800/90 bg-slate-900/70 p-5"
+      className="rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
@@ -140,7 +140,7 @@ export function MetricsChartsCard({ appId, initialWindow = '1h' }: MetricsCharts
       ) : (
         <div className="mt-4 space-y-5">
           {/* Cgroup KPI Grid */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="hp-num grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {/* CPU % + SVG Sparkline */}
             <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4">
               <div className="flex items-center justify-between text-xs text-slate-400">

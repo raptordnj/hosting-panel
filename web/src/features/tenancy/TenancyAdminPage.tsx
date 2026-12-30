@@ -269,7 +269,7 @@ function TenancyAdminWorkspace() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800/90 bg-slate-900/75 p-5 shadow-sm">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-slate-50">
             Zones, Subzones &amp; 4-Scope RBAC
@@ -279,11 +279,11 @@ function TenancyAdminWorkspace() {
             fail-closed role bindings.
           </p>
         </div>
-        <div className="flex items-center gap-3 font-mono text-xs text-slate-400">
-          <span className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5">
+        <div className="hp-num flex items-center gap-2 font-mono text-xs text-slate-300">
+          <span className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5">
             {zones.length} Zones
           </span>
-          <span className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5">
+          <span className="rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5">
             {bindings.length} Role Bindings
           </span>
         </div>

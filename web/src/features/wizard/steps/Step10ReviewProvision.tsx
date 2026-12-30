@@ -462,7 +462,7 @@ export function Step10ReviewProvision({
 
         <pre
           data-testid="dry-run-preview"
-          className="max-h-64 overflow-auto bg-slate-950/90 p-4 font-mono text-xs leading-relaxed text-slate-300"
+          className="hp-terminal max-h-64 overflow-auto p-4 font-mono text-xs leading-relaxed"
         >
           {previewContent}
         </pre>

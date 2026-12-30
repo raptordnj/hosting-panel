@@ -65,7 +65,7 @@ export function ScopeSwitcher() {
           const parsed = decodeScope(e.target.value);
           if (parsed) setActiveScope(parsed);
         }}
-        className="rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-1.5 text-sm font-medium text-slate-100 shadow-sm transition-colors hover:border-slate-600 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+        className="h-8 rounded-lg border border-slate-700/80 bg-slate-900/90 px-2.5 text-xs font-medium text-slate-100 shadow-xs transition-colors hover:border-slate-600 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
       >
         {effectiveScope.canSelectAllScopes && (
           <option value="all">All Scopes (Global)</option>
