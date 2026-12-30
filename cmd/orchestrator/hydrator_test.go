@@ -417,6 +417,13 @@ func (a *validatingTestAgent) StageAndValidateNginx(_ context.Context, req *agen
 	}, nil
 }
 
+func (a *validatingTestAgent) RemoveNginxSite(_ context.Context, req *agentv1.RemoveNginxSiteRequest) (*agentv1.RemoveNginxSiteResponse, error) {
+	return &agentv1.RemoveNginxSiteResponse{
+		Removed:    true,
+		ConfigPath: filepath.Join(a.appsRoot, "nginx-managed", req.GetAppId()+".conf"),
+	}, nil
+}
+
 func (a *validatingTestAgent) RunHealthProbe(_ context.Context, req *agentv1.RunHealthProbeRequest) (*agentv1.RunHealthProbeResponse, error) {
 	a.mu.Lock()
 	failPort := a.failProbePort
