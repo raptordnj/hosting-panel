@@ -1,5 +1,23 @@
 import { test, expect } from '@playwright/test';
-import { LiveStack, type SeededNode, type SeededZone } from '../helpers/live-stack';
+import {
+  LiveStack,
+  attachZeroErrorGuards,
+  type SeededNode,
+  type SeededZone,
+} from '../helpers/live-stack';
+
+const STEP_SHORT_TITLES: Record<number, string> = {
+  1: 'Type',
+  2: 'Scope & Node',
+  3: 'Runtime',
+  4: 'Source',
+  5: 'Build & Start',
+  6: 'Env & Secrets',
+  7: 'Resources',
+  8: 'Database',
+  9: 'SSL & Nginx',
+  10: 'Review',
+};
 
 test.describe('10-Step Creation Wizard Matrix & Real Provisioning', () => {
   let stack: LiveStack;
@@ -25,20 +43,38 @@ test.describe('10-Step Creation Wizard Matrix & Real Provisioning', () => {
     await stack?.stop();
   });
 
-  test('verifies dynamic runtime field visibility across PHP, Node.js, Go, and Static, then walks all 10 steps to provision real apps', async ({
+  test('defaults to Quick Create, toggles Full 10-Step Wizard, verifies runtime matrix, and provisions real apps', async ({
     page,
   }) => {
+    // Static websites have zero background systemd units and freshly-provisioned apps mount Overview
+    // while async Stage 6 deployment is still writing the unit file, so /process/status may return 404.
+    const errors = attachZeroErrorGuards(page, {
+      allowedConsoleErrorPatterns: [
+        /status of 404 .*\/api\/v1\/apps\/[^/]+\/process\/status/,
+      ],
+    });
     await stack.loginInBrowser(page);
 
-    // Navigate to Creation Wizard via sidebar
-    await page.getByRole('button', { name: 'Creation Wizard' }).click();
-    await expect(page.getByText('10-Step Application Creation Wizard')).toBeVisible();
+    const primaryNav = page.getByRole('navigation', { name: 'Primary' });
+
+    // Navigate to New Site via 5-item sidebar and verify Quick Create 1-page default
+    await primaryNav.getByRole('button', { name: 'New Site' }).click();
+    await expect(page.getByTestId('quick-create-view')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Create New Site' })).toBeVisible();
+    await expect(page.getByTestId('quick-smart-defaults')).toBeVisible();
+    await expect(page.getByTestId('quick-customize-toggle')).toBeVisible();
+
+    // Toggle to Full 10-Step Wizard mode
+    await page.getByRole('tab', { name: 'Full 10-Step Wizard' }).click();
+    await expect(page.getByTestId('full-wizard-view')).toBeVisible();
+    await expect(page.getByRole('heading', { name: '10-Step Application Creation Wizard' })).toBeVisible();
     await expect(page.getByText('Live API Schema')).toBeVisible();
 
     const stepNav = page.getByRole('navigation', { name: 'Wizard Steps' });
     const goToStep = async (num: number) => {
-      const prefix = String(num).padStart(2, '0');
-      await stepNav.getByRole('button', { name: new RegExp(`^${prefix}`) }).click();
+      await stepNav
+        .getByRole('button', { name: new RegExp(STEP_SHORT_TITLES[num]) })
+        .click();
     };
 
     // --- 1. PHP dynamic visibility ---
@@ -135,7 +171,7 @@ test.describe('10-Step Creation Wizard Matrix & Real Provisioning', () => {
     await page.getByRole('button', { name: 'Next Step' }).click();
 
     // Step 2: Scope, Name, Domain, Node
-    await expect(page.getByText('Step 2 of 10')).toBeVisible();
+    await expect(page.getByText('Step 2 of 10', { exact: true })).toBeVisible();
     await page.locator('#wizard-app-name').fill('Storefront API');
     await expect(page.locator('#wizard-app-slug')).toHaveValue('storefront-api');
     await page.locator('#wizard-scope-select').selectOption(`zone:${zone.id}`);
@@ -144,13 +180,13 @@ test.describe('10-Step Creation Wizard Matrix & Real Provisioning', () => {
     await page.getByRole('button', { name: 'Next Step' }).click();
 
     // Step 3: Runtime Version (seeded 22.14.0 detected from real API)
-    await expect(page.getByText('Step 3 of 10')).toBeVisible();
+    await expect(page.getByText('Step 3 of 10', { exact: true })).toBeVisible();
     await expect(page.getByText('1 installed')).toBeVisible();
     await page.locator('#wizard-runtime-version').fill('22.14.0');
     await page.getByRole('button', { name: 'Next Step' }).click();
 
     // Step 4: Source (real local HTTP Git server with pinned commit SHA)
-    await expect(page.getByText('Step 4 of 10')).toBeVisible();
+    await expect(page.getByText('Step 4 of 10', { exact: true })).toBeVisible();
     await page.getByTestId('source-option-git').click();
     await page.locator('#wizard-git-url').fill(stack.demoGitRepoUrl);
     await page.locator('#wizard-git-ref').fill('main');
@@ -158,13 +194,13 @@ test.describe('10-Step Creation Wizard Matrix & Real Provisioning', () => {
     await page.getByRole('button', { name: 'Next Step' }).click();
 
     // Step 5: Build & Start
-    await expect(page.getByText('Step 5 of 10')).toBeVisible();
+    await expect(page.getByText('Step 5 of 10', { exact: true })).toBeVisible();
     await page.locator('#wizard-build-cmd').fill('');
     await page.locator('#wizard-start-cmd').fill('/usr/bin/env node server.js');
     await page.getByRole('button', { name: 'Next Step' }).click();
 
     // Step 6: Env & Secrets (verify masked by default)
-    await expect(page.getByText('Step 6 of 10')).toBeVisible();
+    await expect(page.getByText('Step 6 of 10', { exact: true })).toBeVisible();
     await page.locator('#wizard-env-key').fill('WIZARD_BOOT_TOKEN');
     await page.locator('#wizard-env-value').fill('wizard-secret-value-2026');
     await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -172,20 +208,20 @@ test.describe('10-Step Creation Wizard Matrix & Real Provisioning', () => {
     await page.getByRole('button', { name: 'Next Step' }).click();
 
     // Step 7: Resources & Port (point to live local readiness server port)
-    await expect(page.getByText('Step 7 of 10')).toBeVisible();
+    await expect(page.getByText('Step 7 of 10', { exact: true })).toBeVisible();
     await page.locator('#wizard-port').fill(String(stack.readinessPort));
     await page.getByRole('button', { name: 'Next Step' }).click();
 
     // Step 8: Database (optional stateless skip)
-    await expect(page.getByText('Step 8 of 10')).toBeVisible();
+    await expect(page.getByText('Step 8 of 10', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Next Step' }).click();
 
     // Step 9: SSL / TLS
-    await expect(page.getByText('Step 9 of 10')).toBeVisible();
+    await expect(page.getByText('Step 9 of 10', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Next Step' }).click();
 
     // Step 10: Review, Dry-Run Preview, Live Preflight & Provision
-    await expect(page.getByText('Step 10 of 10')).toBeVisible();
+    await expect(page.getByText('Step 10 of 10', { exact: true })).toBeVisible();
     await expect(page.getByTestId('dry-run-preview')).toContainText('storefront.wizard.test');
     await expect(page.getByText('All Checks Passed')).toBeVisible({ timeout: 20_000 });
 
@@ -211,7 +247,9 @@ test.describe('10-Step Creation Wizard Matrix & Real Provisioning', () => {
     await stack.waitForWorkflowStatus(deployWorkflow.id, 'SUCCEEDED', 25_000);
 
     // --- 6. Provision a second real app (Static Website) via the 10-step wizard ---
-    await page.getByRole('button', { name: 'Creation Wizard' }).click();
+    await primaryNav.getByRole('button', { name: 'New Site' }).click();
+    await expect(page.getByTestId('quick-create-view')).toBeVisible();
+    await page.getByRole('tab', { name: 'Full 10-Step Wizard' }).click();
     await page.getByTestId('provider-card-static').click();
     await page.getByRole('button', { name: 'Next Step' }).click();
 
@@ -239,11 +277,13 @@ test.describe('10-Step Creation Wizard Matrix & Real Provisioning', () => {
     await expect(page).toHaveURL(/\/apps\/app_/, { timeout: 20_000 });
     await expect(page.getByRole('heading', { name: 'Marketing Docs' })).toBeVisible();
 
-    // Confirm BOTH provisioned apps appear in /apps inventory
-    await page.getByRole('button', { name: 'Applications' }).click();
+    // Confirm BOTH provisioned apps appear in /apps Sites inventory
+    await primaryNav.getByRole('button', { name: 'Sites' }).click();
     await expect(page).toHaveURL(/\/apps$/);
-    await expect(page.getByRole('heading', { name: 'Storefront API' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Marketing Docs' })).toBeVisible();
-    await expect(page.getByText('2 visible apps in active scope')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Storefront API', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Marketing Docs', exact: true })).toBeVisible();
+    await expect(page.getByText('2 sites', { exact: true })).toBeVisible();
+
+    errors.assertZeroErrors();
   });
 });

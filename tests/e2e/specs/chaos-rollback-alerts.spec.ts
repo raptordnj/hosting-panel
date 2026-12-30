@@ -3,6 +3,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import {
   LiveStack,
+  attachZeroErrorGuards,
   type SeededApp,
   type SeededNode,
   type SeededZone,
@@ -38,9 +39,11 @@ test.describe('Deployments, UI Instant Rollback & Real HMAC-SHA256 Alert Deliver
     await stack?.stop();
   });
 
-  test('triggers deployments, rolls back via Deployment History UI, configures webhook alert rule, and verifies real HMAC-SHA256 webhook delivery', async ({
+  test('triggers deployments, rolls back via Deployment History UI, configures webhook alert rule via Drawer, and verifies real HMAC-SHA256 webhook delivery', async ({
     page,
   }) => {
+    const errors = attachZeroErrorGuards(page);
+
     // 1. Deploy Release v1 via real orchestrator -> node-agent
     const wfV1 = await stack.submitDeploy(app.id, {
       idempotency_key: `chaos-${app.id}-v1`,
@@ -52,11 +55,17 @@ test.describe('Deployments, UI Instant Rollback & Real HMAC-SHA256 Alert Deliver
       path.join(stack.appsRoot, app.id, 'releases', 'rel-v1'),
     );
 
-    // 2. Log in, open App Detail, and trigger a real deployment via DeploymentsPanel UI
+    // 2. Log in, open App Detail -> Deployments tab, and trigger a real deployment via DeploymentsPanel UI
     await stack.loginInBrowser(page);
     await page.goto(`${stack.baseUrl}/apps/${encodeURIComponent(app.id)}`, {
       waitUntil: 'domcontentloaded',
     });
+    await page
+      .getByRole('tablist', { name: 'Site control deck tabs' })
+      .getByRole('tab', { name: 'Deployments' })
+      .click();
+    await expect(page).toHaveURL(/\?tab=deployments$/);
+
     const deploysPanel = page.locator('section[aria-label="Deployments & Rollback"]');
     await expect(deploysPanel).toBeVisible();
 
@@ -84,7 +93,7 @@ test.describe('Deployments, UI Instant Rollback & Real HMAC-SHA256 Alert Deliver
       path.join(stack.appsRoot, app.id, 'releases', 'rel-v2'),
     );
 
-    // Reload App Detail and roll back to rel-v1 via Deployment History UI button
+    // Reload App Detail (?tab=deployments preserved) and roll back to rel-v1 via Deployment History UI button
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(deploysPanel.getByText('Active: rel-v2')).toBeVisible();
     const rollbackBtn = deploysPanel.getByRole('button', { name: 'Rollback to rel-v1' });
@@ -108,28 +117,40 @@ test.describe('Deployments, UI Instant Rollback & Real HMAC-SHA256 Alert Deliver
       path.join(stack.appsRoot, app.id, 'releases', 'rel-v1'),
     );
 
-    // Reload and verify ROLLBACK_APP SUCCEEDED appears in Deployment History UI
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    const rollbackRow = deploysPanel.locator('tbody tr', { hasText: 'ROLLBACK_APP' }).first();
-    await expect(rollbackRow).toBeVisible();
-    await expect(rollbackRow).toContainText('SUCCEEDED');
+    // Seed cgroup v2 & log files for the active rolled-back release so /observability live metrics load cleanly (0 404s)
+    await stack.seedLiveObservabilityFiles(app.id, node.id, `app-${app.id}-rel-v1.service`, [
+      'INFO: checkout-service active on rel-v1',
+    ]);
 
-    // --- 4. Configure a webhook alert rule in /observability pointing at the live HMAC receiver ---
-    await page.getByRole('button', { name: 'Observability' }).click();
+    // Reload and verify Rollback Succeeded appears in Deployment History UI
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const rollbackRow = deploysPanel.locator('tbody tr', { hasText: 'Rollback' }).first();
+    await expect(rollbackRow).toBeVisible();
+    await expect(rollbackRow).toContainText('Succeeded');
+
+    // --- 4. Configure a webhook alert rule in /observability (Monitoring) via Drawer ---
+    await page
+      .getByRole('navigation', { name: 'Primary' })
+      .getByRole('button', { name: 'Monitoring' })
+      .click();
     await expect(
-      page.getByRole('heading', { name: 'Observability, Live Logs & Alerting' }),
+      page.getByRole('heading', { name: 'Monitoring & Logs' }),
     ).toBeVisible();
 
-    const createRuleSection = page.locator('section[aria-label="Create Alert Rule"]');
-    await createRuleSection.locator('#alert-rule-name').fill('E2E Drift HMAC Webhook');
-    await createRuleSection.locator('#alert-rule-type').selectOption('drift_detected');
-    await createRuleSection.locator('#alert-rule-threshold').fill('1');
-    await createRuleSection.locator('#alert-rule-channel').selectOption('webhook');
-    await createRuleSection.locator('#alert-rule-target').fill(stack.webhookUrl);
-    await createRuleSection.getByRole('button', { name: 'Create Alert Rule' }).click();
+    const rulesSection = page.locator('section[aria-label="Alert Rules"]');
+    await rulesSection.getByRole('button', { name: 'Create Alert Rule' }).first().click();
 
-    const rulesTable = page.locator('section[aria-label="Alert Rules"]');
-    const createdRuleRow = rulesTable.locator('tbody tr', {
+    const createRuleDrawer = page.getByRole('dialog', { name: 'Create Alert Rule' });
+    await expect(createRuleDrawer).toBeVisible();
+    await createRuleDrawer.locator('#alert-rule-name').fill('E2E Drift HMAC Webhook');
+    await createRuleDrawer.locator('#alert-rule-type').selectOption('drift_detected');
+    await createRuleDrawer.locator('#alert-rule-threshold').fill('1');
+    await createRuleDrawer.locator('#alert-rule-channel').selectOption('webhook');
+    await createRuleDrawer.locator('#alert-rule-target').fill(stack.webhookUrl);
+    await createRuleDrawer.getByRole('button', { name: 'Create Alert Rule' }).click();
+    await expect(createRuleDrawer).toHaveCount(0);
+
+    const createdRuleRow = rulesSection.locator('tbody tr', {
       hasText: 'E2E Drift HMAC Webhook',
     });
     await expect(createdRuleRow).toBeVisible();
@@ -187,5 +208,7 @@ test.describe('Deployments, UI Instant Rollback & Real HMAC-SHA256 Alert Deliver
     await page.reload({ waitUntil: 'domcontentloaded' });
     const activeAlertsSection = page.locator('section[aria-label="Active Alerts"]');
     await expect(activeAlertsSection).toContainText(alertSummary, { timeout: 15_000 });
+
+    errors.assertZeroErrors();
   });
 });

@@ -560,6 +560,118 @@ function hashPasswordArgon2id(password: string, fallbackHashFromDb?: () => strin
   );
 }
 
+export interface ZeroErrorGuard {
+  consoleErrors: string[];
+  pageErrors: string[];
+  assertZeroErrors: () => void;
+}
+
+export interface ZeroErrorGuardOptions {
+  /**
+   * Optional patterns for expected browser network error logs when a test intentionally
+   * triggers 4xx responses (e.g. 401 2FA login challenge, 404 IDOR checks, 400 validation tests).
+   * Uncaught JavaScript `pageerror` events are NEVER ignored.
+   */
+  allowedConsoleErrorPatterns?: ReadonlyArray<RegExp>;
+}
+
+/**
+ * Attaches listeners to capture `console.error` and uncaught `pageerror` events on a Playwright Page.
+ * Call `assertZeroErrors()` at the end of each test to guarantee zero runtime errors.
+ */
+export function attachZeroErrorGuards(
+  page: Page,
+  options?: ZeroErrorGuardOptions,
+): ZeroErrorGuard {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  const allowed = options?.allowedConsoleErrorPatterns ?? [];
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      const text = msg.text();
+      const locUrl = msg.location().url;
+      const formatted = locUrl ? `${text} (${locUrl})` : text;
+      if (allowed.some((pattern) => pattern.test(formatted) || pattern.test(text))) {
+        return;
+      }
+      consoleErrors.push(formatted);
+    }
+  });
+
+  page.on('pageerror', (err) => {
+    pageErrors.push(err.stack || err.message || String(err));
+  });
+
+  return {
+    consoleErrors,
+    pageErrors,
+    assertZeroErrors: () => {
+      expect(
+        consoleErrors,
+        `Expected zero console.error events, got:\n${consoleErrors.join('\n')}`,
+      ).toEqual([]);
+      expect(
+        pageErrors,
+        `Expected zero uncaught pageerror events, got:\n${pageErrors.join('\n')}`,
+      ).toEqual([]);
+    },
+  };
+}
+
+const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function decodeBase32Secret(base32Secret: string): Buffer {
+  const cleaned = base32Secret.toUpperCase().replace(/[\s=-]+/g, '');
+  if (!cleaned) {
+    throw new Error('Empty base32 TOTP secret');
+  }
+  let bits = 0;
+  let value = 0;
+  const bytes: number[] = [];
+  for (const ch of cleaned) {
+    const idx = BASE32_ALPHABET.indexOf(ch);
+    if (idx === -1) {
+      throw new Error(`Invalid base32 character in TOTP secret: ${ch}`);
+    }
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((value >>> bits) & 0xff);
+    }
+  }
+  if (bytes.length === 0) {
+    throw new Error('Decoded base32 TOTP secret is empty');
+  }
+  return Buffer.from(bytes);
+}
+
+/**
+ * Computes a standard RFC 6238 6-digit HMAC-SHA1 TOTP code (30s period) from a Base32 secret.
+ */
+export function generateTOTP(
+  base32Secret: string,
+  timestampMs = Date.now(),
+  periodSeconds = 30,
+  digits = 6,
+): string {
+  const key = decodeBase32Secret(base32Secret);
+  const counter = BigInt(Math.floor(timestampMs / 1000 / periodSeconds));
+  const counterBuf = Buffer.alloc(8);
+  counterBuf.writeBigUInt64BE(counter, 0);
+
+  const digest = crypto.createHmac('sha1', key).update(counterBuf).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  const binary =
+    ((digest[offset] & 0x7f) << 24) |
+    ((digest[offset + 1] & 0xff) << 16) |
+    ((digest[offset + 2] & 0xff) << 8) |
+    (digest[offset + 3] & 0xff);
+  const mod = 10 ** digits;
+  return String(binary % mod).padStart(digits, '0');
+}
+
 export interface ReceivedWebhook {
   method: string;
   url: string;
@@ -654,6 +766,12 @@ export class LiveStack {
   readonly lockDir: string;
   readonly cgroupRoot: string;
   readonly blobDir: string;
+  readonly backupsDir: string;
+  readonly dumpsDir: string;
+  readonly sshConfigPath: string;
+  readonly proftpdConfigPath: string;
+  readonly proftpdAuthUserFile: string;
+  readonly accessStateDir: string;
 
   readonly receivedWebhooks: ReceivedWebhook[] = [];
 
@@ -686,6 +804,12 @@ export class LiveStack {
     lockDir: string;
     cgroupRoot: string;
     blobDir: string;
+    backupsDir: string;
+    dumpsDir: string;
+    sshConfigPath: string;
+    proftpdConfigPath: string;
+    proftpdAuthUserFile: string;
+    accessStateDir: string;
     webhookServer: http.Server;
     readinessServer: http.Server;
     gitHttpServer: http.Server;
@@ -712,6 +836,12 @@ export class LiveStack {
     this.lockDir = init.lockDir;
     this.cgroupRoot = init.cgroupRoot;
     this.blobDir = init.blobDir;
+    this.backupsDir = init.backupsDir;
+    this.dumpsDir = init.dumpsDir;
+    this.sshConfigPath = init.sshConfigPath;
+    this.proftpdConfigPath = init.proftpdConfigPath;
+    this.proftpdAuthUserFile = init.proftpdAuthUserFile;
+    this.accessStateDir = init.accessStateDir;
     this.webhookServer = init.webhookServer;
     this.readinessServer = init.readinessServer;
     this.gitHttpServer = init.gitHttpServer;
@@ -737,6 +867,14 @@ export class LiveStack {
     const systemdDir = path.join(runDir, 'systemd');
     const lockDir = path.join(runDir, 'locks');
     const cgroupRoot = path.join(runDir, 'cgroup');
+    const backupsDir = path.join(runDir, 'backups');
+    const dumpsDir = path.join(runDir, 'dumps');
+    const sshDir = path.join(runDir, 'ssh');
+    const proftpdDir = path.join(runDir, 'proftpd');
+    const accessStateDir = path.join(runDir, 'access-state');
+    const sshConfigPath = path.join(sshDir, '99-hosting-panel.conf');
+    const proftpdConfigPath = path.join(proftpdDir, 'hosting-panel.conf');
+    const proftpdAuthUserFile = path.join(proftpdDir, 'ftpd.passwd');
     const demoGitWorkDir = path.join(runDir, 'demo-repo-work');
     const demoGitBareDir = path.join(runDir, 'demo-repo.git');
     const agentSocketPath = path.join(sockDir, 'agent.sock');
@@ -752,6 +890,11 @@ export class LiveStack {
       systemdDir,
       lockDir,
       cgroupRoot,
+      backupsDir,
+      dumpsDir,
+      sshDir,
+      proftpdDir,
+      accessStateDir,
       demoGitWorkDir,
     ]) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
@@ -999,7 +1142,7 @@ export class LiveStack {
       }
       const webhookUrl = `http://127.0.0.1:${whAddr.port}/alerts/webhook`;
 
-      // 6. Real compiled node-agent listening on 0660 Unix domain socket
+      // 6. Real compiled node-agent listening on 0660 Unix domain socket (strictly isolated temp paths)
       const nodeAgentProc = startManagedProcess('node-agent', bins.nodeAgent, [
         `--unix-socket=${agentSocketPath}`,
         '--socket-mode=0660',
@@ -1011,6 +1154,12 @@ export class LiveStack {
         `--systemd-dir=${systemdDir}`,
         `--lock-dir=${lockDir}`,
         `--cgroup-root=${cgroupRoot}`,
+        `--ssh-config-path=${sshConfigPath}`,
+        `--proftpd-config-path=${proftpdConfigPath}`,
+        `--proftpd-auth-user-file=${proftpdAuthUserFile}`,
+        `--access-state-dir=${accessStateDir}`,
+        `--backups-dir=${backupsDir}`,
+        `--dumps-dir=${dumpsDir}`,
       ]);
       procs.push(nodeAgentProc);
       await waitForNodeAgentSocket(agentSocketPath, nodeAgentProc);
@@ -1104,6 +1253,12 @@ export class LiveStack {
         lockDir,
         cgroupRoot,
         blobDir,
+        backupsDir,
+        dumpsDir,
+        sshConfigPath,
+        proftpdConfigPath,
+        proftpdAuthUserFile,
+        accessStateDir,
         webhookServer,
         readinessServer,
         gitHttpServer,
