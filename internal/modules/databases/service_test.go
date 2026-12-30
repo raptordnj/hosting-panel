@@ -87,8 +87,12 @@ func (r *recordingNodeAgent) DumpDatabase(_ context.Context, _ string, req *agen
 	if r.dumpErr != nil {
 		return nil, r.dumpErr
 	}
+	outPath := req.GetOutputPath()
+	if outPath == "" {
+		outPath = "/var/lib/hosting-panel/dumps/" + req.GetAppId() + "/" + req.GetDatabaseName() + ".sql.gz"
+	}
 	return &agentv1.DumpDatabaseResponse{
-		OutputPath: req.GetOutputPath(),
+		OutputPath: outPath,
 		SizeBytes:  4096,
 		Sha256:     strings.Repeat("a", 64),
 		DurationMs: 42,
@@ -310,14 +314,14 @@ func TestLifecycleEncryptMaskRotateDumpRestoreAndDrop(t *testing.T) {
 		t.Fatalf("rotated MaskedDSN leaked password")
 	}
 
-	// DumpDatabase -> rejects host & cross-tenant output paths; uses rotated password for valid dump.
+	// DumpDatabase -> rejects unsafe/traversal/secrets paths; delegates default "" and clean custom
+	// absolute paths to node-agent (authoritative --dumps-dir/<appId> containment guard).
 	for _, badOut := range []string{
-		"/etc/passwd",
-		"/tmp/dump.sql.gz",
-		"/var/lib/hosting-panel/dumps/app-sub2/pwn.sql.gz",
-		"/var/lib/hosting-panel/dumps/app-sub1-other/pwn.sql.gz",
+		"relative/dump.sql.gz",
 		"/var/lib/hosting-panel/dumps/app-sub1/../app-sub2/pwn.sql.gz",
-		"/var/lib/hosting-panel/dumps/app-sub1",
+		"/var/lib/hosting-panel/dumps/app-sub1//pwn.sql.gz",
+		"/etc/platform/secrets/app.env",
+		"/etc/platform/secrets",
 	} {
 		if _, err := svc.DumpDatabase(ctx, "sub1-owner", "app-sub1", created.ID, databases.DumpDatabaseRequest{
 			OutputPath: badOut,
@@ -329,21 +333,28 @@ func TestLifecycleEncryptMaskRotateDumpRestoreAndDrop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("DumpDatabase: %v", err)
 	}
-	if !dumpRes.Gzip || !strings.HasSuffix(dumpRes.OutputPath, ".sql.gz") || dumpRes.SizeBytes != 4096 {
+	if !dumpRes.Gzip || dumpRes.SizeBytes != 4096 {
 		t.Fatalf("unexpected dump result: %+v", dumpRes)
 	}
-	if len(agent.dumpCalls) != 1 || agent.dumpCalls[0].GetPassword() != rotated.Password || !agent.dumpCalls[0].GetGzip() {
-		t.Fatalf("node-agent DumpDatabase call mismatch: %+v", agent.dumpCalls)
+	if len(agent.dumpCalls) != 1 || agent.dumpCalls[0].GetPassword() != rotated.Password || !agent.dumpCalls[0].GetGzip() || agent.dumpCalls[0].GetOutputPath() != "" {
+		t.Fatalf("node-agent DumpDatabase call mismatch (expected delegated empty OutputPath): %+v", agent.dumpCalls)
+	}
+	customOut := "/custom/dumps/app-sub1/manual.sql.gz"
+	if _, err := svc.DumpDatabase(ctx, "sub1-owner", "app-sub1", created.ID, databases.DumpDatabaseRequest{
+		OutputPath: customOut,
+	}); err != nil {
+		t.Fatalf("DumpDatabase(custom output_path): %v", err)
+	}
+	if agent.dumpCalls[1].GetOutputPath() != customOut {
+		t.Fatalf("expected custom output_path %q forwarded to node-agent, got %q", customOut, agent.dumpCalls[1].GetOutputPath())
 	}
 
-	// RestoreDatabase -> rejects host, traversal, and cross-tenant input paths + bad sha256.
+	// RestoreDatabase -> rejects relative, traversal, dirty, and secrets input paths + bad sha256.
 	for _, badIn := range []string{
 		"../etc/passwd",
-		"/etc/passwd",
-		"/tmp/other.sql.gz",
-		"/var/lib/hosting-panel/dumps/app-sub2/secret.sql.gz",
-		"/var/lib/hosting-panel/dumps/app-sub1-other/secret.sql.gz",
 		"/var/lib/hosting-panel/dumps/app-sub1/../app-sub2/secret.sql.gz",
+		"/var/lib/hosting-panel/dumps/app-sub1//secret.sql.gz",
+		"/etc/platform/secrets/app.env",
 	} {
 		if _, err := svc.RestoreDatabase(ctx, "sub1-owner", "app-sub1", created.ID, databases.RestoreDatabaseRequest{
 			InputPath: badIn,

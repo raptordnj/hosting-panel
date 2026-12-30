@@ -129,6 +129,14 @@ func ValidateFirewallRule(rule FirewallRule) (FirewallRule, error) {
 		return FirewallRule{}, err
 	}
 
+	if dir == "in" && (action == "deny" || action == "reject") && proto == "tcp" {
+		if protectedPort, blocked := portSpecCoversProtected(port); blocked {
+			return FirewallRule{}, fmt.Errorf(
+				"%w: anti-lockout forbids inbound %s rule covering TCP port %d", ErrInvalidFirewallRule, action, protectedPort,
+			)
+		}
+	}
+
 	src, err := validateUFWSource(rule.Source)
 	if err != nil {
 		return FirewallRule{}, err
@@ -171,6 +179,34 @@ func validatePortSpec(raw string) (string, error) {
 		return "", fmt.Errorf("%w: invalid port %q", ErrInvalidFirewallRule, raw)
 	}
 	return strconv.Itoa(p), nil
+}
+
+func portSpecCoversProtected(portSpec string) (int, bool) {
+	start, end := 0, 0
+	if strings.Contains(portSpec, ":") {
+		parts := strings.Split(portSpec, ":")
+		if len(parts) != 2 {
+			return 0, false
+		}
+		var err1, err2 error
+		start, err1 = strconv.Atoi(parts[0])
+		end, err2 = strconv.Atoi(parts[1])
+		if err1 != nil || err2 != nil {
+			return 0, false
+		}
+	} else {
+		p, err := strconv.Atoi(portSpec)
+		if err != nil {
+			return 0, false
+		}
+		start, end = p, p
+	}
+	for _, protected := range []int{22, 8443} {
+		if start <= protected && protected <= end {
+			return protected, true
+		}
+	}
+	return 0, false
 }
 
 func validateUFWSource(raw string) (string, error) {

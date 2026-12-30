@@ -380,6 +380,14 @@ func TestFirewallManagerCRUDValidationCacheAndRBAC(t *testing.T) {
 		{Direction: "in", Action: "allow", Protocol: "tcp", PortRange: "443", SourceCIDR: "10.0.0.1"},
 		{Direction: "in", Action: "allow", Protocol: "tcp", PortRange: "443", SourceCIDR: "10.0.0.1/33"},
 		{Direction: "in", Action: "allow", Protocol: "tcp", PortRange: "443", SourceCIDR: "Anywhere", Comment: "bad;rm -rf /"},
+		// Anti-lockout: inbound deny on TCP/any covering SSH (22) or Panel HTTPS (8443) must fail closed.
+		{Direction: "in", Action: "deny", Protocol: "tcp", PortRange: "22", SourceCIDR: "Anywhere"},
+		{Direction: "in", Action: "deny", Protocol: "tcp", PortRange: "8443", SourceCIDR: "Anywhere"},
+		{Direction: "in", Action: "deny", Protocol: "any", PortRange: "22", SourceCIDR: "10.0.0.0/8"},
+		{Direction: "in", Action: "deny", Protocol: "any", PortRange: "8443", SourceCIDR: "Anywhere"},
+		{Direction: "in", Action: "deny", Protocol: "tcp", PortRange: "1:100", SourceCIDR: "Anywhere"},
+		{Direction: "in", Action: "deny", Protocol: "tcp", PortRange: "8000:9000", SourceCIDR: "Anywhere"},
+		{Direction: "in", Action: "deny", Protocol: "tcp", PortRange: "1:65535", SourceCIDR: "Anywhere"},
 	}
 	for i, req := range badRequests {
 		if _, err := env.svc.CreateFirewallRule(ctx, admin, "node-1", req); !errors.Is(err, security.ErrInvalidInput) {

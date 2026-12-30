@@ -544,6 +544,7 @@ func (a *App) buildHTTPHandler(cfg config.Config, tenancyAuthz tenancy.Authorize
 		a.identitySvc,
 		identityhttp.WithSecureCookie(cfg.SessionCookieSecure),
 		identityhttp.WithAuditAuthorizer(newAuditAuthorizer(tenancyAuthz)),
+		identityhttp.WithTwoFactorVerifier(newIdentityTwoFactorAdapter(a.securitySvc)),
 	)
 
 	authedMux := http.NewServeMux()

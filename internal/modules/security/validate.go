@@ -75,6 +75,14 @@ func ValidateFirewallRuleInput(req CreateFirewallRuleRequest) (CreateFirewallRul
 		return CreateFirewallRuleRequest{}, err
 	}
 
+	if dir == "in" && action == "deny" && (proto == "tcp" || proto == "any") {
+		if protectedPort, blocked := portRangeCoversProtected(portRange); blocked {
+			return CreateFirewallRuleRequest{}, fmt.Errorf(
+				"%w: anti-lockout forbids inbound deny rule covering TCP port %d", ErrInvalidInput, protectedPort,
+			)
+		}
+	}
+
 	sourceCIDR, err := validateFirewallSourceCIDR(req.SourceCIDR)
 	if err != nil {
 		return CreateFirewallRuleRequest{}, err
@@ -120,6 +128,36 @@ func validatePortRange(raw string) (string, error) {
 		return "", fmt.Errorf("%w: port %q must be between 1 and 65535", ErrInvalidInput, raw)
 	}
 	return strconv.Itoa(port), nil
+}
+
+var protectedAntiLockoutPorts = []int{22, 8443}
+
+func portRangeCoversProtected(portRange string) (int, bool) {
+	start, end := 0, 0
+	if strings.Contains(portRange, ":") {
+		parts := strings.Split(portRange, ":")
+		if len(parts) != 2 {
+			return 0, false
+		}
+		var err1, err2 error
+		start, err1 = strconv.Atoi(parts[0])
+		end, err2 = strconv.Atoi(parts[1])
+		if err1 != nil || err2 != nil {
+			return 0, false
+		}
+	} else {
+		p, err := strconv.Atoi(portRange)
+		if err != nil {
+			return 0, false
+		}
+		start, end = p, p
+	}
+	for _, protected := range protectedAntiLockoutPorts {
+		if start <= protected && protected <= end {
+			return protected, true
+		}
+	}
+	return 0, false
 }
 
 func validateFirewallSourceCIDR(raw string) (string, error) {

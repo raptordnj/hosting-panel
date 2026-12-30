@@ -62,8 +62,12 @@ func (httpAgentStub) DropDatabase(_ context.Context, _ string, _ *agentv1.DropDa
 }
 
 func (httpAgentStub) DumpDatabase(_ context.Context, _ string, req *agentv1.DumpDatabaseRequest) (*agentv1.DumpDatabaseResponse, error) {
+	outPath := req.GetOutputPath()
+	if outPath == "" {
+		outPath = "/var/lib/hosting-panel/dumps/" + req.GetAppId() + "/" + req.GetDatabaseName() + ".sql.gz"
+	}
 	return &agentv1.DumpDatabaseResponse{
-		OutputPath: req.GetOutputPath(),
+		OutputPath: outPath,
 		SizeBytes:  2048,
 		Sha256:     strings.Repeat("b", 64),
 		DurationMs: 15,
@@ -210,12 +214,12 @@ func TestHTTPDatabasesRoutesNoStoreAndRBACIDOR(t *testing.T) {
 		t.Fatalf("expected fresh password on rotate")
 	}
 
-	// Dump rejects unconfined host/cross-tenant output_path with 400 Bad Request + no-store
+	// Dump rejects traversal output_path with 400 Bad Request + no-store
 	rec = doReq(mux, http.MethodPost, "/api/v1/apps/app-sub1/databases/"+created.ID+"/dump", "sub1-owner", databases.DumpDatabaseRequest{
-		OutputPath: "/var/lib/hosting-panel/dumps/other-app/evil.sql.gz",
+		OutputPath: "/var/lib/hosting-panel/dumps/app-sub1/../other-app/evil.sql.gz",
 	})
 	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("cross-tenant POST dump = %d, want 400", rec.Code)
+		t.Fatalf("traversal POST dump = %d, want 400", rec.Code)
 	}
 	assertNoStore(t, rec, "POST dump (400)")
 
@@ -230,12 +234,12 @@ func TestHTTPDatabasesRoutesNoStoreAndRBACIDOR(t *testing.T) {
 		t.Fatalf("decode dump: %v", err)
 	}
 
-	// Restore rejects host/cross-tenant input_path with 400 Bad Request + no-store
+	// Restore rejects traversal/secrets input_path with 400 Bad Request + no-store
 	rec = doReq(mux, http.MethodPost, "/api/v1/apps/app-sub1/databases/"+created.ID+"/restore", "sub1-owner", databases.RestoreDatabaseRequest{
-		InputPath: "/etc/passwd",
+		InputPath: "/etc/platform/secrets/app.env",
 	})
 	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("host path POST restore = %d, want 400", rec.Code)
+		t.Fatalf("secrets path POST restore = %d, want 400", rec.Code)
 	}
 	assertNoStore(t, rec, "POST restore (400)")
 

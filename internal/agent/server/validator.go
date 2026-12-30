@@ -433,8 +433,10 @@ func ValidateApplyServiceUnitRequest(req *agentv1.ApplyServiceUnitRequest) error
 	if !reUnixName.MatchString(req.GetGroupName()) {
 		return invalidArg("invalid group_name %q", req.GetGroupName())
 	}
-	if err := ValidatePath(req.GetWorkingDir(), true); err != nil {
-		return err
+	if req.GetWorkingDir() != "" {
+		if err := ValidatePath(req.GetWorkingDir(), true); err != nil {
+			return err
+		}
 	}
 	if err := validateCommandArgv(req.GetExecStart()); err != nil {
 		return err
@@ -1766,8 +1768,10 @@ func ValidateApplyCronUnitRequest(req *agentv1.ApplyCronUnitRequest) error {
 			return invalidArg("command_argv[%d] contains forbidden control characters", i)
 		}
 	}
-	if err := ValidatePath(req.GetWorkingDir(), true); err != nil {
-		return err
+	if req.GetWorkingDir() != "" {
+		if err := ValidatePath(req.GetWorkingDir(), true); err != nil {
+			return err
+		}
 	}
 	if req.GetUsername() != "" && !reUnixName.MatchString(req.GetUsername()) {
 		return invalidArg("invalid username %q", req.GetUsername())
@@ -1898,11 +1902,13 @@ func ValidateDumpDatabaseRequest(req *agentv1.DumpDatabaseRequest) error {
 	if err := validateAnyPort(req.GetPort()); err != nil {
 		return err
 	}
-	if err := ValidatePath(req.GetOutputPath(), true); err != nil {
-		return err
-	}
-	if isForbiddenSecretsRef(req.GetOutputPath()) {
-		return invalidArg("output_path must not target %s", forbiddenSecretsPref)
+	if req.GetOutputPath() != "" {
+		if err := ValidatePath(req.GetOutputPath(), true); err != nil {
+			return err
+		}
+		if isForbiddenSecretsRef(req.GetOutputPath()) {
+			return invalidArg("output_path must not target %s", forbiddenSecretsPref)
+		}
 	}
 	return nil
 }

@@ -21,12 +21,19 @@ const maxRequestBodyBytes = 64 << 10 // 64 KiB
 // audit logs across all users (e.g. global_admin or global_auditor).
 type AuditAuthorizer func(ctx context.Context, principal httpkit.Principal) (bool, error)
 
+// TwoFactorVerifier verifies an optional RFC 6238 TOTP / recovery-code challenge
+// during password login without introducing a cross-module dependency on security.
+type TwoFactorVerifier interface {
+	VerifyLoginChallenge(ctx context.Context, userID, code string) (required bool, valid bool, err error)
+}
+
 // Option customizes HTTP route behavior for the identity module.
 type Option func(*routeConfig)
 
 type routeConfig struct {
 	secureCookie bool
 	auditAuthz   AuditAuthorizer
+	twoFactor    TwoFactorVerifier
 }
 
 // WithSecureCookie toggles the Secure flag on the session cookie (defaults to true).
@@ -41,6 +48,13 @@ func WithSecureCookie(secure bool) Option {
 func WithAuditAuthorizer(fn AuditAuthorizer) Option {
 	return func(c *routeConfig) {
 		c.auditAuthz = fn
+	}
+}
+
+// WithTwoFactorVerifier wires optional 2FA/TOTP challenge verification into POST /api/v1/auth/login.
+func WithTwoFactorVerifier(v TwoFactorVerifier) Option {
+	return func(c *routeConfig) {
+		c.twoFactor = v
 	}
 }
 
@@ -81,6 +95,7 @@ type handlers struct {
 type loginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	TOTPCode string `json:"totp_code,omitempty"`
 }
 
 type createTokenRequest struct {
@@ -116,6 +131,26 @@ func (h *handlers) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		httpkit.WriteProblem(w, http.StatusInternalServerError, "Internal Server Error", "authentication failed")
 		return
+	}
+
+	if h.cfg.twoFactor != nil {
+		required, valid, tfErr := h.cfg.twoFactor.VerifyLoginChallenge(r.Context(), user.ID, req.TOTPCode)
+		if tfErr != nil {
+			httpkit.WriteProblem(w, http.StatusInternalServerError, "Internal Server Error", "two-factor verification failed")
+			return
+		}
+		if required && !valid {
+			_, _ = h.svc.RecordAudit(r.Context(), identity.RecordAuditInput{
+				ActorUserID:  user.ID,
+				ActorEmail:   user.Email,
+				Action:       "auth.login_2fa_failed",
+				ResourceType: "session",
+				IPAddress:    clientIP(r),
+				UserAgent:    r.UserAgent(),
+			})
+			httpkit.WriteProblem(w, http.StatusUnauthorized, "Unauthorized", "two-factor authentication code required or invalid")
+			return
+		}
 	}
 
 	created, err := h.svc.CreateSession(r.Context(), identity.CreateSessionInput{

@@ -158,9 +158,6 @@ func (s *Service) loadJobsSnapshot(ctx context.Context, appID string) (JobsSnaps
 func buildApplyCronUnitRequest(scope AppScope, job CronJob) *agentv1.ApplyCronUnitRequest {
 	shortID := scope.EffectiveShortID()
 	workingDir := strings.TrimSpace(scope.WorkingDir)
-	if workingDir == "" {
-		workingDir = "/var/lib/hosting-panel/apps/" + scope.AppID + "/current"
-	}
 	username := strings.TrimSpace(scope.Username)
 	if username == "" {
 		username = "app_" + shortID

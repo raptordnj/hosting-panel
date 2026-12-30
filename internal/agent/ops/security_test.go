@@ -93,6 +93,12 @@ func TestUFWFirewall_ApplyDeleteListAndValidation(t *testing.T) {
 		{Action: "allow", Protocol: "tcp", Port: "80", Source: "not-a-cidr"},
 		{Action: "allow", Protocol: "tcp", Port: "80", Source: "10.0.0.1; id"},
 		{Action: "allow", Protocol: "tcp", Port: "80", Source: "Anywhere", Comment: "bad;comment"},
+		// Anti-lockout: inbound deny/reject on TCP covering SSH (22) or Panel HTTPS (8443) must fail closed.
+		{Action: "deny", Direction: "in", Protocol: "tcp", Port: "22", Source: "Anywhere"},
+		{Action: "deny", Direction: "in", Protocol: "tcp", Port: "8443", Source: "Anywhere"},
+		{Action: "reject", Direction: "in", Protocol: "tcp", Port: "22", Source: "Anywhere"},
+		{Action: "deny", Direction: "in", Protocol: "tcp", Port: "1:100", Source: "Anywhere"},
+		{Action: "reject", Direction: "in", Protocol: "tcp", Port: "8000:9000", Source: "Anywhere"},
 	}
 	for _, br := range badRules {
 		if err := fw.ApplyRule(context.Background(), br); !errors.Is(err, ErrInvalidFirewallRule) {

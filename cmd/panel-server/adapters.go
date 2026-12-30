@@ -1842,7 +1842,7 @@ func (a *cronAppScopeLookupAdapter) GetAppScope(ctx context.Context, appID strin
 		ZoneID:      app.ZoneID,
 		SubzoneID:   cloneOptionalString(app.SubzoneID),
 		NodeID:      app.TargetNodeID,
-		WorkingDir:  "/srv/apps/" + app.ID + "/current",
+		WorkingDir:  "",
 		Username:    user,
 		GroupName:   user,
 		MemoryMaxMB: int64(app.Resources.MemoryMB),
@@ -2491,4 +2491,38 @@ func (a *securityAuditSinkAdapter) RecordAudit(ctx context.Context, evt security
 		Metadata:     evt.Metadata,
 	})
 	return err
+}
+
+// --- identity 2FA login adapter ---
+
+type identityTwoFactorAdapter struct {
+	securitySvc *security.Service
+}
+
+func newIdentityTwoFactorAdapter(securitySvc *security.Service) *identityTwoFactorAdapter {
+	return &identityTwoFactorAdapter{securitySvc: securitySvc}
+}
+
+func (a *identityTwoFactorAdapter) VerifyLoginChallenge(ctx context.Context, userID, code string) (bool, bool, error) {
+	if a == nil || a.securitySvc == nil {
+		return false, false, nil
+	}
+	st, err := a.securitySvc.Get2FAStatus(ctx, httpkit.Principal{UserID: userID})
+	if err != nil {
+		return false, false, err
+	}
+	if !st.Enabled {
+		return false, false, nil
+	}
+	if strings.TrimSpace(code) == "" {
+		return true, false, nil
+	}
+	_, err = a.securitySvc.VerifyUserChallenge(ctx, userID, code)
+	if err != nil {
+		if errors.Is(err, security.ErrInvalidCode) {
+			return true, false, nil
+		}
+		return true, false, err
+	}
+	return true, true, nil
 }

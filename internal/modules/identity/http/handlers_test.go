@@ -495,3 +495,95 @@ func TestBearerTokenCannotMintOrRevokeAPITokens(t *testing.T) {
 		t.Fatalf("expected original token to remain valid, got %v", err)
 	}
 }
+
+type stubTwoFactorVerifier struct {
+	enabled map[string]string // userID -> expected code
+}
+
+func (s *stubTwoFactorVerifier) VerifyLoginChallenge(_ context.Context, userID, code string) (bool, bool, error) {
+	want, ok := s.enabled[userID]
+	if !ok {
+		return false, false, nil
+	}
+	return true, code != "" && code == want, nil
+}
+
+func TestLoginEnforcesTwoFactorChallenge(t *testing.T) {
+	repo := identity.NewMemoryRepository()
+	svc := identity.NewService(repo)
+	userNo2FA, err := svc.CreateUser(context.Background(), identity.CreateUserInput{
+		Email:       "plain@example.com",
+		DisplayName: "Plain",
+		Password:    "super-secret-password",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser plain: %v", err)
+	}
+	user2FA, err := svc.CreateUser(context.Background(), identity.CreateUserInput{
+		Email:       "totp@example.com",
+		DisplayName: "TOTP",
+		Password:    "super-secret-password",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser totp: %v", err)
+	}
+	_ = userNo2FA
+
+	verifier := &stubTwoFactorVerifier{
+		enabled: map[string]string{user2FA.ID: "654321"},
+	}
+	mux := http.NewServeMux()
+	identityhttp.RegisterRoutes(mux, svc, identityhttp.WithTwoFactorVerifier(verifier))
+
+	// User without 2FA still logs in with password only.
+	loginViaHTTP(t, mux, "plain@example.com", "super-secret-password")
+
+	// Missing TOTP code -> 401 no-store + auth.login_2fa_failed audit.
+	for _, tc := range []struct {
+		name string
+		body map[string]string
+	}{
+		{"missing totp_code", map[string]string{"email": "totp@example.com", "password": "super-secret-password"}},
+		{"wrong totp_code", map[string]string{"email": "totp@example.com", "password": "super-secret-password", "totp_code": "000000"}},
+	} {
+		b, _ := json.Marshal(tc.body)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(b))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		assertNoStoreHeaders(t, tc.name, rec.Result())
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: expected 401, got %d body=%s", tc.name, rec.Code, rec.Body.String())
+		}
+	}
+
+	logs, err := svc.ListAuditLogs(context.Background(), identity.AuditLogFilter{ActorUserID: user2FA.ID})
+	if err != nil {
+		t.Fatalf("ListAuditLogs: %v", err)
+	}
+	saw2FAFail := false
+	for _, l := range logs {
+		if l.Action == "auth.login_2fa_failed" {
+			saw2FAFail = true
+			break
+		}
+	}
+	if !saw2FAFail {
+		t.Fatalf("expected auth.login_2fa_failed audit event, got %+v", logs)
+	}
+
+	// Valid TOTP code -> 200 OK with session cookie and no-store.
+	b, _ := json.Marshal(map[string]string{
+		"email":     "totp@example.com",
+		"password":  "super-secret-password",
+		"totp_code": "654321",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	assertNoStoreHeaders(t, "POST /api/v1/auth/login valid 2FA", rec.Result())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid 2FA login expected 200, got %d body=%s", rec.Code, rec.Body.String())
+	}
+}

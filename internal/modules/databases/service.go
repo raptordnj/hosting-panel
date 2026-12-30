@@ -153,20 +153,12 @@ func validateSafeAbsPath(p string) error {
 	return nil
 }
 
-const appDumpRootBase = "/var/lib/hosting-panel/dumps"
-
-func validateAppDumpPath(appID, p string) error {
-	if strings.TrimSpace(appID) == "" || strings.TrimSpace(appID) != appID ||
-		appID == "." || appID == ".." ||
-		strings.ContainsAny(appID, "/\\\x00\n\r; \t") || strings.Contains(appID, "..") {
-		return fmt.Errorf("%w: unsafe app id for dump path", ErrInvalidInput)
-	}
+func validateSafeDumpPath(p string) error {
 	if err := validateSafeAbsPath(p); err != nil {
 		return err
 	}
-	prefix := appDumpRootBase + "/" + appID + "/"
-	if !strings.HasPrefix(p, prefix) || len(p) <= len(prefix) {
-		return fmt.Errorf("%w: path must be strictly within %s", ErrInvalidInput, prefix)
+	if p == "/etc/platform/secrets" || strings.HasPrefix(p, "/etc/platform/secrets/") {
+		return fmt.Errorf("%w: path must not target /etc/platform/secrets", ErrInvalidInput)
 	}
 	return nil
 }
@@ -734,15 +726,10 @@ func (s *Service) DumpDatabase(ctx context.Context, userID, appID, dbID string, 
 
 	now := s.now()
 	outPath := strings.TrimSpace(req.OutputPath)
-	if outPath == "" {
-		ext := ".sql.gz"
-		if !useGzip {
-			ext = ".sql"
+	if outPath != "" {
+		if err := validateSafeDumpPath(outPath); err != nil {
+			return DumpDatabaseResult{}, fmt.Errorf("output_path: %w", err)
 		}
-		outPath = fmt.Sprintf("%s/%s/%s-%s%s", appDumpRootBase, appID, rec.Attachment.DatabaseName, now.Format("20060102T150405Z"), ext)
-	}
-	if err := validateAppDumpPath(appID, outPath); err != nil {
-		return DumpDatabaseResult{}, fmt.Errorf("output_path: %w", err)
 	}
 
 	pt, err := s.encryptor.Decrypt(rec.ConnectionCiphertext)
@@ -800,7 +787,7 @@ func (s *Service) RestoreDatabase(ctx context.Context, userID, appID, dbID strin
 	if strings.TrimSpace(dbID) == "" {
 		return RestoreDatabaseResult{}, ErrNotFound
 	}
-	if err := validateAppDumpPath(appID, req.InputPath); err != nil {
+	if err := validateSafeDumpPath(req.InputPath); err != nil {
 		return RestoreDatabaseResult{}, fmt.Errorf("input_path: %w", err)
 	}
 	if req.ExpectedSHA256 != "" && !sha256Regexp.MatchString(req.ExpectedSHA256) {

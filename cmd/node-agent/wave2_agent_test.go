@@ -870,6 +870,53 @@ func TestNodeAgentWave2DefaultDryRunOSWiring(t *testing.T) {
 	}); err != nil || resp.GetSizeBytes() == 0 {
 		t.Fatalf("dry-run DumpDatabase: %+v err=%v", resp, err)
 	}
+
+	// Delegated empty OutputPath resolves strictly beneath cfg.DumpsDir/<appId>.
+	if resp, err := client.DumpDatabase(ctx, &agentv1.DumpDatabaseRequest{
+		AppId:        "dryrun-app",
+		Engine:       agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+		DatabaseName: "app_dry",
+		OutputPath:   "",
+		Gzip:         true,
+	}); err != nil || resp.GetSizeBytes() == 0 || !strings.HasPrefix(resp.GetOutputPath(), filepath.Join(cfg.DumpsDir, "dryrun-app")+string(filepath.Separator)) || !strings.HasSuffix(resp.GetOutputPath(), ".sql.gz") {
+		t.Fatalf("dry-run delegated DumpDatabase: %+v err=%v", resp, err)
+	}
+
+	// Delegated empty WorkingDir resolves strictly to cfg.AppsRoot/<appId>/current;
+	// explicit escaping WorkingDir is still rejected PermissionDenied.
+	cronResp, err := client.ApplyCronUnit(ctx, &agentv1.ApplyCronUnitRequest{
+		AppId:       "dryrun-app",
+		ShortId:     "dryrun",
+		JobId:       "delegated",
+		Name:        "Delegated WorkingDir",
+		Schedule:    "@hourly",
+		CommandArgv: []string{"/bin/echo", "ok"},
+		WorkingDir:  "",
+		Enabled:     true,
+	})
+	if err != nil {
+		t.Fatalf("ApplyCronUnit delegated WorkingDir: %v", err)
+	}
+	unitBytes, err := os.ReadFile(filepath.Join(cfg.SystemdUnitsDir, cronResp.GetServiceUnitName()))
+	if err != nil {
+		t.Fatalf("read delegated cron unit: %v", err)
+	}
+	wantWD := "WorkingDirectory=" + filepath.Join(cfg.AppsRoot, "dryrun-app", "current")
+	if !strings.Contains(string(unitBytes), wantWD) {
+		t.Fatalf("expected %q in cron unit:\n%s", wantWD, string(unitBytes))
+	}
+	if _, err := client.ApplyCronUnit(ctx, &agentv1.ApplyCronUnitRequest{
+		AppId:       "dryrun-app",
+		ShortId:     "dryrun",
+		JobId:       "escape",
+		Name:        "Escape WorkingDir",
+		Schedule:    "@hourly",
+		CommandArgv: []string{"/bin/echo", "nope"},
+		WorkingDir:  "/srv/apps/dryrun-app/current",
+		Enabled:     true,
+	}); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("expected PermissionDenied for escaping WorkingDir, got %v", err)
+	}
 }
 
 func TestResolveAppOwnerUIDGIDAndFailClosedRoot(t *testing.T) {

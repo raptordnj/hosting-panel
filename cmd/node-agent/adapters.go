@@ -3552,7 +3552,11 @@ func (a *cronAdapter) ApplyCronUnit(ctx context.Context, req *agentv1.ApplyCronU
 	defer func() { _ = unlock() }()
 
 	appRoot := filepath.Join(a.cfg.AppsRoot, req.GetAppId())
-	if err := ensureContained(appRoot, req.GetWorkingDir()); err != nil {
+	workingDir := strings.TrimSpace(req.GetWorkingDir())
+	if workingDir == "" {
+		workingDir = filepath.Join(appRoot, "current")
+	}
+	if err := ensureContained(appRoot, workingDir); err != nil {
 		return nil, status.Errorf(codes.PermissionDenied, "working_dir escapes app root: %v", err)
 	}
 	if envFile := req.GetEnvironmentFile(); envFile != "" {
@@ -3577,7 +3581,7 @@ func (a *cronAdapter) ApplyCronUnit(ctx context.Context, req *agentv1.ApplyCronU
 		JobID:            req.GetJobId(),
 		Description:      req.GetName(),
 		Schedule:         req.GetSchedule(),
-		WorkingDirectory: req.GetWorkingDir(),
+		WorkingDirectory: workingDir,
 		EnvironmentFile:  req.GetEnvironmentFile(),
 		ExecStart:        req.GetCommandArgv(),
 		MemoryMax:        memMax,
@@ -3900,7 +3904,15 @@ func (a *databaseAdapter) ensureAllowedAppDumpPath(appID, candidate string) erro
 }
 
 func (a *databaseAdapter) DumpDatabase(ctx context.Context, req *agentv1.DumpDatabaseRequest) (*agentv1.DumpDatabaseResponse, error) {
-	if err := a.ensureAllowedAppDumpPath(req.GetAppId(), req.GetOutputPath()); err != nil {
+	outPath := strings.TrimSpace(req.GetOutputPath())
+	if outPath == "" {
+		ext := ".sql.gz"
+		if !req.GetGzip() {
+			ext = ".sql"
+		}
+		outPath = filepath.Join(a.cfg.DumpsDir, req.GetAppId(), fmt.Sprintf("%s-%s%s", req.GetDatabaseName(), time.Now().UTC().Format("20060102T150405Z"), ext))
+	}
+	if err := a.ensureAllowedAppDumpPath(req.GetAppId(), outPath); err != nil {
 		return nil, err
 	}
 	engine, err := protoToOpsDBEngine(req.GetEngine())
@@ -3909,7 +3921,6 @@ func (a *databaseAdapter) DumpDatabase(ctx context.Context, req *agentv1.DumpDat
 	}
 	mgr := dbManagerWithConn(a.dbMgr, engine, req.GetHost(), req.GetPort(), req.GetUsername(), req.GetPassword(), "")
 
-	outPath := req.GetOutputPath()
 	outDir := filepath.Dir(outPath)
 	if err := os.MkdirAll(outDir, 0o750); err != nil {
 		return nil, fmt.Errorf("create dump output dir: %w", err)
