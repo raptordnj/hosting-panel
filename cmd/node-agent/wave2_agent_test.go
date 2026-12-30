@@ -871,3 +871,20 @@ func TestNodeAgentWave2DefaultDryRunOSWiring(t *testing.T) {
 		t.Fatalf("dry-run DumpDatabase: %+v err=%v", resp, err)
 	}
 }
+
+func TestResolveAppOwnerUIDGIDAndFailClosedRoot(t *testing.T) {
+	// Root-owned directory (/tmp or /) must fail closed when running as euid=0.
+	if _, _, err := resolveAppOwnerUIDGID("/", "root", 0); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("expected PermissionDenied for root-owned dir when euid=0, got %v", err)
+	}
+
+	// Non-root test dir resolves to the current user's non-zero UID/GID.
+	dir := t.TempDir()
+	uid, gid, err := resolveAppOwnerUIDGID(dir, "", os.Geteuid())
+	if err != nil {
+		t.Fatalf("resolveAppOwnerUIDGID(tempdir): %v", err)
+	}
+	if os.Geteuid() != 0 && (int(uid) != os.Geteuid() || int(gid) != os.Getegid()) {
+		t.Fatalf("expected uid=%d gid=%d, got uid=%d gid=%d", os.Geteuid(), os.Getegid(), uid, gid)
+	}
+}

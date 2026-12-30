@@ -2296,11 +2296,21 @@ type fileAdapter struct {
 }
 
 func (a *fileAdapter) jail(appID string, uid, gid int32) files.Jail {
+	resolvedUID := int(uid)
+	resolvedGID := int(gid)
+	if resolvedUID == 0 || resolvedGID == 0 {
+		if fi, err := os.Stat(filepath.Join(a.cfg.AppsRoot, appID)); err == nil {
+			if st, ok := fi.Sys().(*syscall.Stat_t); ok && st.Uid > 0 && st.Gid > 0 {
+				resolvedUID = int(st.Uid)
+				resolvedGID = int(st.Gid)
+			}
+		}
+	}
 	return files.Jail{
 		AppID:   appID,
 		BaseDir: a.cfg.AppsRoot,
-		UID:     int(uid),
-		GID:     int(gid),
+		UID:     resolvedUID,
+		GID:     resolvedGID,
 	}
 }
 
@@ -3349,6 +3359,34 @@ func (a *terminalAdapter) CloseAll() error {
 	return a.ptyMgr.CloseAll()
 }
 
+func resolveAppOwnerUIDGID(appRoot, username string, euid int) (uint32, uint32, error) {
+	var uid, gid uint32
+	if u := strings.TrimSpace(username); u != "" {
+		if acct, err := user.Lookup(u); err == nil {
+			if parsedUID, err1 := strconv.ParseUint(acct.Uid, 10, 32); err1 == nil {
+				if parsedGID, err2 := strconv.ParseUint(acct.Gid, 10, 32); err2 == nil {
+					if parsedUID > 0 && parsedGID > 0 {
+						uid = uint32(parsedUID)
+						gid = uint32(parsedGID)
+					}
+				}
+			}
+		}
+	}
+	if uid == 0 || gid == 0 {
+		if fi, err := os.Stat(appRoot); err == nil {
+			if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+				uid = st.Uid
+				gid = st.Gid
+			}
+		}
+	}
+	if euid == 0 && (uid == 0 || gid == 0) {
+		return 0, 0, status.Errorf(codes.PermissionDenied, "refusing to resolve root ownership (uid=%d gid=%d) for %s", uid, gid, appRoot)
+	}
+	return uid, gid, nil
+}
+
 func (a *terminalAdapter) OpenTerminal(ctx context.Context, init *agentv1.TerminalInit) (server.TerminalSession, error) {
 	appRoot := filepath.Join(a.cfg.AppsRoot, init.GetAppId())
 	realAppRoot, err := filepath.EvalSymlinks(appRoot)
@@ -3380,12 +3418,27 @@ func (a *terminalAdapter) OpenTerminal(ctx context.Context, init *agentv1.Termin
 		return nil, fmt.Errorf("%w: resolved working_dir escapes app root", files.ErrPathEscape)
 	}
 
+	uid := uint32(init.GetUid())
+	gid := uint32(init.GetGid())
+	euid := os.Geteuid()
+	if uid == 0 || gid == 0 {
+		resolvedUID, resolvedGID, rerr := resolveAppOwnerUIDGID(realAppRoot, init.GetUsername(), euid)
+		if rerr != nil {
+			return nil, rerr
+		}
+		uid = resolvedUID
+		gid = resolvedGID
+	}
+	if euid == 0 && (uid == 0 || gid == 0) {
+		return nil, status.Error(codes.PermissionDenied, "refusing to open root terminal for application")
+	}
+
 	return a.ptyMgr.Spawn(ctx, access.PTYSpawnRequest{
 		WorkDir:     realWorkDir,
 		HomeDir:     realAppRoot,
 		Username:    init.GetUsername(),
-		UID:         uint32(init.GetUid()),
-		GID:         uint32(init.GetGid()),
+		UID:         uid,
+		GID:         gid,
 		Cols:        uint16(init.GetCols()),
 		Rows:        uint16(init.GetRows()),
 		IdleTimeout: time.Duration(init.GetIdleTimeoutSeconds()) * time.Second,

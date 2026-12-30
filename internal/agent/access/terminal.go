@@ -132,6 +132,25 @@ type PTYSession struct {
 	onDone func(id string)
 }
 
+// buildPTYCredential computes the child process Credential for a PTY shell.
+// When node-agent runs as root (euid == 0), it fails closed on uid == 0 or gid == 0
+// so tenant terminals can never spawn as root, and explicitly drops supplementary
+// groups (including root / hosting-panel) via NoSetGroups: false.
+func buildPTYCredential(euid int, uid, gid uint32) (*syscall.Credential, error) {
+	if euid != 0 {
+		return nil, nil
+	}
+	if uid == 0 || gid == 0 {
+		return nil, fmt.Errorf("%w: refusing to spawn PTY as root (non-zero UID and GID required)", ErrInvalidConfig)
+	}
+	return &syscall.Credential{
+		Uid:         uid,
+		Gid:         gid,
+		Groups:      []uint32{gid},
+		NoSetGroups: false,
+	}, nil
+}
+
 // Spawn allocates a real Linux PTY pair via /dev/ptmx + TIOCSPTLCK + TIOCGPTN + TIOCSWINSZ
 // and directly launches `/bin/bash --noprofile --norc` or `/bin/sh` with zero shell concatenation,
 // a clean restricted environment, optional UID/GID credentials, and idle-timeout enforcement.
@@ -253,8 +272,15 @@ func (m *PTYManager) Spawn(ctx context.Context, req PTYSpawnRequest) (*PTYSessio
 	}
 
 	// Ensure slave PTY is owned by the target non-root user when running as root.
-	if req.UID > 0 && os.Geteuid() == 0 {
-		if err := os.Chown(slavePath, int(req.UID), int(req.GID)); err != nil {
+	euid := os.Geteuid()
+	cred, err := buildPTYCredential(euid, req.UID, req.GID)
+	if err != nil {
+		_ = slaveFile.Close()
+		_ = ptmxFile.Close()
+		return nil, err
+	}
+	if cred != nil {
+		if err := os.Chown(slavePath, int(cred.Uid), int(cred.Gid)); err != nil {
 			_ = slaveFile.Close()
 			_ = ptmxFile.Close()
 			return nil, fmt.Errorf("chown slave PTY %s: %w", slavePath, err)
@@ -275,16 +301,10 @@ func (m *PTYManager) Spawn(ctx context.Context, req PTYSpawnRequest) (*PTYSessio
 	cmd.Stderr = slaveFile
 
 	sysAttr := &syscall.SysProcAttr{
-		Setsid:  true,
-		Setctty: true,
-		Ctty:    0, // Child fd 0 (Stdin) is the duplicated slave PTY.
-	}
-	if req.UID > 0 && os.Geteuid() == 0 {
-		sysAttr.Credential = &syscall.Credential{
-			Uid:         req.UID,
-			Gid:         req.GID,
-			NoSetGroups: true,
-		}
+		Setsid:     true,
+		Setctty:    true,
+		Ctty:       0, // Child fd 0 (Stdin) is the duplicated slave PTY.
+		Credential: cred,
 	}
 	cmd.SysProcAttr = sysAttr
 

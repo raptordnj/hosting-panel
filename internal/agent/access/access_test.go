@@ -1304,3 +1304,29 @@ func TestPTYManagerSpawnInvalidRequests(t *testing.T) {
 	}
 	_ = strconv.Itoa(s1.PID())
 }
+
+func TestBuildPTYCredentialFailClosedAsRoot(t *testing.T) {
+	if _, err := buildPTYCredential(0, 0, 1001); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("expected ErrInvalidConfig for root euid with uid=0, got %v", err)
+	}
+	if _, err := buildPTYCredential(0, 1001, 0); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("expected ErrInvalidConfig for root euid with gid=0, got %v", err)
+	}
+	cred, err := buildPTYCredential(0, 1001, 1002)
+	if err != nil {
+		t.Fatalf("unexpected error for non-root target under root euid: %v", err)
+	}
+	if cred == nil || cred.Uid != 1001 || cred.Gid != 1002 {
+		t.Fatalf("unexpected credential: %+v", cred)
+	}
+	if cred.NoSetGroups {
+		t.Fatalf("NoSetGroups must be false when dropping privileges from root so supplementary groups are cleared")
+	}
+	if len(cred.Groups) != 1 || cred.Groups[0] != 1002 {
+		t.Fatalf("expected Groups=[1002], got %v", cred.Groups)
+	}
+	// Unprivileged callers (e.g. unit tests) return nil credential without error.
+	if c, err := buildPTYCredential(1000, 0, 0); err != nil || c != nil {
+		t.Fatalf("expected (nil, nil) for non-root euid, got (%+v, %v)", c, err)
+	}
+}
