@@ -143,6 +143,14 @@ func (f *fakeNginxManager) StageAndValidateNginx(_ context.Context, req *agentv1
 	}, nil
 }
 
+func (f *fakeNginxManager) RemoveNginxSite(_ context.Context, req *agentv1.RemoveNginxSiteRequest) (*agentv1.RemoveNginxSiteResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.RemoveNginxSiteResponse{
+		Removed:    true,
+		ConfigPath: "/etc/nginx/conf.d/platform-managed/" + req.GetAppId() + ".conf",
+	}, nil
+}
+
 type fakeCgroupReader struct {
 	calls atomic.Int64
 }

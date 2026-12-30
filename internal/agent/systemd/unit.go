@@ -214,10 +214,12 @@ func renderUnit(spec UnitSpec) (string, error) {
 	b.WriteString("User=" + s.User + "\n")
 	b.WriteString("Group=" + s.Group + "\n")
 	b.WriteString("WorkingDirectory=" + s.WorkingDirectory + "\n")
-	b.WriteString("EnvironmentFile=" + s.EnvironmentFile + "\n")
+	// Per systemd.exec(5), EnvironmentFile= always overrides Environment= regardless of order;
+	// the orchestrator omits PORT from app.env whenever TargetPort > 0 so this release port stays authoritative.
 	if s.Port > 0 {
 		b.WriteString("Environment=PORT=" + strconv.Itoa(s.Port) + "\n")
 	}
+	b.WriteString("EnvironmentFile=" + s.EnvironmentFile + "\n")
 	b.WriteString("ExecStart=" + formatExecArgs(s.ExecStart) + "\n")
 	if len(s.ExecReload) > 0 {
 		b.WriteString("ExecReload=" + formatExecArgs(s.ExecReload) + "\n")

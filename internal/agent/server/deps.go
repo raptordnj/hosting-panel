@@ -33,9 +33,10 @@ type CgroupReader interface {
 	GetMetrics(ctx context.Context, req *agentv1.GetMetricsRequest) (*agentv1.GetMetricsResponse, error)
 }
 
-// NginxManager stages and validates per-app Nginx site configurations before promotion.
+// NginxManager stages, validates, and removes per-app Nginx site configurations.
 type NginxManager interface {
 	StageAndValidateNginx(ctx context.Context, req *agentv1.StageAndValidateNginxRequest) (*agentv1.StageAndValidateNginxResponse, error)
+	RemoveNginxSite(ctx context.Context, req *agentv1.RemoveNginxSiteRequest) (*agentv1.RemoveNginxSiteResponse, error)
 }
 
 // DriftDetector verifies managed host files and systemd unit states against expected checksums and modes.

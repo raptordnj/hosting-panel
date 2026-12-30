@@ -785,6 +785,23 @@ func (o *Orchestrator) stage4Build(ctx context.Context, wf *Workflow, state *dep
 	return out, attempts, err
 }
 
+func envWithoutManagedPort(env map[string]string, targetPort int32) map[string]string {
+	if targetPort <= 0 {
+		return env
+	}
+	if _, hasPort := env["PORT"]; !hasPort {
+		return env
+	}
+	out := make(map[string]string, len(env)-1)
+	for k, v := range env {
+		if k == "PORT" {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
 func (o *Orchestrator) stage5StageSecrets(ctx context.Context, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
 	p := state.Payload
 	attempts := 1
@@ -847,7 +864,7 @@ func (o *Orchestrator) stage5StageSecrets(ctx context.Context, state *deploySaga
 			ShortId: p.ShortID,
 			Uid:     state.TargetUID,
 			Gid:     state.TargetGID,
-			Env:     p.Env,
+			Env:     envWithoutManagedPort(p.Env, state.TargetPort),
 		})
 		if err != nil {
 			return err
@@ -1278,7 +1295,7 @@ func (o *Orchestrator) rollbackDeploy(cleanupCtx context.Context, wf Workflow, s
 			ShortId: state.Payload.ShortID,
 			Uid:     state.TargetUID,
 			Gid:     state.TargetGID,
-			Env:     prev.EnvSnapshot,
+			Env:     envWithoutManagedPort(prev.EnvSnapshot, prev.Port),
 		}); err != nil {
 			rollbackErrs = append(rollbackErrs, fmt.Errorf("restore previous secrets for %s: %w", prev.ReleaseID, err))
 		}
@@ -1555,7 +1572,7 @@ func (o *Orchestrator) runRollbackWorkflow(
 				ShortId: payload.ShortID,
 				Uid:     uid,
 				Gid:     gid,
-				Env:     targetRel.EnvSnapshot,
+				Env:     envWithoutManagedPort(targetRel.EnvSnapshot, targetRel.Port),
 			})
 			if err != nil {
 				return err

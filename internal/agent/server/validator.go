@@ -496,6 +496,13 @@ func ValidateApplyServiceUnitRequest(req *agentv1.ApplyServiceUnitRequest) error
 	return nil
 }
 
+func ValidateRemoveNginxSiteRequest(req *agentv1.RemoveNginxSiteRequest) error {
+	if req == nil {
+		return invalidArg("request must not be nil")
+	}
+	return ValidateAppID(req.GetAppId())
+}
+
 func ValidateStageAndValidateNginxRequest(req *agentv1.StageAndValidateNginxRequest) error {
 	if req == nil {
 		return invalidArg("request must not be nil")

@@ -77,15 +77,14 @@ func (allowAllNodesAuthz) HasPermission(context.Context, string, string) (bool, 
 	return true, nil
 }
 
-type recordingRuntimeCmdClient struct {
+type recordingRemoveNginxClient struct {
 	agentv1.NodeAgentServiceClient
-	cmds [][]string
+	appIDs []string
 }
 
-func (c *recordingRuntimeCmdClient) RunHostRuntimeCommand(_ context.Context, req *agentv1.RunHostRuntimeCommandRequest, _ ...grpc.CallOption) (*agentv1.RunHostRuntimeCommandResponse, error) {
-	cp := append([]string(nil), req.GetCommand()...)
-	c.cmds = append(c.cmds, cp)
-	return &agentv1.RunHostRuntimeCommandResponse{ExitCode: 0}, nil
+func (c *recordingRemoveNginxClient) RemoveNginxSite(_ context.Context, req *agentv1.RemoveNginxSiteRequest, _ ...grpc.CallOption) (*agentv1.RemoveNginxSiteResponse, error) {
+	c.appIDs = append(c.appIDs, req.GetAppId())
+	return &agentv1.RemoveNginxSiteResponse{Removed: true}, nil
 }
 
 type stubAgentDialer struct {
@@ -119,7 +118,7 @@ func TestAppNginxDecommissionerAdapter(t *testing.T) {
 		t.Fatalf("nodes.NewService: %v", err)
 	}
 
-	client := &recordingRuntimeCmdClient{}
+	client := &recordingRemoveNginxClient{}
 	dialer := &stubAgentDialer{client: client}
 	adapter := newAppNginxDecommissionerAdapter(nodesSvc, dialer)
 
@@ -133,16 +132,12 @@ func TestAppNginxDecommissionerAdapter(t *testing.T) {
 		t.Fatalf("expected 0 dial calls for invalid app IDs, got %d", dialer.calls)
 	}
 
-	// Valid appID removes managed vhost, validates with nginx -t, and reloads.
+	// Valid appID delegates cleanly to RemoveNginxSite RPC on node-agent.
 	if err := adapter.RemoveAppVhost(ctx, "node-1", "app_deadbeef"); err != nil {
 		t.Fatalf("RemoveAppVhost valid: %v", err)
 	}
-	want := [][]string{
-		{"rm", "-f", "--", "/etc/nginx/conf.d/platform-managed/app_deadbeef.conf"},
-		{"nginx", "-t"},
-		{"nginx", "-s", "reload"},
-	}
-	if !reflect.DeepEqual(client.cmds, want) {
-		t.Fatalf("unexpected cleanup commands:\ngot:  %v\nwant: %v", client.cmds, want)
+	want := []string{"app_deadbeef"}
+	if !reflect.DeepEqual(client.appIDs, want) {
+		t.Fatalf("unexpected RemoveNginxSite appIDs: got %v, want %v", client.appIDs, want)
 	}
 }

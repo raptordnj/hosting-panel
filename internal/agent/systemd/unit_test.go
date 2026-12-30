@@ -168,7 +168,7 @@ func TestClassifyStateCrashLoopBackoff(t *testing.T) {
 	}
 }
 
-func TestRenderUnitEmitsPortAfterEnvironmentFileWhenSet(t *testing.T) {
+func TestRenderUnitEmitsPortBeforeEnvironmentFileWhenSet(t *testing.T) {
 	backend := systemd.NewNativeBackend(t.TempDir(), &fakeRunner{})
 
 	spec := sampleUnitSpec()
@@ -182,8 +182,8 @@ func TestRenderUnitEmitsPortAfterEnvironmentFileWhenSet(t *testing.T) {
 	if envFileIdx < 0 || portEnvIdx < 0 {
 		t.Fatalf("expected both EnvironmentFile and Environment=PORT=10002 in rendered unit:\n%s", rendered)
 	}
-	if portEnvIdx < envFileIdx {
-		t.Fatalf("expected Environment=PORT=10002 after EnvironmentFile so blue/green alternate port overrides stale env:\n%s", rendered)
+	if portEnvIdx > envFileIdx {
+		t.Fatalf("expected Environment=PORT=10002 before EnvironmentFile to match systemd.exec(5) semantics (orchestrator strips PORT from app.env):\n%s", rendered)
 	}
 
 	// Port=0 must omit Environment=PORT= to preserve golden snapshot parity.

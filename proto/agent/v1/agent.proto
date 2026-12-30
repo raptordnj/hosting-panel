@@ -15,6 +15,7 @@ service NodeAgentService {
   rpc WriteSecretsFile(WriteSecretsFileRequest) returns (WriteSecretsFileResponse);
   rpc ApplyServiceUnit(ApplyServiceUnitRequest) returns (ApplyServiceUnitResponse);
   rpc StageAndValidateNginx(StageAndValidateNginxRequest) returns (StageAndValidateNginxResponse);
+  rpc RemoveNginxSite(RemoveNginxSiteRequest) returns (RemoveNginxSiteResponse);
   rpc AtomicCutover(AtomicCutoverRequest) returns (AtomicCutoverResponse);
   rpc ManageProcess(ManageProcessRequest) returns (ManageProcessResponse);
   rpc RunHealthProbe(RunHealthProbeRequest) returns (RunHealthProbeResponse);
@@ -291,6 +292,15 @@ message StageAndValidateNginxResponse {
   string config_sha256 = 2;
   bool valid = 3;
   string validation_output = 4;
+}
+
+message RemoveNginxSiteRequest {
+  string app_id = 1;
+}
+
+message RemoveNginxSiteResponse {
+  bool removed = 1;
+  string config_path = 2;
 }
 
 // --- 8. AtomicCutover ---

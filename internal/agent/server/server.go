@@ -217,6 +217,17 @@ func (s *AgentServer) StageAndValidateNginx(ctx context.Context, req *agentv1.St
 	return resp, mapError(err)
 }
 
+func (s *AgentServer) RemoveNginxSite(ctx context.Context, req *agentv1.RemoveNginxSiteRequest) (*agentv1.RemoveNginxSiteResponse, error) {
+	if err := ValidateRemoveNginxSiteRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Nginx == nil {
+		return nil, status.Error(codes.Unimplemented, "nginx manager backend not configured")
+	}
+	resp, err := s.deps.Nginx.RemoveNginxSite(ctx, req)
+	return resp, mapError(err)
+}
+
 func (s *AgentServer) AtomicCutover(ctx context.Context, req *agentv1.AtomicCutoverRequest) (*agentv1.AtomicCutoverResponse, error) {
 	if err := ValidateAtomicCutoverRequest(req); err != nil {
 		return nil, err

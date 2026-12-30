@@ -26,6 +26,7 @@ const (
 	NodeAgentService_WriteSecretsFile_FullMethodName         = "/agent.v1.NodeAgentService/WriteSecretsFile"
 	NodeAgentService_ApplyServiceUnit_FullMethodName         = "/agent.v1.NodeAgentService/ApplyServiceUnit"
 	NodeAgentService_StageAndValidateNginx_FullMethodName    = "/agent.v1.NodeAgentService/StageAndValidateNginx"
+	NodeAgentService_RemoveNginxSite_FullMethodName          = "/agent.v1.NodeAgentService/RemoveNginxSite"
 	NodeAgentService_AtomicCutover_FullMethodName            = "/agent.v1.NodeAgentService/AtomicCutover"
 	NodeAgentService_ManageProcess_FullMethodName            = "/agent.v1.NodeAgentService/ManageProcess"
 	NodeAgentService_RunHealthProbe_FullMethodName           = "/agent.v1.NodeAgentService/RunHealthProbe"
@@ -83,6 +84,7 @@ type NodeAgentServiceClient interface {
 	WriteSecretsFile(ctx context.Context, in *WriteSecretsFileRequest, opts ...grpc.CallOption) (*WriteSecretsFileResponse, error)
 	ApplyServiceUnit(ctx context.Context, in *ApplyServiceUnitRequest, opts ...grpc.CallOption) (*ApplyServiceUnitResponse, error)
 	StageAndValidateNginx(ctx context.Context, in *StageAndValidateNginxRequest, opts ...grpc.CallOption) (*StageAndValidateNginxResponse, error)
+	RemoveNginxSite(ctx context.Context, in *RemoveNginxSiteRequest, opts ...grpc.CallOption) (*RemoveNginxSiteResponse, error)
 	AtomicCutover(ctx context.Context, in *AtomicCutoverRequest, opts ...grpc.CallOption) (*AtomicCutoverResponse, error)
 	ManageProcess(ctx context.Context, in *ManageProcessRequest, opts ...grpc.CallOption) (*ManageProcessResponse, error)
 	RunHealthProbe(ctx context.Context, in *RunHealthProbeRequest, opts ...grpc.CallOption) (*RunHealthProbeResponse, error)
@@ -209,6 +211,16 @@ func (c *nodeAgentServiceClient) StageAndValidateNginx(ctx context.Context, in *
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(StageAndValidateNginxResponse)
 	err := c.cc.Invoke(ctx, NodeAgentService_StageAndValidateNginx_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) RemoveNginxSite(ctx context.Context, in *RemoveNginxSiteRequest, opts ...grpc.CallOption) (*RemoveNginxSiteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveNginxSiteResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_RemoveNginxSite_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -642,6 +654,7 @@ type NodeAgentServiceServer interface {
 	WriteSecretsFile(context.Context, *WriteSecretsFileRequest) (*WriteSecretsFileResponse, error)
 	ApplyServiceUnit(context.Context, *ApplyServiceUnitRequest) (*ApplyServiceUnitResponse, error)
 	StageAndValidateNginx(context.Context, *StageAndValidateNginxRequest) (*StageAndValidateNginxResponse, error)
+	RemoveNginxSite(context.Context, *RemoveNginxSiteRequest) (*RemoveNginxSiteResponse, error)
 	AtomicCutover(context.Context, *AtomicCutoverRequest) (*AtomicCutoverResponse, error)
 	ManageProcess(context.Context, *ManageProcessRequest) (*ManageProcessResponse, error)
 	RunHealthProbe(context.Context, *RunHealthProbeRequest) (*RunHealthProbeResponse, error)
@@ -715,6 +728,9 @@ func (UnimplementedNodeAgentServiceServer) ApplyServiceUnit(context.Context, *Ap
 }
 func (UnimplementedNodeAgentServiceServer) StageAndValidateNginx(context.Context, *StageAndValidateNginxRequest) (*StageAndValidateNginxResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method StageAndValidateNginx not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) RemoveNginxSite(context.Context, *RemoveNginxSiteRequest) (*RemoveNginxSiteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveNginxSite not implemented")
 }
 func (UnimplementedNodeAgentServiceServer) AtomicCutover(context.Context, *AtomicCutoverRequest) (*AtomicCutoverResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method AtomicCutover not implemented")
@@ -972,6 +988,24 @@ func _NodeAgentService_StageAndValidateNginx_Handler(srv interface{}, ctx contex
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(NodeAgentServiceServer).StageAndValidateNginx(ctx, req.(*StageAndValidateNginxRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_RemoveNginxSite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveNginxSiteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).RemoveNginxSite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_RemoveNginxSite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).RemoveNginxSite(ctx, req.(*RemoveNginxSiteRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1708,6 +1742,10 @@ var NodeAgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "StageAndValidateNginx",
 			Handler:    _NodeAgentService_StageAndValidateNginx_Handler,
+		},
+		{
+			MethodName: "RemoveNginxSite",
+			Handler:    _NodeAgentService_RemoveNginxSite_Handler,
 		},
 		{
 			MethodName: "AtomicCutover",

@@ -794,32 +794,49 @@ func (a *hostAdapter) AtomicCutover(ctx context.Context, req *agentv1.AtomicCuto
 		}
 	}
 
+	reloadNginxOnRestore := nginxConfigPath != "" && req.GetReloadNginx() && !a.cfg.DryRunOS
 	restoreNginx := func() {
 		if nginxConfigPath == "" {
 			return
 		}
 		if hadPrevNginx {
+			restored := false
 			if tmp, err := os.CreateTemp(a.cfg.NginxManagedDir, ".nginx-restore-*.tmp"); err == nil {
 				tmpPath := tmp.Name()
 				_, werr := tmp.Write(prevNginxBytes)
 				cerr := tmp.Close()
 				if werr == nil && cerr == nil && os.Chmod(tmpPath, 0o644) == nil {
 					if os.Rename(tmpPath, nginxConfigPath) == nil {
-						return
+						restored = true
 					}
 				}
-				_ = os.Remove(tmpPath)
+				if !restored {
+					_ = os.Remove(tmpPath)
+				}
 			}
-			_ = os.WriteFile(nginxConfigPath, prevNginxBytes, 0o644)
+			if !restored {
+				_ = os.WriteFile(nginxConfigPath, prevNginxBytes, 0o644)
+			}
 		} else {
 			_ = os.Remove(nginxConfigPath)
+		}
+		if reloadNginxOnRestore && a.nginx != nil && a.nginx.Runner != nil {
+			bin := a.nginx.NginxBinary
+			if bin == "" {
+				bin = "nginx"
+			}
+			_ = a.nginx.Runner.Run(ctx, agentexec.CmdSpec{
+				Binary: bin,
+				Args:   []string{"-s", "reload"},
+			}, nil)
 		}
 	}
 
 	if !a.cfg.DryRunOS {
+		isBlueGreen := req.GetPreviousUnitName() != "" && req.GetPreviousUnitName() != req.GetNewUnitName()
 		if req.GetNewUnitName() != "" {
 			action := "restart"
-			if req.GetPreviousUnitName() != "" && req.GetPreviousUnitName() != req.GetNewUnitName() {
+			if isBlueGreen {
 				action = "start"
 			}
 			if err := a.systemd.Manage(ctx, req.GetNewUnitName(), action); err != nil {
@@ -828,22 +845,26 @@ func (a *hostAdapter) AtomicCutover(ctx context.Context, req *agentv1.AtomicCuto
 				return nil, mapPrimitiveErr(err)
 			}
 			if err := a.systemd.Manage(ctx, req.GetNewUnitName(), "enable"); err != nil {
+				if isBlueGreen {
+					_ = a.systemd.Manage(ctx, req.GetNewUnitName(), "stop")
+				}
 				restoreCurrent()
 				restoreNginx()
 				return nil, mapPrimitiveErr(err)
 			}
 		}
-		if req.GetPreviousUnitName() != "" && req.GetPreviousUnitName() != req.GetNewUnitName() {
+		if isBlueGreen {
 			if err := a.systemd.Manage(ctx, req.GetPreviousUnitName(), "stop"); err != nil {
+				if req.GetNewUnitName() != "" {
+					_ = a.systemd.Manage(ctx, req.GetNewUnitName(), "stop")
+					_ = a.systemd.Manage(ctx, req.GetNewUnitName(), "disable")
+				}
 				restoreCurrent()
 				restoreNginx()
 				return nil, mapPrimitiveErr(err)
 			}
-			if err := a.systemd.Manage(ctx, req.GetPreviousUnitName(), "disable"); err != nil {
-				restoreCurrent()
-				restoreNginx()
-				return nil, mapPrimitiveErr(err)
-			}
+			// Best-effort: previous release unit may already be disabled or pruned.
+			_ = a.systemd.Manage(ctx, req.GetPreviousUnitName(), "disable")
 		}
 	}
 
@@ -1338,6 +1359,23 @@ func (a *nginxAdapter) StageAndValidateNginx(ctx context.Context, req *agentv1.S
 		ConfigSha256:     sum,
 		Valid:            true,
 		ValidationOutput: validationOut,
+	}, nil
+}
+
+func (a *nginxAdapter) RemoveNginxSite(ctx context.Context, req *agentv1.RemoveNginxSiteRequest) (*agentv1.RemoveNginxSiteResponse, error) {
+	unlock, err := a.flock.Lock(ctx, a.cfg.LockDir, "nginx")
+	if err != nil {
+		return nil, mapPrimitiveErr(err)
+	}
+	defer func() { _ = unlock() }()
+
+	configPath, removed, err := a.mgr.RemoveAndReload(ctx, req.GetAppId())
+	if err != nil {
+		return nil, status.Errorf(codes.FailedPrecondition, "nginx site removal failed: %v", err)
+	}
+	return &agentv1.RemoveNginxSiteResponse{
+		Removed:    removed,
+		ConfigPath: configPath,
 	}, nil
 }
 

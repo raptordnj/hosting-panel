@@ -170,6 +170,43 @@ func (m *Manager) PromoteAndReload(ctx context.Context, appID, stagedPath string
 	return nil
 }
 
+// RemoveAndReload deletes a managed site config from LiveDir (idempotently returning removed=false
+// if already absent) and, when a file was removed and Runner is configured, validates with `nginx -t`
+// and reloads Nginx via argv-only exec.
+func (m *Manager) RemoveAndReload(ctx context.Context, appID string) (string, bool, error) {
+	if !appIDRe.MatchString(appID) {
+		return "", false, fmt.Errorf("%w: invalid app_id %q", ErrInvalidSiteSpec, appID)
+	}
+	livePath := filepath.Join(m.LiveDir, appID+".conf")
+	err := os.Remove(livePath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return livePath, false, nil
+		}
+		return "", false, fmt.Errorf("remove nginx config: %w", err)
+	}
+	if m.Runner == nil {
+		return livePath, true, nil
+	}
+	bin := m.NginxBinary
+	if bin == "" {
+		bin = "nginx"
+	}
+	if err := m.Runner.Run(ctx, agentexec.CmdSpec{
+		Binary: bin,
+		Args:   []string{"-t"},
+	}, nil); err != nil {
+		return "", true, fmt.Errorf("nginx -t after remove: %w", err)
+	}
+	if err := m.Runner.Run(ctx, agentexec.CmdSpec{
+		Binary: bin,
+		Args:   []string{"-s", "reload"},
+	}, nil); err != nil {
+		return "", true, fmt.Errorf("nginx -s reload after remove: %w", err)
+	}
+	return livePath, true, nil
+}
+
 // AccessLogEntry represents a structured Nginx JSON access log record.
 type AccessLogEntry struct {
 	Timestamp           string

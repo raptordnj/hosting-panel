@@ -600,25 +600,10 @@ func (a *appNginxDecommissionerAdapter) RemoveAppVhost(ctx context.Context, node
 	}
 	defer func() { _ = closeConn() }()
 
-	confPath := "/etc/nginx/conf.d/platform-managed/" + id + ".conf"
-	cmds := [][]string{
-		{"rm", "-f", "--", confPath},
-		{"nginx", "-t"},
-		{"nginx", "-s", "reload"},
-	}
-	for _, argv := range cmds {
-		resp, err := client.RunHostRuntimeCommand(ctx, &agentv1.RunHostRuntimeCommandRequest{
-			Command:        argv,
-			TimeoutSeconds: 15,
-		})
-		if err != nil {
-			return err
-		}
-		if resp.GetExitCode() != 0 {
-			return fmt.Errorf("nginx vhost cleanup %v failed (exit %d): %s", argv, resp.GetExitCode(), strings.TrimSpace(resp.GetStderr()))
-		}
-	}
-	return nil
+	_, err = client.RemoveNginxSite(ctx, &agentv1.RemoveNginxSiteRequest{
+		AppId: id,
+	})
+	return err
 }
 
 // --- workflows module adapters ---
