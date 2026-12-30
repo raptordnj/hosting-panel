@@ -806,16 +806,25 @@ func (s *runtimesSteps) thenHardenedSystemdUnitProvisioned(binaryName string) er
 	return nil
 }
 
-func parseUnitField(unitContent, key string) string {
+func parseUnitFields(unitContent, key string) []string {
 	prefix := key + "="
+	var out []string
 	scanner := bufio.NewScanner(strings.NewReader(unitContent))
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if val, ok := strings.CutPrefix(line, prefix); ok {
-			return strings.TrimSpace(val)
+			out = append(out, strings.TrimSpace(val))
 		}
 	}
-	return ""
+	return out
+}
+
+func parseUnitField(unitContent, key string) string {
+	fields := parseUnitFields(unitContent, key)
+	if len(fields) == 0 {
+		return ""
+	}
+	return fields[0]
 }
 
 func readEnvFileLines(path string) ([]string, error) {
@@ -846,16 +855,18 @@ func (s *runtimesSteps) thenExecutedGoBinaryRespondsThroughProxy(binaryName stri
 		return fmt.Errorf("ExecStart %q does not target %q", execStart, binaryName)
 	}
 
+	unitEnvLines := parseUnitFields(s.edgeUnitContent, "Environment")
 	envLines, err := readEnvFileLines(envFile)
 	if err != nil {
 		return fmt.Errorf("read EnvironmentFile %s: %w", envFile, err)
 	}
 
 	// Execute the deployed native Go binary with an empty PATH (zero Go toolchain / runtime in env!).
+	// Honor systemd.exec(5) semantics: Environment= directives (including PORT) followed by EnvironmentFile=.
 	procLogs := &lockedBuffer{}
 	cmd := exec.Command(execStart)
 	cmd.Dir = workingDir
-	cmd.Env = append(envLines, "PATH=")
+	cmd.Env = append(append(unitEnvLines, envLines...), "PATH=")
 	cmd.Stdout = procLogs
 	cmd.Stderr = procLogs
 	if err := cmd.Start(); err != nil {

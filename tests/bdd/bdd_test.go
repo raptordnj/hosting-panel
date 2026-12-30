@@ -252,16 +252,22 @@ func (p *managedProc) exited() (bool, error) {
 }
 
 type nodeAgentInstance struct {
-	name            string
-	proc            *managedProc
-	socketPath      string
-	appsRoot        string
-	secretsDir      string
-	nginxManagedDir string
-	nginxStagingDir string
-	systemdDir      string
-	lockDir         string
-	cgroupRoot      string
+	name                string
+	proc                *managedProc
+	socketPath          string
+	appsRoot            string
+	backupsDir          string
+	dumpsDir            string
+	secretsDir          string
+	nginxManagedDir     string
+	nginxStagingDir     string
+	systemdDir          string
+	lockDir             string
+	cgroupRoot          string
+	accessStateDir      string
+	sshConfigPath       string
+	proftpdConfigPath   string
+	proftpdAuthUserFile string
 }
 
 func (n *nodeAgentInstance) dial() (agentv1.NodeAgentServiceClient, func(), error) {
@@ -533,19 +539,27 @@ func startNodeAgentInstance(t *testing.T, name string, extraEnv []string) *nodeA
 	t.Helper()
 
 	baseDir := t.TempDir()
+	accessCfgDir := filepath.Join(baseDir, "access-cfg")
 	inst := &nodeAgentInstance{
-		name:            name,
-		appsRoot:        filepath.Join(baseDir, "apps"),
-		secretsDir:      filepath.Join(baseDir, "secrets"),
-		nginxManagedDir: filepath.Join(baseDir, "nginx-managed"),
-		nginxStagingDir: filepath.Join(baseDir, "nginx-staging"),
-		systemdDir:      filepath.Join(baseDir, "systemd"),
-		lockDir:         filepath.Join(baseDir, "locks"),
-		cgroupRoot:      filepath.Join(baseDir, "cgroup"),
+		name:                name,
+		appsRoot:            filepath.Join(baseDir, "apps"),
+		backupsDir:          filepath.Join(baseDir, "backups"),
+		dumpsDir:            filepath.Join(baseDir, "dumps"),
+		secretsDir:          filepath.Join(baseDir, "secrets"),
+		nginxManagedDir:     filepath.Join(baseDir, "nginx-managed"),
+		nginxStagingDir:     filepath.Join(baseDir, "nginx-staging"),
+		systemdDir:          filepath.Join(baseDir, "systemd"),
+		lockDir:             filepath.Join(baseDir, "locks"),
+		cgroupRoot:          filepath.Join(baseDir, "cgroup"),
+		accessStateDir:      filepath.Join(baseDir, "access-state"),
+		sshConfigPath:       filepath.Join(accessCfgDir, "sshd_hosting_panel.conf"),
+		proftpdConfigPath:   filepath.Join(accessCfgDir, "proftpd_hosting_panel.conf"),
+		proftpdAuthUserFile: filepath.Join(accessCfgDir, "proftpd.passwd"),
 	}
 	for _, dir := range []string{
-		inst.appsRoot, inst.secretsDir, inst.nginxManagedDir,
-		inst.nginxStagingDir, inst.systemdDir, inst.lockDir, inst.cgroupRoot,
+		inst.appsRoot, inst.backupsDir, inst.dumpsDir, inst.secretsDir,
+		inst.nginxManagedDir, inst.nginxStagingDir, inst.systemdDir,
+		inst.lockDir, inst.cgroupRoot, inst.accessStateDir, accessCfgDir,
 	} {
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			t.Fatalf("mkdir %s: %v", dir, err)
@@ -560,12 +574,18 @@ func startNodeAgentInstance(t *testing.T, name string, extraEnv []string) *nodeA
 		"--socket-mode=0660",
 		"--dry-run-os=true",
 		"--apps-root=" + inst.appsRoot,
+		"--backups-dir=" + inst.backupsDir,
+		"--dumps-dir=" + inst.dumpsDir,
 		"--secrets-dir=" + inst.secretsDir,
 		"--nginx-managed-dir=" + inst.nginxManagedDir,
 		"--nginx-staging-dir=" + inst.nginxStagingDir,
 		"--systemd-dir=" + inst.systemdDir,
 		"--lock-dir=" + inst.lockDir,
 		"--cgroup-root=" + inst.cgroupRoot,
+		"--ssh-config-path=" + inst.sshConfigPath,
+		"--proftpd-config-path=" + inst.proftpdConfigPath,
+		"--proftpd-auth-user-file=" + inst.proftpdAuthUserFile,
+		"--access-state-dir=" + inst.accessStateDir,
 	}, extraEnv, false)
 
 	waitForNodeAgentReady(t, inst.socketPath, inst.proc, 10*time.Second)
@@ -991,14 +1011,17 @@ func TestBDDFeatures(t *testing.T) {
 			deploySt := newDeploySteps(h)
 			runtimesSt := newRuntimesSteps(h)
 			rbacSt := newRBACSteps(h)
+			filesAccessSt := newFilesAccessSteps(h)
 
 			deploySt.register(ctx)
 			runtimesSt.register(ctx)
 			rbacSt.register(ctx)
+			filesAccessSt.register(ctx)
 
 			ctx.After(func(goCtx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 				deploySt.cleanup()
 				runtimesSt.cleanup()
+				filesAccessSt.cleanup()
 				return goCtx, nil
 			})
 		},
