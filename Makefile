@@ -3,7 +3,7 @@ GOPATH_BIN := $(shell go env GOPATH)/bin
 PROTO_PATH := PATH="$(GOPATH_BIN):$(PATH)"
 PNPM ?= pnpm
 
-.PHONY: proto test test-race lint web-install web-typecheck web-test web-build build-go build clean
+.PHONY: proto test test-race test-unit test-integration test-bdd test-e2e test-all lint web-install web-typecheck web-test web-build build-go build clean
 
 proto:
 	mkdir -p gen/agent/v1
@@ -17,6 +17,32 @@ test:
 
 test-race:
 	go test -race -v ./...
+
+# Tier 1: Web typecheck + Vitest unit tests + Go unit, arch, golden, conformance & migration tests
+test-unit: web-typecheck web-test
+	@set -euo pipefail; \
+	mapfile -t PKGS < <(go list ./... | grep -vE '/tests/(integration|bdd)(/|$$)'); \
+	go test -race -count=1 "$${PKGS[@]}"
+
+# Tier 2: Go -race full-stack, milestone1, and real-OS live integration suites
+test-integration:
+	go test -race -count=1 -v ./tests/integration/...
+
+# Tier 3: Go -race Godog Gherkin BDD suite across all 10 .feature files
+test-bdd: web-build
+	go test -race -count=1 -v ./tests/bdd/...
+
+# Tier 4: Build embedded web SPA + Playwright headless Chromium E2E across all 10 specs (retries: 0)
+test-e2e: web-build
+	$(PNPM) --dir tests/e2e typecheck
+	$(PNPM) --dir tests/e2e test --retries=0
+
+# Run all 4 testing tiers sequentially
+test-all:
+	$(MAKE) test-unit
+	$(MAKE) test-integration
+	$(MAKE) test-bdd
+	$(MAKE) test-e2e
 
 lint:
 	go vet ./...

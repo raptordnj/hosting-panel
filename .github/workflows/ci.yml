@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   web:
-    name: Web (typecheck, test, build)
+    name: Tier 1 — Web (typecheck, Vitest, build)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -55,7 +55,7 @@ jobs:
           retention-days: 1
 
   go-unit-arch-race:
-    name: Go (vet, arch boundaries, -race tests, manifest)
+    name: Tier 1 — Go Unit, Arch, Golden & Migrations (-race)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -66,12 +66,13 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
 
-      - name: Install PostgreSQL 18 and Valkey binaries
+      - name: Install PostgreSQL 18, Valkey, and Nginx binaries
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release nginx
+          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release nginx openssl zip unzip
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
             https://www.postgresql.org/media/keys/ACCC4CF8.asc
@@ -94,6 +95,7 @@ jobs:
           fi
           /usr/lib/postgresql/18/bin/initdb --version
           valkey-server --version
+          nginx -v
 
       - name: Run go vet
         run: go vet ./...
@@ -101,20 +103,23 @@ jobs:
       - name: Enforce Modular Monolith import boundaries
         run: go test -race -count=1 -v ./tests/arch/...
 
-      - name: Run Go unit, conformance, golden, and real-OS integration tests (-race)
+      - name: Verify golden templates and SQL migrations
+        run: go test -race -count=1 -v ./tests/golden/... ./migrations/...
+
+      - name: Run Go unit, conformance, and repository tests (-race)
         run: |
           set -euo pipefail
-          mapfile -t PKGS < <(go list ./... | grep -v '/tests/bdd')
+          mapfile -t PKGS < <(go list ./... | grep -vE '(/tests/(arch|golden|integration|bdd)|/migrations)(/|$)')
           go test -race -count=1 "${PKGS[@]}"
 
       - name: Validate 15-gate compatibility manifest
         run: go run ./cmd/gate-runner validate --manifest docs/compatibility-matrix.json
 
-  godog-bdd:
-    name: Godog BDD Suite
+  go-integration:
+    name: Tier 2 — Go Full-Stack & Real-OS Integration (-race)
     runs-on: ubuntu-24.04
     needs: [web]
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -123,6 +128,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
 
       - name: Download built web dist bundle
         uses: actions/download-artifact@v4
@@ -130,11 +136,11 @@ jobs:
           name: web-dist
           path: web/dist
 
-      - name: Install PostgreSQL 18 and Valkey binaries
+      - name: Install PostgreSQL 18, Valkey (dual allkeys-lru + noeviction), and Nginx
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
+          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release nginx openssl zip unzip
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
             https://www.postgresql.org/media/keys/ACCC4CF8.asc
@@ -155,14 +161,17 @@ jobs:
             sudo install -m 0755 "/tmp/valkey-${VALKEY_VER}/src/valkey-cli" /usr/local/bin/valkey-cli
             rm -rf /tmp/valkey.tar.gz "/tmp/valkey-${VALKEY_VER}"
           fi
+          /usr/lib/postgresql/18/bin/initdb --version
+          valkey-server --version
+          nginx -v
 
-      - name: Run Godog BDD scenarios (-race, zero retries)
-        run: go test -race -count=1 -v ./tests/bdd/...
+      - name: Run full-stack multi-replica, milestone1, and real-OS integration tests (-race)
+        run: go test -race -count=1 -v ./tests/integration/...
 
-  playwright-e2e:
-    name: Playwright Headless Chromium E2E
+  godog-bdd:
+    name: Tier 3 — Godog Gherkin BDD Suite (10 features, -race)
     runs-on: ubuntu-24.04
-    needs: [web, go-unit-arch-race]
+    needs: [web]
     timeout-minutes: 30
     steps:
       - name: Checkout repository
@@ -172,6 +181,60 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
+
+      - name: Download built web dist bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+
+      - name: Install PostgreSQL 18, Valkey (dual allkeys-lru + noeviction), and Nginx
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release nginx openssl zip unzip
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-18
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          if apt-cache show valkey-server >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends valkey-server
+          else
+            sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev
+            VALKEY_VER="8.0.2"
+            curl -fsSL "https://github.com/valkey-io/valkey/archive/refs/tags/${VALKEY_VER}.tar.gz" -o /tmp/valkey.tar.gz
+            tar -xzf /tmp/valkey.tar.gz -C /tmp
+            make -C "/tmp/valkey-${VALKEY_VER}" -j"$(nproc)" valkey-server valkey-cli
+            sudo install -m 0755 "/tmp/valkey-${VALKEY_VER}/src/valkey-server" /usr/local/bin/valkey-server
+            sudo install -m 0755 "/tmp/valkey-${VALKEY_VER}/src/valkey-cli" /usr/local/bin/valkey-cli
+            rm -rf /tmp/valkey.tar.gz "/tmp/valkey-${VALKEY_VER}"
+          fi
+          /usr/lib/postgresql/18/bin/initdb --version
+          valkey-server --version
+          nginx -v
+
+      - name: Run Godog BDD scenarios (-race, zero retries)
+        run: go test -race -count=1 -v ./tests/bdd/...
+
+  playwright-e2e:
+    name: Tier 4 — Playwright Headless Chromium E2E (10 specs, retries=0)
+    runs-on: ubuntu-24.04
+    needs: [web, go-unit-arch-race]
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -191,11 +254,11 @@ jobs:
           name: web-dist
           path: web/dist
 
-      - name: Install PostgreSQL 18, Valkey, and headless Chromium dependencies
+      - name: Install PostgreSQL 18, Valkey (dual allkeys-lru + noeviction), and Nginx
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
+          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release nginx openssl zip unzip
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
             https://www.postgresql.org/media/keys/ACCC4CF8.asc
@@ -216,6 +279,9 @@ jobs:
             sudo install -m 0755 "/tmp/valkey-${VALKEY_VER}/src/valkey-cli" /usr/local/bin/valkey-cli
             rm -rf /tmp/valkey.tar.gz "/tmp/valkey-${VALKEY_VER}"
           fi
+          /usr/lib/postgresql/18/bin/initdb --version
+          valkey-server --version
+          nginx -v
 
       - name: Install Playwright E2E dependencies and Chromium
         run: |
@@ -227,8 +293,13 @@ jobs:
             echo "PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=${CHROMIUM_BIN}" >> "$GITHUB_ENV"
           fi
 
+      - name: Typecheck Playwright E2E specs
+        run: pnpm --dir tests/e2e typecheck
+
       - name: Run Playwright headless Chromium E2E suite (retries=0)
-        run: pnpm --dir tests/e2e test
+        env:
+          PLAYWRIGHT_HTML_OPEN: never
+        run: pnpm --dir tests/e2e test --retries=0 --reporter=list,html
 
       - name: Upload Playwright failure diagnostics
         if: failure()
@@ -254,6 +325,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache: true
 
       - name: Download built web dist bundle
         uses: actions/download-artifact@v4
