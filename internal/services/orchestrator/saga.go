@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
@@ -1007,34 +1008,81 @@ func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaSta
 	}
 
 	var probeResp *agentv1.RunHealthProbeResponse
-	probeAttempts, err := o.callNodeWithRetry(ctx, state.TargetNodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
-		r, err := client.RunHealthProbe(rpcCtx, &agentv1.RunHealthProbeRequest{
-			AppId:                 p.AppID,
-			ProbeType:             probeType,
-			Url:                   probe.URL,
-			Host:                  probeHost,
-			Port:                  probePort,
-			Path:                  probe.Path,
-			ExpectedStatusCode:    probe.ExpectedStatusCode,
-			ExpectedBodySubstring: probe.ExpectedBodySubstring,
-			Command:               probe.Command,
-			TimeoutMs:             probe.TimeoutMS,
-			Headers:               probe.Headers,
-		})
-		if err != nil {
-			return err
+	const startupGraceMinMS int32 = 5000
+	const startupGraceMaxMS int32 = 60000
+	const startupPollInterval = 500 * time.Millisecond
+
+	graceEnabled := probe.TimeoutMS >= startupGraceMinMS
+	var deadline time.Time
+	perAttemptTimeoutMS := probe.TimeoutMS
+	if graceEnabled {
+		graceMS := probe.TimeoutMS
+		if graceMS > startupGraceMaxMS {
+			graceMS = startupGraceMaxMS
 		}
-		if !r.GetHealthy() {
-			return MarkNonRetryable(fmt.Errorf("readiness probe unhealthy (status=%d): %s", r.GetStatusCode(), r.GetMessage()))
+		deadline = o.clock.Now().Add(time.Duration(graceMS) * time.Millisecond)
+		if perAttemptTimeoutMS > startupGraceMinMS {
+			perAttemptTimeoutMS = startupGraceMinMS
 		}
-		probeResp = r
-		return nil
-	})
-	if probeAttempts > attempts {
-		attempts = probeAttempts
 	}
-	if err != nil {
-		return nil, attempts, err
+
+	for {
+		var latestResp *agentv1.RunHealthProbeResponse
+		probeAttempts, probeErr := o.callNodeWithRetry(ctx, state.TargetNodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
+			r, err := client.RunHealthProbe(rpcCtx, &agentv1.RunHealthProbeRequest{
+				AppId:                 p.AppID,
+				ProbeType:             probeType,
+				Url:                   probe.URL,
+				Host:                  probeHost,
+				Port:                  probePort,
+				Path:                  probe.Path,
+				ExpectedStatusCode:    probe.ExpectedStatusCode,
+				ExpectedBodySubstring: probe.ExpectedBodySubstring,
+				Command:               probe.Command,
+				TimeoutMs:             perAttemptTimeoutMS,
+				Headers:               probe.Headers,
+			})
+			if err != nil {
+				return err
+			}
+			latestResp = r
+			if !r.GetHealthy() {
+				// While within the startup grace window and the process is not yet listening
+				// (StatusCode == 0, e.g. ECONNREFUSED during runtime boot / DB migrations),
+				// return nil here so the outer loop polls until ready or deadline expires.
+				if graceEnabled && r.GetStatusCode() == 0 && o.clock.Now().Before(deadline) {
+					return nil
+				}
+				return MarkNonRetryable(fmt.Errorf("readiness probe unhealthy (status=%d): %s", r.GetStatusCode(), r.GetMessage()))
+			}
+			return nil
+		})
+		if probeAttempts > attempts {
+			attempts = probeAttempts
+		}
+		if probeErr != nil {
+			return nil, attempts, probeErr
+		}
+		if latestResp != nil && latestResp.GetHealthy() {
+			probeResp = latestResp
+			break
+		}
+		if !graceEnabled || !o.clock.Now().Before(deadline) {
+			status := int32(0)
+			msg := "startup grace deadline exceeded"
+			if latestResp != nil {
+				status = latestResp.GetStatusCode()
+				msg = latestResp.GetMessage()
+			}
+			return nil, attempts, MarkNonRetryable(fmt.Errorf("readiness probe unhealthy (status=%d): %s", status, msg))
+		}
+		timer := time.NewTimer(startupPollInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, attempts, ctx.Err()
+		case <-timer.C:
+		}
 	}
 
 	out, err := json.Marshal(stage7Output{

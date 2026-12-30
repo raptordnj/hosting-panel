@@ -16,6 +16,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 )
 
+const defaultMaxGRPCMsgSize = 512 << 20 // 512 MiB for real application release archives
+
 // AgentDialer opens a gRPC client connection to a managed node-agent daemon.
 type AgentDialer interface {
 	Dial(ctx context.Context, node NodeInfo) (agentv1.NodeAgentServiceClient, func() error, error)
@@ -116,7 +118,11 @@ func (d *GRPCAgentDialer) Dial(ctx context.Context, node NodeInfo) (agentv1.Node
 		return nil, nil, err
 	}
 
-	opts := make([]grpc.DialOption, 0, len(d.extraOptions)+1)
+	opts := make([]grpc.DialOption, 0, len(d.extraOptions)+2)
+	opts = append(opts, grpc.WithDefaultCallOptions(
+		grpc.MaxCallRecvMsgSize(defaultMaxGRPCMsgSize),
+		grpc.MaxCallSendMsgSize(defaultMaxGRPCMsgSize),
+	))
 	opts = append(opts, d.extraOptions...)
 
 	var target string

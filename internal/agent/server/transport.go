@@ -22,6 +22,7 @@ import (
 const (
 	defaultUnixSocketMode      fs.FileMode = 0o660
 	defaultGracefulStopTimeout             = 5 * time.Second
+	defaultMaxGRPCMsgSize                  = 512 << 20 // 512 MiB for real application release archives
 )
 
 // ServerConfig configures Unix domain socket and/or mTLS TCP listeners for AgentServer.
@@ -101,7 +102,9 @@ func ListenAndServe(ctx context.Context, cfg ServerConfig, srv *AgentServer) err
 			closeAllListeners()
 			return err
 		}
-		opts := append([]grpc.ServerOption(nil), cfg.ServerOptions...)
+		opts := make([]grpc.ServerOption, 0, len(cfg.ServerOptions)+2)
+		opts = append(opts, grpc.MaxRecvMsgSize(defaultMaxGRPCMsgSize), grpc.MaxSendMsgSize(defaultMaxGRPCMsgSize))
+		opts = append(opts, cfg.ServerOptions...)
 		grpcSrv := grpc.NewServer(opts...)
 		agentv1.RegisterNodeAgentServiceServer(grpcSrv, srv)
 
@@ -126,7 +129,8 @@ func ListenAndServe(ctx context.Context, cfg ServerConfig, srv *AgentServer) err
 			closeAllListeners()
 			return fmt.Errorf("listen tcp %s: %w", tcpAddr, err)
 		}
-		opts := make([]grpc.ServerOption, 0, len(cfg.ServerOptions)+1)
+		opts := make([]grpc.ServerOption, 0, len(cfg.ServerOptions)+3)
+		opts = append(opts, grpc.MaxRecvMsgSize(defaultMaxGRPCMsgSize), grpc.MaxSendMsgSize(defaultMaxGRPCMsgSize))
 		opts = append(opts, cfg.ServerOptions...)
 		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsCfg)))
 		grpcSrv := grpc.NewServer(opts...)
