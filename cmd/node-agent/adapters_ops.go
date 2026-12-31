@@ -782,7 +782,7 @@ func (dryRunOpsRunner) Run(ctx context.Context, spec ops.CommandSpec) (ops.Comma
 				if i > 0 {
 					b.WriteByte('\n')
 				}
-				fmt.Fprintf(&b, "Id=%s.service\nLoadState=loaded\nActiveState=inactive\nSubState=dead\nMemoryCurrent=0\nMainPID=0\nDescription=%s service\n", svc, svc)
+				fmt.Fprintf(&b, "Id=%s.service\nLoadState=loaded\nUnitFileState=enabled\nActiveState=inactive\nSubState=dead\nCanReload=yes\nMemoryCurrent=0\nMainPID=0\nNRestarts=0\nResult=success\nDescription=%s service\n", svc, svc)
 			}
 			return ops.CommandResult{Stdout: b.String(), ExitCode: 0}, nil
 		}
@@ -1086,6 +1086,7 @@ func (a *securityAdapter) UnbanIP(ctx context.Context, req *agentv1.UnbanIPReque
 type hostServiceAdapter struct {
 	cfg    AgentRuntimeConfig
 	svcMgr *ops.ServiceManager
+	flock  *linux.FlockManager
 }
 
 func serviceStatusToProto(s ops.ServiceStatus) *agentv1.HostServiceInfo {
@@ -1098,8 +1099,15 @@ func serviceStatusToProto(s ops.ServiceStatus) *agentv1.HostServiceInfo {
 		MainPid:            int32(s.MainPID),
 		MemoryCurrentBytes: s.MemoryBytes,
 		UptimeSeconds:      int64(s.Uptime.Seconds()),
-		Enabled:            s.Installed && s.LoadState == "loaded",
+		Enabled:            s.Enabled,
 		Description:        s.Description,
+		Installed:          s.Installed,
+		UnitFileState:      s.UnitFileState,
+		CanReload:          s.CanReload,
+		CanStop:            s.CanStop,
+		ProtectionTier:     s.ProtectionTier,
+		NRestarts:          s.NRestarts,
+		Result:             s.Result,
 	}
 }
 
@@ -1134,8 +1142,19 @@ func (a *hostServiceAdapter) ManageHostService(ctx context.Context, req *agentv1
 		return nil, status.Errorf(codes.InvalidArgument, "unsupported host service action %v", req.GetAction())
 	}
 
+	if a.flock != nil && verb != "" {
+		unlock, err := a.flock.Lock(ctx, a.cfg.LockDir, "host-svc-"+req.GetName())
+		if err != nil {
+			return nil, mapPrimitiveErr(err)
+		}
+		defer func() { _ = unlock() }()
+	}
+
+	var outcome ops.ManageServiceOutcome
 	if verb != "" {
-		if err := a.svcMgr.ManageService(ctx, req.GetName(), verb); err != nil {
+		var err error
+		outcome, err = a.svcMgr.ManageServiceWithOutcome(ctx, req.GetName(), verb)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -1151,14 +1170,21 @@ func (a *hostServiceAdapter) ManageHostService(ctx context.Context, req *agentv1
 	}
 	if svcInfo == nil {
 		svcInfo = &agentv1.HostServiceInfo{
-			Name:     req.GetName(),
-			UnitName: req.GetName() + ".service",
+			Name:           req.GetName(),
+			UnitName:       req.GetName() + ".service",
+			ProtectionTier: ops.ServiceProtectionTier(req.GetName()),
+			CanStop:        !ops.IsProtectedFromStop(req.GetName()),
 		}
 	}
+	svcInfo.Deferred = outcome.Deferred
 
 	msg := "status queried"
 	if verb != "" {
-		msg = fmt.Sprintf("service %s %s completed", req.GetName(), verb)
+		if outcome.Deferred {
+			msg = fmt.Sprintf("service %s %s scheduled", req.GetName(), verb)
+		} else {
+			msg = fmt.Sprintf("service %s %s completed", req.GetName(), verb)
+		}
 	}
 	return &agentv1.ManageHostServiceResponse{
 		Service: svcInfo,

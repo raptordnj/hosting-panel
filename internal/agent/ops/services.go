@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -28,6 +29,14 @@ var (
 	ErrServiceNotAllowed = errors.New("ops: service is not in the allowed host service list")
 	// ErrInvalidServiceAction indicates a systemd lifecycle action is not allowed.
 	ErrInvalidServiceAction = errors.New("ops: unsupported service action")
+	// ErrServiceProtected indicates an anti-lockout guardrail blocked stopping a critical service.
+	ErrServiceProtected = errors.New("ops: anti-lockout forbids stopping critical host service")
+	// ErrServiceNotInstalled indicates the target allowlisted systemd unit is not installed on the host.
+	ErrServiceNotInstalled = errors.New("ops: host service unit is not installed")
+	// ErrServiceActionUnsupported indicates the unit does not support the requested action (e.g. reload on Type=simple).
+	ErrServiceActionUnsupported = errors.New("ops: lifecycle action is not supported by service unit")
+	// ErrServiceCommandFailed indicates a systemd or preflight command failed with a non-zero exit code.
+	ErrServiceCommandFailed = errors.New("ops: service command failed")
 )
 
 var forbiddenShellBinaries = map[string]struct{}{
@@ -311,20 +320,37 @@ func writeFileAtomic(dstPath string, data []byte, perm os.FileMode) error {
 var AllowedHostServices = []string{
 	"nginx",
 	"postgresql",
-	"valkey-server",
-	"redis-server",
+	"hosting-panel-cache",
+	"hosting-panel-queue",
+	"hosting-panel-server",
+	"hosting-panel-orchestrator",
+	"hosting-panel-agent",
+	"hosting-panel-telemetry",
+	"docker",
 	"ssh",
 	"sshd",
+	"valkey-server",
+	"redis-server",
 	"proftpd",
 	"fail2ban",
 	"php8.2-fpm",
 	"php8.3-fpm",
 	"php8.4-fpm",
-	"hosting-panel-server",
-	"hosting-panel-orchestrator",
-	"hosting-panel-agent",
-	"hosting-panel-telemetry",
 }
+
+const (
+	// ServiceTierCore covers critical infrastructure and remote access units protected against in-band stop.
+	ServiceTierCore = "core"
+	// ServiceTierControlPlane covers self-managed Hoist Panel control-plane & ingress units protected against in-band stop.
+	ServiceTierControlPlane = "control_plane"
+	// ServiceTierWorkload covers auxiliary and workload daemons with full lifecycle controls.
+	ServiceTierWorkload = "workload"
+
+	defaultListServicesTimeout   = 5 * time.Second
+	defaultManageServiceTimeout  = 25 * time.Second
+	defaultPreflightTimeout      = 5 * time.Second
+	defaultUmbrellaLookupTimeout = 3 * time.Second
+)
 
 var allowedServiceSet = func() map[string]struct{} {
 	m := make(map[string]struct{}, len(AllowedHostServices))
@@ -341,24 +367,72 @@ var allowedServiceActions = map[string]struct{}{
 	"reload":  {},
 }
 
+// ServiceProtectionTier classifies a host service into core, control_plane, or workload.
+func ServiceProtectionTier(name string) string {
+	switch name {
+	case "ssh", "sshd", "postgresql", "hosting-panel-cache", "hosting-panel-queue":
+		return ServiceTierCore
+	case "hosting-panel-agent", "hosting-panel-server", "nginx":
+		return ServiceTierControlPlane
+	default:
+		return ServiceTierWorkload
+	}
+}
+
+// IsProtectedFromStop reports whether anti-lockout policy forbids stopping name in-band.
+func IsProtectedFromStop(name string) bool {
+	tier := ServiceProtectionTier(name)
+	return tier == ServiceTierCore || tier == ServiceTierControlPlane
+}
+
+func isSelfManagedService(name string) bool {
+	return name == "hosting-panel-agent" || name == "hosting-panel-server"
+}
+
 // ServiceStatus describes the live systemd state of an allowlisted host service.
 type ServiceStatus struct {
-	Name        string
-	Installed   bool
-	LoadState   string
-	ActiveState string
-	SubState    string
-	MemoryBytes uint64
-	Uptime      time.Duration
-	MainPID     int
-	Description string
+	Name           string
+	Installed      bool
+	LoadState      string
+	UnitFileState  string
+	ActiveState    string
+	SubState       string
+	Enabled        bool
+	CanReload      bool
+	CanStop        bool
+	ProtectionTier string
+	MemoryBytes    uint64
+	Uptime         time.Duration
+	MainPID        int
+	NRestarts      uint32
+	Result         string
+	Description    string
+}
+
+// ManageServiceOutcome describes the execution result of a ManageServiceWithOutcome call.
+type ManageServiceOutcome struct {
+	Deferred bool
+}
+
+type listServicesCall struct {
+	done chan struct{}
+	res  []ServiceStatus
+	err  error
 }
 
 // ServiceManager inspects and controls strictly allowlisted host systemd services.
 type ServiceManager struct {
-	Runner          CommandRunner
-	SystemctlBinary string
-	Clock           func() time.Time
+	Runner                  CommandRunner
+	SystemctlBinary         string
+	SystemdRunBinary        string
+	NginxBinary             string
+	Clock                   func() time.Time
+	DeferSelfRestart        bool
+	PreValidateNginx        bool
+	ResolveUmbrellaChildren bool
+
+	listMu   sync.Mutex
+	inflight *listServicesCall
 }
 
 // NewServiceManager creates a ServiceManager with safe defaults.
@@ -367,9 +441,11 @@ func NewServiceManager(runner CommandRunner) *ServiceManager {
 		runner = NewOSCommandRunner()
 	}
 	return &ServiceManager{
-		Runner:          runner,
-		SystemctlBinary: "systemctl",
-		Clock:           time.Now,
+		Runner:           runner,
+		SystemctlBinary:  "systemctl",
+		SystemdRunBinary: "systemd-run",
+		NginxBinary:      "nginx",
+		Clock:            time.Now,
 	}
 }
 
@@ -389,7 +465,18 @@ func ValidateServiceAction(action string) error {
 	return nil
 }
 
+func cloneServiceStatuses(in []ServiceStatus) []ServiceStatus {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]ServiceStatus, len(in))
+	copy(out, in)
+	return out
+}
+
 // ListServices queries systemd for all allowlisted host services via `systemctl show`.
+// Concurrent overlapping calls coalesce in-flight with 0ms cache TTL so burst traffic
+// spawns only one bounded subprocess while sequential reads always query live state.
 func (m *ServiceManager) ListServices(ctx context.Context) ([]ServiceStatus, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -397,7 +484,55 @@ func (m *ServiceManager) ListServices(ctx context.Context) ([]ServiceStatus, err
 	if m.Runner == nil {
 		return nil, ErrMissingRunner
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
+	m.listMu.Lock()
+	if call := m.inflight; call != nil {
+		m.listMu.Unlock()
+		select {
+		case <-call.done:
+			if call.err != nil {
+				return nil, call.err
+			}
+			return cloneServiceStatuses(call.res), nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+
+	call := &listServicesCall{done: make(chan struct{})}
+	m.inflight = call
+	m.listMu.Unlock()
+
+	go func() {
+		execCtx, cancel := context.WithTimeout(context.Background(), defaultListServicesTimeout)
+		defer cancel()
+		svcs, err := m.fetchServices(execCtx)
+
+		m.listMu.Lock()
+		call.res = svcs
+		call.err = err
+		if m.inflight == call {
+			m.inflight = nil
+		}
+		close(call.done)
+		m.listMu.Unlock()
+	}()
+
+	select {
+	case <-call.done:
+		if call.err != nil {
+			return nil, call.err
+		}
+		return cloneServiceStatuses(call.res), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (m *ServiceManager) fetchServices(ctx context.Context) ([]ServiceStatus, error) {
 	bin := m.SystemctlBinary
 	if bin == "" {
 		bin = "systemctl"
@@ -407,14 +542,15 @@ func (m *ServiceManager) ListServices(ctx context.Context) ([]ServiceStatus, err
 	args = append(args,
 		"show",
 		"--no-pager",
-		"--property=Id,LoadState,ActiveState,SubState,MemoryCurrent,ActiveEnterTimestamp,MainPID,Description",
+		"--property=Id,LoadState,UnitFileState,ActiveState,SubState,CanReload,MemoryCurrent,ActiveEnterTimestamp,MainPID,NRestarts,Result,Description",
 		"--",
 	)
 	args = append(args, AllowedHostServices...)
 
 	res, err := m.Runner.Run(ctx, CommandSpec{
-		Binary: bin,
-		Args:   args,
+		Binary:  bin,
+		Args:    args,
+		Timeout: defaultListServicesTimeout,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("systemctl show host services: %w", err)
@@ -425,22 +561,87 @@ func (m *ServiceManager) ListServices(ctx context.Context) ([]ServiceStatus, err
 		now = m.Clock()
 	}
 
-	return parseSystemctlShowServices(res.Stdout, now), nil
+	services := parseSystemctlShowServices(res.Stdout, now)
+	if m.ResolveUmbrellaChildren {
+		m.enrichPostgreSQLUmbrella(ctx, bin, services)
+	}
+	return services, nil
+}
+
+func (m *ServiceManager) enrichPostgreSQLUmbrella(ctx context.Context, bin string, services []ServiceStatus) {
+	pgIdx := -1
+	for i := range services {
+		if services[i].Name == "postgresql" {
+			pgIdx = i
+			break
+		}
+	}
+	if pgIdx < 0 {
+		return
+	}
+	pg := &services[pgIdx]
+	if pg.ActiveState != "active" || pg.SubState != "exited" || pg.MainPID > 0 {
+		return
+	}
+
+	res, err := m.Runner.Run(ctx, CommandSpec{
+		Binary:  bin,
+		Args:    []string{"show", "--no-pager", "--property=ActiveState,MainPID,MemoryCurrent", "--", "postgresql@*.service"},
+		Timeout: defaultUmbrellaLookupTimeout,
+	})
+	if err != nil || strings.TrimSpace(res.Stdout) == "" {
+		return
+	}
+
+	var totalMem uint64
+	var primaryPID int
+	for _, block := range splitParagraphBlocks(res.Stdout) {
+		props := parseKeyValueBlock(block)
+		if strings.TrimSpace(props["ActiveState"]) != "active" {
+			continue
+		}
+		if rawPID := strings.TrimSpace(props["MainPID"]); rawPID != "" && primaryPID == 0 {
+			if parsed, perr := strconv.Atoi(rawPID); perr == nil && parsed > 0 {
+				primaryPID = parsed
+			}
+		}
+		if rawMem := strings.TrimSpace(props["MemoryCurrent"]); rawMem != "" && rawMem != "[not set]" {
+			if parsed, perr := strconv.ParseUint(rawMem, 10, 64); perr == nil && parsed != ^uint64(0) {
+				totalMem += parsed
+			}
+		}
+	}
+	if primaryPID > 0 {
+		pg.MainPID = primaryPID
+	}
+	if totalMem > 0 {
+		pg.MemoryBytes = totalMem
+	}
 }
 
 // ManageService executes an allowlisted lifecycle action on an allowlisted host service.
 func (m *ServiceManager) ManageService(ctx context.Context, name, action string) error {
+	_, err := m.ManageServiceWithOutcome(ctx, name, action)
+	return err
+}
+
+// ManageServiceWithOutcome executes an allowlisted lifecycle action with anti-lockout guards,
+// optional nginx -t preflight, optional detached self-restart scheduling, and typed error mapping.
+func (m *ServiceManager) ManageServiceWithOutcome(ctx context.Context, name, action string) (ManageServiceOutcome, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if m.Runner == nil {
-		return ErrMissingRunner
+		return ManageServiceOutcome{}, ErrMissingRunner
 	}
 	if err := ValidateServiceName(name); err != nil {
-		return err
+		return ManageServiceOutcome{}, err
 	}
 	if err := ValidateServiceAction(action); err != nil {
-		return err
+		return ManageServiceOutcome{}, err
+	}
+	if action == "stop" && IsProtectedFromStop(name) {
+		return ManageServiceOutcome{}, fmt.Errorf("%w: %q cannot be stopped in-band; use restart or out-of-band console", ErrServiceProtected, name)
 	}
 
 	bin := m.SystemctlBinary
@@ -448,27 +649,158 @@ func (m *ServiceManager) ManageService(ctx context.Context, name, action string)
 		bin = "systemctl"
 	}
 
+	if m.PreValidateNginx && name == "nginx" && (action == "reload" || action == "restart") {
+		nginxBin := m.NginxBinary
+		if nginxBin == "" {
+			nginxBin = "nginx"
+		}
+		if _, err := m.Runner.Run(ctx, CommandSpec{
+			Binary:  nginxBin,
+			Args:    []string{"-t"},
+			Timeout: defaultPreflightTimeout,
+		}); err != nil {
+			return ManageServiceOutcome{}, classifyServiceCommandError("nginx", "config-test", err)
+		}
+	}
+
+	if m.DeferSelfRestart && action == "restart" && isSelfManagedService(name) {
+		if err := m.scheduleDeferredRestart(ctx, bin, name); err != nil {
+			return ManageServiceOutcome{}, err
+		}
+		return ManageServiceOutcome{Deferred: true}, nil
+	}
+
 	_, err := m.Runner.Run(ctx, CommandSpec{
-		Binary: bin,
-		Args:   []string{action, "--", name},
+		Binary:  bin,
+		Args:    []string{action, "--", name},
+		Timeout: defaultManageServiceTimeout,
 	})
 	if err != nil {
-		return fmt.Errorf("systemctl %s %s: %w", action, name, err)
+		return ManageServiceOutcome{}, classifyServiceCommandError(name, action, err)
+	}
+	return ManageServiceOutcome{}, nil
+}
+
+func (m *ServiceManager) scheduleDeferredRestart(ctx context.Context, systemctlBin, name string) error {
+	systemdRun := m.SystemdRunBinary
+	if systemdRun == "" {
+		systemdRun = "systemd-run"
+	}
+	systemctlPath := systemctlBin
+	if !filepath.IsAbs(systemctlPath) {
+		if resolved, err := osexec.LookPath(systemctlPath); err == nil && resolved != "" {
+			systemctlPath = resolved
+		} else {
+			systemctlPath = "/usr/bin/systemctl"
+		}
+	}
+
+	now := time.Now()
+	if m.Clock != nil {
+		now = m.Clock()
+	}
+	unitName := fmt.Sprintf("hoist-deferred-restart-%s-%d", name, now.UnixMilli())
+
+	_, err := m.Runner.Run(ctx, CommandSpec{
+		Binary: systemdRun,
+		Args: []string{
+			"--quiet",
+			"--on-active=350ms",
+			"--collect",
+			"--unit=" + unitName,
+			systemctlPath,
+			"restart",
+			"--",
+			name,
+		},
+		Timeout: defaultPreflightTimeout,
+	})
+	if err != nil {
+		// Fallback to non-blocking systemctl if systemd-run is unavailable.
+		if errors.Is(err, osexec.ErrNotFound) {
+			if _, fbErr := m.Runner.Run(ctx, CommandSpec{
+				Binary:  systemctlBin,
+				Args:    []string{"restart", "--no-block", "--", name},
+				Timeout: defaultPreflightTimeout,
+			}); fbErr != nil {
+				return classifyServiceCommandError(name, "restart", fbErr)
+			}
+			return nil
+		}
+		return classifyServiceCommandError(name, "restart", err)
 	}
 	return nil
+}
+
+func classifyServiceCommandError(name, action string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var cmdErr *CommandError
+	if !errors.As(err, &cmdErr) {
+		return fmt.Errorf("systemctl %s %s: %w", action, name, err)
+	}
+	stderr := strings.TrimSpace(cmdErr.Stderr)
+	lower := strings.ToLower(stderr)
+
+	switch {
+	case strings.Contains(lower, "not found") ||
+		strings.Contains(lower, "could not be found") ||
+		strings.Contains(lower, "no such file") ||
+		(cmdErr.ExitCode == 5 && action != "reload"):
+		return fmt.Errorf("%w: host service %q is not installed on this node", ErrServiceNotInstalled, name)
+
+	case strings.Contains(lower, "not applicable") ||
+		strings.Contains(lower, "cannot be reloaded") ||
+		(action == "reload" && cmdErr.ExitCode == 3):
+		return fmt.Errorf("%w: service %q does not support live reload; use restart", ErrServiceActionUnsupported, name)
+
+	default:
+		if stderr != "" {
+			return fmt.Errorf("%w: %s %s failed: %s", ErrServiceCommandFailed, action, name, stderr)
+		}
+		return fmt.Errorf("%w: %s %s exited with status %d", ErrServiceCommandFailed, action, name, cmdErr.ExitCode)
+	}
 }
 
 func parseSystemctlShowServices(output string, now time.Time) []ServiceStatus {
 	rawBlocks := splitParagraphBlocks(output)
 	byName := make(map[string]ServiceStatus, len(rawBlocks))
+	positional := len(rawBlocks) == len(AllowedHostServices)
 
 	for i, block := range rawBlocks {
 		props := parseKeyValueBlock(block)
 		if len(props) == 0 {
 			continue
 		}
-		name := strings.TrimSuffix(strings.TrimSpace(props["Id"]), ".service")
-		if name == "" && i < len(AllowedHostServices) {
+		idName := strings.TrimSuffix(strings.TrimSpace(props["Id"]), ".service")
+		unitFileState := strings.TrimSpace(props["UnitFileState"])
+
+		name := idName
+		if positional {
+			queried := AllowedHostServices[i]
+			// Detect systemd unit aliases (e.g. Debian sshd.service -> Id=ssh.service) so
+			// the alias does not clobber the primary unit entry or show as duplicate active.
+			if idName != "" && idName != queried {
+				if _, knownTarget := allowedServiceSet[idName]; knownTarget {
+					byName[queried] = ServiceStatus{
+						Name:           queried,
+						Installed:      false,
+						LoadState:      "not-found",
+						UnitFileState:  "alias",
+						ActiveState:    "inactive",
+						SubState:       "dead",
+						Enabled:        false,
+						CanReload:      false,
+						CanStop:        false,
+						ProtectionTier: ServiceProtectionTier(queried),
+						Description:    fmt.Sprintf("Alias for %s.service", idName),
+					}
+					continue
+				}
+			}
+			name = queried
+		} else if name == "" && i < len(AllowedHostServices) {
 			name = AllowedHostServices[i]
 		}
 		if _, ok := allowedServiceSet[name]; !ok {
@@ -478,6 +810,27 @@ func parseSystemctlShowServices(output string, now time.Time) []ServiceStatus {
 		loadState := strings.TrimSpace(props["LoadState"])
 		activeState := strings.TrimSpace(props["ActiveState"])
 		subState := strings.TrimSpace(props["SubState"])
+		installed := loadState != "" && loadState != "not-found" && unitFileState != "alias"
+
+		var enabled bool
+		if unitFileState != "" {
+			switch unitFileState {
+			case "enabled", "enabled-runtime", "static", "indirect":
+				enabled = installed
+			default:
+				enabled = false
+			}
+		} else {
+			enabled = installed && loadState == "loaded"
+		}
+
+		rawCanReload := strings.TrimSpace(props["CanReload"])
+		var canReload bool
+		if rawCanReload != "" {
+			canReload = installed && strings.EqualFold(rawCanReload, "yes")
+		} else {
+			canReload = installed
+		}
 
 		var memBytes uint64
 		if rawMem := strings.TrimSpace(props["MemoryCurrent"]); rawMem != "" && rawMem != "[not set]" {
@@ -493,6 +846,13 @@ func parseSystemctlShowServices(output string, now time.Time) []ServiceStatus {
 			}
 		}
 
+		var nRestarts uint32
+		if rawRestarts := strings.TrimSpace(props["NRestarts"]); rawRestarts != "" {
+			if parsed, err := strconv.ParseUint(rawRestarts, 10, 32); err == nil {
+				nRestarts = uint32(parsed)
+			}
+		}
+
 		var uptime time.Duration
 		if activeState == "active" {
 			if ts, ok := parseSystemdTimestamp(props["ActiveEnterTimestamp"]); ok {
@@ -503,15 +863,22 @@ func parseSystemctlShowServices(output string, now time.Time) []ServiceStatus {
 		}
 
 		byName[name] = ServiceStatus{
-			Name:        name,
-			Installed:   loadState != "" && loadState != "not-found",
-			LoadState:   loadState,
-			ActiveState: activeState,
-			SubState:    subState,
-			MemoryBytes: memBytes,
-			Uptime:      uptime,
-			MainPID:     pid,
-			Description: strings.TrimSpace(props["Description"]),
+			Name:           name,
+			Installed:      installed,
+			LoadState:      loadState,
+			UnitFileState:  unitFileState,
+			ActiveState:    activeState,
+			SubState:       subState,
+			Enabled:        enabled,
+			CanReload:      canReload,
+			CanStop:        installed && !IsProtectedFromStop(name),
+			ProtectionTier: ServiceProtectionTier(name),
+			MemoryBytes:    memBytes,
+			Uptime:         uptime,
+			MainPID:        pid,
+			NRestarts:      nRestarts,
+			Result:         strings.TrimSpace(props["Result"]),
+			Description:    strings.TrimSpace(props["Description"]),
 		}
 	}
 
@@ -522,11 +889,15 @@ func parseSystemctlShowServices(output string, now time.Time) []ServiceStatus {
 			services = append(services, st)
 		} else {
 			services = append(services, ServiceStatus{
-				Name:        svc,
-				Installed:   false,
-				LoadState:   "not-found",
-				ActiveState: "inactive",
-				SubState:    "dead",
+				Name:           svc,
+				Installed:      false,
+				LoadState:      "not-found",
+				ActiveState:    "inactive",
+				SubState:       "dead",
+				Enabled:        false,
+				CanReload:      false,
+				CanStop:        false,
+				ProtectionTier: ServiceProtectionTier(svc),
 			})
 		}
 	}

@@ -23,9 +23,9 @@ Feature: Security, Firewall Anti-Lockout, Host Services, 2FA TOTP, API Tokens, a
     When the out-of-scope tenant and an unauthenticated caller probe site security rules for "sec-app"
     Then every out-of-scope site security probe returns HTTP 404 and every unauthenticated probe returns HTTP 401
 
-  Scenario: Host services lists 15 allowlisted services with no-store and blocks unlisted restarts
+  Scenario: Host services lists 18 allowlisted services with no-store and blocks unlisted restarts
     When I query the primary node host services and fail2ban status
-    Then the host services response returns HTTP 200, Cache-Control no-store, and exactly 15 allowlisted services
+    Then the host services response returns HTTP 200, Cache-Control no-store, and exactly 18 allowlisted services
     And fail2ban status returns HTTP 200, Cache-Control no-store, available true, and jail "sshd"
     When I attempt to restart unlisted host service "evil-unlisted-svc"
     Then the unlisted host service restart is rejected with HTTP 400 and Cache-Control no-store

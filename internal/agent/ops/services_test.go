@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -206,16 +208,29 @@ func TestServiceManager_ManageService_AllowlistEnforcement(t *testing.T) {
 	runner := &mockRunner{}
 	mgr := NewServiceManager(runner)
 
+	if len(AllowedHostServices) != 18 {
+		t.Fatalf("expected 18 allowlisted host services, got %d", len(AllowedHostServices))
+	}
+
+	expectedCalls := 0
 	for _, svc := range AllowedHostServices {
 		for _, act := range []string{"start", "stop", "restart", "reload"} {
-			if err := mgr.ManageService(context.Background(), svc, act); err != nil {
+			err := mgr.ManageService(context.Background(), svc, act)
+			if act == "stop" && IsProtectedFromStop(svc) {
+				if !errors.Is(err, ErrServiceProtected) {
+					t.Fatalf("ManageService(%q, stop) expected ErrServiceProtected, got %v", svc, err)
+				}
+				continue
+			}
+			if err != nil {
 				t.Fatalf("ManageService(%q, %q) unexpected error: %v", svc, act, err)
 			}
+			expectedCalls++
 		}
 	}
 
-	if len(runner.calls) != len(AllowedHostServices)*4 {
-		t.Fatalf("recorded %d calls, want %d", len(runner.calls), len(AllowedHostServices)*4)
+	if len(runner.calls) != expectedCalls {
+		t.Fatalf("recorded %d calls, want %d", len(runner.calls), expectedCalls)
 	}
 	first := runner.calls[0].Spec
 	if first.Binary != "systemctl" || strings.Join(first.Args, " ") != "start -- nginx" {
@@ -224,7 +239,6 @@ func TestServiceManager_ManageService_AllowlistEnforcement(t *testing.T) {
 
 	rejectedServices := []string{
 		"",
-		"docker",
 		"systemd-journald",
 		"networking",
 		"nginx.service",
@@ -247,4 +261,223 @@ func TestServiceManager_ManageService_AllowlistEnforcement(t *testing.T) {
 			t.Fatalf("action %q: got %v, want ErrInvalidServiceAction", act, err)
 		}
 	}
+}
+
+func TestServiceManager_HardeningUnitFileStateAliasCapabilitiesAndSingleflight(t *testing.T) {
+	// 1. UnitFileState=disabled -> Enabled=false even when LoadState=loaded; sshd alias does not clobber ssh; CanReload & CanStop parsed.
+	blocks := make([]string, 0, len(AllowedHostServices))
+	for _, svc := range AllowedHostServices {
+		switch svc {
+		case "nginx":
+			blocks = append(blocks, strings.Join([]string{
+				"Id=nginx.service", "LoadState=loaded", "UnitFileState=enabled",
+				"ActiveState=active", "SubState=running", "CanReload=yes",
+				"MemoryCurrent=10485760", "MainPID=700", "NRestarts=0", "Result=success",
+				"Description=Nginx",
+			}, "\n"))
+		case "valkey-server":
+			blocks = append(blocks, strings.Join([]string{
+				"Id=valkey-server.service", "LoadState=loaded", "UnitFileState=disabled",
+				"ActiveState=failed", "SubState=failed", "CanReload=no",
+				"MemoryCurrent=0", "MainPID=0", "NRestarts=5", "Result=start-limit-hit",
+				"Description=Valkey",
+			}, "\n"))
+		case "ssh":
+			blocks = append(blocks, strings.Join([]string{
+				"Id=ssh.service", "LoadState=loaded", "UnitFileState=enabled",
+				"ActiveState=active", "SubState=running", "CanReload=yes",
+				"MemoryCurrent=4096000", "MainPID=730", "NRestarts=0", "Result=success",
+				"Description=OpenBSD SSH",
+			}, "\n"))
+		case "sshd":
+			// On Debian, querying sshd returns Id=ssh.service (alias)
+			blocks = append(blocks, strings.Join([]string{
+				"Id=ssh.service", "LoadState=loaded", "UnitFileState=enabled",
+				"ActiveState=active", "SubState=running", "CanReload=yes",
+				"MemoryCurrent=4096000", "MainPID=730", "NRestarts=0", "Result=success",
+				"Description=OpenBSD SSH",
+			}, "\n"))
+		case "hosting-panel-telemetry":
+			blocks = append(blocks, strings.Join([]string{
+				"Id=hosting-panel-telemetry.service", "LoadState=loaded", "UnitFileState=enabled",
+				"ActiveState=active", "SubState=running", "CanReload=no",
+				"MemoryCurrent=25000000", "MainPID=810", "NRestarts=1", "Result=success",
+				"Description=Telemetry",
+			}, "\n"))
+		default:
+			blocks = append(blocks, strings.Join([]string{
+				"Id=" + svc + ".service", "LoadState=not-found", "UnitFileState=",
+				"ActiveState=inactive", "SubState=dead", "CanReload=no",
+				"MemoryCurrent=[not set]", "MainPID=0", "NRestarts=0", "Result=success",
+			}, "\n"))
+		}
+	}
+	showOut := strings.Join(blocks, "\n\n")
+
+	var runCount atomic.Int32
+	gate := make(chan struct{})
+	firstStarted := make(chan struct{}, 1)
+	runner := &mockRunner{
+		handler: func(ctx context.Context, spec CommandSpec) (CommandResult, error) {
+			if spec.Timeout <= 0 {
+				t.Errorf("ListServices must set CommandSpec.Timeout > 0")
+			}
+			n := runCount.Add(1)
+			if n == 1 {
+				select {
+				case firstStarted <- struct{}{}:
+				default:
+				}
+				<-gate
+			}
+			return CommandResult{Stdout: showOut}, nil
+		},
+	}
+
+	mgr := NewServiceManager(runner)
+
+	// 20 concurrent overlapping calls MUST coalesce into 1 Runner.Run invocation!
+	const conc = 20
+	var wg sync.WaitGroup
+	errs := make(chan error, conc)
+	results := make([][]ServiceStatus, conc)
+	for i := 0; i < conc; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			svcs, err := mgr.ListServices(context.Background())
+			if err != nil {
+				errs <- err
+				return
+			}
+			results[idx] = svcs
+		}(i)
+	}
+	<-firstStarted
+	time.Sleep(25 * time.Millisecond)
+	close(gate)
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent ListServices error: %v", err)
+	}
+	if got := runCount.Load(); got != 1 {
+		t.Fatalf("expected 20 concurrent ListServices calls to coalesce into 1 subprocess, got %d", got)
+	}
+
+	// Sequential second call MUST NOT be cached (0ms TTL -> invokes Runner.Run a 2nd time).
+	svcs, err := mgr.ListServices(context.Background())
+	if err != nil {
+		t.Fatalf("second sequential ListServices: %v", err)
+	}
+	if got := runCount.Load(); got != 2 {
+		t.Fatalf("expected sequential ListServices to execute fresh (runCount=2), got %d", got)
+	}
+
+	byName := make(map[string]ServiceStatus, len(svcs))
+	for _, s := range svcs {
+		byName[s.Name] = s
+	}
+
+	if byName["valkey-server"].Enabled {
+		t.Fatalf("disabled valkey-server MUST report Enabled=false, got true")
+	}
+	if byName["valkey-server"].NRestarts != 5 || byName["valkey-server"].Result != "start-limit-hit" {
+		t.Fatalf("unexpected valkey-server restarts/result: %+v", byName["valkey-server"])
+	}
+	if !byName["ssh"].Installed || byName["ssh"].ActiveState != "active" || byName["ssh"].CanStop {
+		t.Fatalf("unexpected ssh status: %+v", byName["ssh"])
+	}
+	if byName["sshd"].Installed || byName["sshd"].UnitFileState != "alias" {
+		t.Fatalf("expected sshd Debian alias to be marked Installed=false UnitFileState=alias, got %+v", byName["sshd"])
+	}
+	if byName["hosting-panel-telemetry"].CanReload || !byName["hosting-panel-telemetry"].CanStop {
+		t.Fatalf("unexpected telemetry capabilities: %+v", byName["hosting-panel-telemetry"])
+	}
+	if !byName["nginx"].CanReload || byName["nginx"].CanStop || byName["nginx"].ProtectionTier != "control_plane" {
+		t.Fatalf("unexpected nginx capabilities: %+v", byName["nginx"])
+	}
+}
+
+func TestServiceManager_DeferredSelfRestartNginxPreflightAndErrorClassification(t *testing.T) {
+	t.Run("deferred self-restart schedules systemd-run for node-agent and panel-server", func(t *testing.T) {
+		var seen CommandSpec
+		runner := &mockRunner{
+			handler: func(_ context.Context, spec CommandSpec) (CommandResult, error) {
+				seen = spec
+				return CommandResult{ExitCode: 0}, nil
+			},
+		}
+		mgr := NewServiceManager(runner)
+		mgr.DeferSelfRestart = true
+		mgr.SystemctlBinary = "/usr/bin/systemctl"
+		mgr.SystemdRunBinary = "/usr/bin/systemd-run"
+
+		outcome, err := mgr.ManageServiceWithOutcome(context.Background(), "hosting-panel-agent", "restart")
+		if err != nil {
+			t.Fatalf("ManageServiceWithOutcome: %v", err)
+		}
+		if !outcome.Deferred {
+			t.Fatalf("expected Deferred=true for hosting-panel-agent restart")
+		}
+		if seen.Binary != "/usr/bin/systemd-run" {
+			t.Fatalf("expected systemd-run binary, got %q", seen.Binary)
+		}
+		joined := strings.Join(seen.Args, " ")
+		if !strings.Contains(joined, "--on-active=350ms") || !strings.Contains(joined, "/usr/bin/systemctl restart -- hosting-panel-agent") {
+			t.Fatalf("unexpected systemd-run args: %q", joined)
+		}
+	})
+
+	t.Run("nginx pre-validation blocks reload on invalid config", func(t *testing.T) {
+		var calls []string
+		runner := &mockRunner{
+			handler: func(_ context.Context, spec CommandSpec) (CommandResult, error) {
+				calls = append(calls, spec.Binary+" "+strings.Join(spec.Args, " "))
+				if spec.Binary == "nginx" {
+					return CommandResult{ExitCode: 1, Stderr: "nginx: configuration file test failed"}, &CommandError{
+						Binary: "nginx", ExitCode: 1, Stderr: "nginx: configuration file test failed",
+					}
+				}
+				return CommandResult{}, nil
+			},
+		}
+		mgr := NewServiceManager(runner)
+		mgr.PreValidateNginx = true
+
+		err := mgr.ManageService(context.Background(), "nginx", "reload")
+		if !errors.Is(err, ErrServiceCommandFailed) {
+			t.Fatalf("expected ErrServiceCommandFailed when nginx -t fails, got %v", err)
+		}
+		if len(calls) != 1 || calls[0] != "nginx -t" {
+			t.Fatalf("expected only nginx -t call, got %v", calls)
+		}
+	})
+
+	t.Run("systemctl CommandError maps to typed NotInstalled and ActionUnsupported", func(t *testing.T) {
+		runner := &mockRunner{
+			handler: func(_ context.Context, spec CommandSpec) (CommandResult, error) {
+				unit := spec.Args[len(spec.Args)-1]
+				if unit == "hosting-panel-telemetry" && spec.Args[0] == "reload" {
+					return CommandResult{ExitCode: 3, Stderr: "Job type reload is not applicable for unit hosting-panel-telemetry.service."}, &CommandError{
+						Binary: "systemctl", ExitCode: 3, Stderr: "Job type reload is not applicable for unit hosting-panel-telemetry.service.",
+					}
+				}
+				if unit == "php8.2-fpm" {
+					return CommandResult{ExitCode: 5, Stderr: "Unit php8.2-fpm.service not found."}, &CommandError{
+						Binary: "systemctl", ExitCode: 5, Stderr: "Unit php8.2-fpm.service not found.",
+					}
+				}
+				return CommandResult{}, nil
+			},
+		}
+		mgr := NewServiceManager(runner)
+
+		if err := mgr.ManageService(context.Background(), "hosting-panel-telemetry", "reload"); !errors.Is(err, ErrServiceActionUnsupported) {
+			t.Fatalf("expected ErrServiceActionUnsupported, got %v", err)
+		}
+		if err := mgr.ManageService(context.Background(), "php8.2-fpm", "start"); !errors.Is(err, ErrServiceNotInstalled) {
+			t.Fatalf("expected ErrServiceNotInstalled, got %v", err)
+		}
+	})
 }

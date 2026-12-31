@@ -283,6 +283,13 @@ func TestHTTPAllEndpointsAuthRBACNoStoreAndFlows(t *testing.T) {
 	}
 	assertNoStore(t, rrManage, "POST manage service")
 
+	// Protected stop must return 403 Forbidden with anti-lockout detail + Cache-Control: no-store.
+	rrStopProtected := doReq(mux, "POST", "/api/v1/nodes/node-1/services/nginx/stop", "", admin)
+	if rrStopProtected.Code != http.StatusForbidden || !strings.Contains(rrStopProtected.Body.String(), "anti-lockout") {
+		t.Fatalf("POST stop protected service: expected 403 anti-lockout, got %d body=%s", rrStopProtected.Code, rrStopProtected.Body.String())
+	}
+	assertNoStore(t, rrStopProtected, "POST stop protected service")
+
 	// Reject unknown JSON field fail-closed (400 RFC 9457).
 	rrBadJSON := doReq(mux, "POST", "/api/v1/nodes/node-1/fail2ban/unban", `{"jail":"sshd","ip":"1.2.3.4","extra":1}`, admin)
 	if rrBadJSON.Code != http.StatusBadRequest || !strings.Contains(rrBadJSON.Header().Get("Content-Type"), "application/problem+json") {

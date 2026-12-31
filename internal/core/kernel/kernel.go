@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -980,11 +981,23 @@ func (k *Kernel) defaultCoreHealthCheck(ctx context.Context) (map[string]string,
 	if err := queue.VerifyValkeyPolicy(ctx, k.queueRedis, queue.PolicyNoEviction); err != nil {
 		return nil, fmt.Errorf("queue valkey policy check failed: %v", err)
 	}
-	return map[string]string{
+	checks := map[string]string{
 		"postgres":     "ok",
 		"cache_valkey": queue.PolicyAllKeysLRU,
 		"queue_valkey": queue.PolicyNoEviction,
-	}, nil
+	}
+	if sockPath := strings.TrimSpace(k.cfg.AgentSocketPath); sockPath != "" {
+		if fi, statErr := os.Stat(sockPath); statErr == nil && fi.Mode()&os.ModeSocket != 0 {
+			conn, dialErr := net.DialTimeout("unix", sockPath, 150*time.Millisecond)
+			if dialErr == nil {
+				_ = conn.Close()
+				checks["local_agent_socket"] = "ok"
+			} else {
+				checks["local_agent_socket"] = "unreachable"
+			}
+		}
+	}
+	return checks, nil
 }
 
 // ValidateConfig validates required storage URLs and enforces Dual Valkey distinct-server isolation.

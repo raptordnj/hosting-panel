@@ -1133,7 +1133,7 @@ func TestIntegration_Security_Firewall_Fail2Ban_SiteRules_HostServices_2FA_Token
 		assertNoStore(t, hdr, "DELETE site rule")
 	}
 
-	// 4. Host Services (15 allowlisted services, non-allowlisted action rejected 400, no-store).
+	// 4. Host Services (18 allowlisted services, non-allowlisted action rejected 400, no-store).
 	st, hdr, body = doJSON(t, h.replicaAURL, h.adminSess, http.MethodGet, nodeBase+"/services", nil)
 	if st != http.StatusOK {
 		t.Fatalf("GET services status=%d body=%s", st, string(body))
@@ -1143,8 +1143,8 @@ func TestIntegration_Security_Firewall_Fail2Ban_SiteRules_HostServices_2FA_Token
 	if err := json.Unmarshal(body, &svcStatus); err != nil {
 		t.Fatalf("decode host services: %v", err)
 	}
-	if len(svcStatus.Services) != 15 {
-		t.Fatalf("expected 15 allowlisted host services, got %d", len(svcStatus.Services))
+	if len(svcStatus.Services) != 18 {
+		t.Fatalf("expected 18 allowlisted host services, got %d", len(svcStatus.Services))
 	}
 
 	st, hdr, body = doJSON(t, h.replicaAURL, h.adminSess, http.MethodPost, nodeBase+"/services/evil-unlisted-svc/restart", nil)

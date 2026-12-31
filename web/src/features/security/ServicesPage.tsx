@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Clock,
   Cpu,
@@ -8,6 +8,7 @@ import {
   RotateCw,
   Search,
   Server,
+  ShieldCheck,
   Square,
   Zap,
 } from 'lucide-react';
@@ -24,10 +25,11 @@ import {
   useToast,
 } from '../../components/ui';
 import { api } from '../../lib/api';
-import { queryKeys, useApiMutation } from '../../lib/queryClient';
+import { queryKeys } from '../../lib/queryClient';
 import {
   securityApi,
   securityQueryKeys,
+  type HostService,
   type HostServiceAction,
 } from './securityApi';
 
@@ -55,11 +57,26 @@ function formatUptime(seconds: number): string {
   return `${s}s`;
 }
 
+function isServiceInstalled(svc: HostService): boolean {
+  return svc.installed ?? svc.load_state !== 'not-found';
+}
+
+function isServiceProtectedStop(svc: HostService): boolean {
+  return (
+    svc.can_stop === false ||
+    svc.protection_tier === 'core' ||
+    svc.protection_tier === 'control_plane'
+  );
+}
+
 export function ServicesPage() {
   const toast = useToast();
+  const queryClient = useQueryClient();
 
   const [selectedNodeId, setSelectedNodeId] = useState('');
   const [search, setSearch] = useState('');
+  const [viewMode, setViewMode] = useState<'installed' | 'all'>('installed');
+  const [pendingActions, setPendingActions] = useState<Record<string, HostServiceAction | undefined>>({});
   const [actionError, setActionError] = useState<unknown>(null);
 
   const nodesQuery = useQuery({
@@ -75,44 +92,64 @@ export function ServicesPage() {
     }
   }, [selectedNodeId, nodes]);
 
-  // Live systemd services are strictly no-store
+  // Live systemd services are strictly no-store; poll adaptively while tab is visible
   const servicesQuery = useQuery({
     queryKey: securityQueryKeys.services(selectedNodeId),
     queryFn: () => securityApi.listHostServices(selectedNodeId),
     enabled: Boolean(selectedNodeId),
     staleTime: 0,
     gcTime: 0,
+    refetchInterval: 10_000,
+    refetchIntervalInBackground: false,
   });
 
-  const manageMutation = useApiMutation({
-    mutationFn: ({ service, action }: { service: string; action: HostServiceAction }) =>
-      securityApi.manageHostService(selectedNodeId, service, action),
-    invalidateKeys: () => [securityQueryKeys.services(selectedNodeId)],
-    onSuccess: (res, vars) => {
+  const triggerServiceAction = async (service: string, action: HostServiceAction) => {
+    if (!selectedNodeId) return;
+    setActionError(null);
+    setPendingActions((prev) => ({ ...prev, [service]: action }));
+    try {
+      const res = await securityApi.manageHostService(selectedNodeId, service, action);
       setActionError(null);
       toast.success(
-        `Service ${vars.action} succeeded`,
-        res.message || `${vars.service} (${vars.action}) completed`,
+        res.service?.deferred ? `Service ${action} scheduled` : `Service ${action} succeeded`,
+        res.message || `${service} (${action}) completed`,
       );
-    },
-    onError: (err) => setActionError(err),
-  });
+      await queryClient.invalidateQueries({ queryKey: securityQueryKeys.services(selectedNodeId) });
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setPendingActions((prev) => {
+        const next = { ...prev };
+        delete next[service];
+        return next;
+      });
+    }
+  };
 
   const allServices = servicesQuery.data?.services ?? [];
 
+  const installedServices = useMemo(
+    () => allServices.filter((svc) => isServiceInstalled(svc)),
+    [allServices],
+  );
+
   const filteredServices = useMemo(() => {
+    const base =
+      viewMode === 'installed' && installedServices.length > 0 ? installedServices : allServices;
     const q = search.trim().toLowerCase();
-    if (!q) return allServices;
-    return allServices.filter(
+    if (!q) return base;
+    return base.filter(
       (svc) =>
         svc.name.toLowerCase().includes(q) ||
         svc.unit_name.toLowerCase().includes(q) ||
         (svc.description ?? '').toLowerCase().includes(q),
     );
-  }, [allServices, search]);
+  }, [allServices, installedServices, viewMode, search]);
 
-  const activeCount = allServices.filter((s) => s.active_state === 'active').length;
-  const inactiveCount = allServices.length - activeCount;
+  const activeCount = installedServices.filter((s) => s.active_state === 'active').length;
+  const attentionCount = installedServices.filter(
+    (s) => s.active_state === 'failed' || (s.enabled && s.active_state !== 'active'),
+  ).length;
 
   return (
     <div className="space-y-6">
@@ -128,6 +165,37 @@ export function ServicesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {allServices.length > 0 && (
+            <div
+              role="group"
+              aria-label="Service visibility filter"
+              className="inline-flex h-9 items-center rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] p-0.5 text-xs"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('installed')}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  viewMode === 'installed'
+                    ? 'bg-[var(--hp-elevated)] text-[var(--hp-text-strong)] shadow-xs'
+                    : 'text-[var(--hp-text-secondary)] hover:text-[var(--hp-text-strong)]'
+                }`}
+              >
+                Installed ({installedServices.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('all')}
+                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                  viewMode === 'all'
+                    ? 'bg-[var(--hp-elevated)] text-[var(--hp-text-strong)] shadow-xs'
+                    : 'text-[var(--hp-text-secondary)] hover:text-[var(--hp-text-strong)]'
+                }`}
+              >
+                All ({allServices.length})
+              </button>
+            </div>
+          )}
+
           <div className="relative">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--hp-text-muted)]"
@@ -206,7 +274,7 @@ export function ServicesPage() {
               Stopped / Attention
             </div>
             <div className="mt-1 font-mono text-xl font-semibold text-[var(--hp-text-strong)]">
-              {inactiveCount}
+              {attentionCount}
             </div>
           </Card>
         </div>
@@ -246,28 +314,45 @@ export function ServicesPage() {
       ) : (
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {filteredServices.map((svc) => {
-            const isMutatingThis =
-              manageMutation.isPending && manageMutation.variables?.service === svc.name;
-            const pendingAction = isMutatingThis ? manageMutation.variables?.action : null;
-
-            const triggerAction = (action: HostServiceAction) => {
-              setActionError(null);
-              manageMutation.mutate({ service: svc.name, action });
-            };
+            const pendingAction = pendingActions[svc.name] ?? null;
+            const isMutatingThis = pendingAction !== null;
+            const installed = isServiceInstalled(svc);
+            const protectedStop = isServiceProtectedStop(svc);
+            const canReload = svc.can_reload ?? installed;
+            const canStart = installed && svc.active_state !== 'active';
+            const canStop = installed && !protectedStop && svc.active_state !== 'inactive';
+            const canRestart = installed;
 
             return (
               <Card key={svc.name} interactive className="flex flex-col justify-between">
                 <div>
                   <CardHeader
-                    title={<span className="font-mono">{svc.name}</span>}
+                    title={
+                      <span className="inline-flex items-center gap-1.5 font-mono">
+                        <span>{svc.name}</span>
+                        {protectedStop && installed && (
+                          <span
+                            title="Protected by anti-lockout policy (in-band Stop disabled)"
+                            className="inline-flex items-center gap-0.5 rounded-full border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 font-sans text-[10px] font-medium text-sky-500"
+                          >
+                            <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
+                            Protected
+                          </span>
+                        )}
+                      </span>
+                    }
                     description={svc.description || svc.unit_name}
                     badge={
                       <StatusBadge
-                        status={svc.active_state}
+                        status={installed ? svc.active_state : 'inactive'}
                         label={
-                          svc.sub_state && svc.sub_state !== svc.active_state
-                            ? `${svc.active_state} (${svc.sub_state})`
-                            : svc.active_state
+                          !installed
+                            ? svc.unit_file_state === 'alias'
+                              ? 'alias'
+                              : 'not installed'
+                            : svc.sub_state && svc.sub_state !== svc.active_state
+                              ? `${svc.active_state} (${svc.sub_state})`
+                              : svc.active_state
                         }
                       />
                     }
@@ -316,10 +401,11 @@ export function ServicesPage() {
                       variant="secondary"
                       size="xs"
                       loading={pendingAction === 'start'}
-                      disabled={isMutatingThis}
+                      disabled={isMutatingThis || !canStart}
+                      title={!installed ? 'Service is not installed' : svc.active_state === 'active' ? 'Service is already running' : undefined}
                       leftIcon={<Play className="h-3 w-3 text-emerald-500" aria-hidden="true" />}
                       aria-label={`Start ${svc.name}`}
-                      onClick={() => triggerAction('start')}
+                      onClick={() => void triggerServiceAction(svc.name, 'start')}
                     >
                       Start
                     </Button>
@@ -327,10 +413,19 @@ export function ServicesPage() {
                       variant="danger"
                       size="xs"
                       loading={pendingAction === 'stop'}
-                      disabled={isMutatingThis}
+                      disabled={isMutatingThis || !canStop}
+                      title={
+                        !installed
+                          ? 'Service is not installed'
+                          : protectedStop
+                            ? 'Protected by anti-lockout policy; use Restart or console'
+                            : svc.active_state === 'inactive'
+                              ? 'Service is already stopped'
+                              : undefined
+                      }
                       leftIcon={<Square className="h-3 w-3" aria-hidden="true" />}
                       aria-label={`Stop ${svc.name}`}
-                      onClick={() => triggerAction('stop')}
+                      onClick={() => void triggerServiceAction(svc.name, 'stop')}
                     >
                       Stop
                     </Button>
@@ -338,10 +433,11 @@ export function ServicesPage() {
                       variant="secondary"
                       size="xs"
                       loading={pendingAction === 'restart'}
-                      disabled={isMutatingThis}
+                      disabled={isMutatingThis || !canRestart}
+                      title={!installed ? 'Service is not installed' : undefined}
                       leftIcon={<RotateCw className="h-3 w-3" aria-hidden="true" />}
                       aria-label={`Restart ${svc.name}`}
-                      onClick={() => triggerAction('restart')}
+                      onClick={() => void triggerServiceAction(svc.name, 'restart')}
                     >
                       Restart
                     </Button>
@@ -349,10 +445,17 @@ export function ServicesPage() {
                       variant="outline"
                       size="xs"
                       loading={pendingAction === 'reload'}
-                      disabled={isMutatingThis}
+                      disabled={isMutatingThis || !canReload}
+                      title={
+                        !installed
+                          ? 'Service is not installed'
+                          : !canReload
+                            ? 'Unit does not support live reload; use Restart'
+                            : undefined
+                      }
                       leftIcon={<Zap className="h-3 w-3" aria-hidden="true" />}
                       aria-label={`Reload ${svc.name}`}
-                      onClick={() => triggerAction('reload')}
+                      onClick={() => void triggerServiceAction(svc.name, 'reload')}
                     >
                       Reload
                     </Button>

@@ -349,6 +349,11 @@ func BuildServer(cfg AgentRuntimeConfig) (*server.AgentServer, error) {
 	backupMgr := ops.NewBackupManager()
 	secMgr := ops.NewSecurityManager(opsCmdRunner)
 	svcMgr := ops.NewServiceManager(opsCmdRunner)
+	if !c.DryRunOS && c.OpsRunner == nil {
+		svcMgr.DeferSelfRestart = true
+		svcMgr.PreValidateNginx = true
+		svcMgr.ResolveUmbrellaChildren = true
+	}
 
 	accAdapter := newAccessAdapter(c, sshMgr, ftpMgr, ptyMgr, flockMgr)
 
@@ -429,6 +434,7 @@ func BuildServer(cfg AgentRuntimeConfig) (*server.AgentServer, error) {
 		Services: &hostServiceAdapter{
 			cfg:    c,
 			svcMgr: svcMgr,
+			flock:  flockMgr,
 		},
 	}
 

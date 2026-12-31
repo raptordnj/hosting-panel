@@ -382,36 +382,67 @@ describe('Security & Services Views', () => {
     });
   });
 
-  it('ServicesPage displays live systemd host services and invokes Start/Stop/Restart/Reload', async () => {
+  it('ServicesPage enforces capability guards, isolates per-service pending state, and filters uninstalled units cleanly', async () => {
     const user = userEvent.setup();
     let services: HostService[] = [
       {
         name: 'nginx',
         unit_name: 'nginx.service',
         load_state: 'loaded',
+        unit_file_state: 'enabled',
         active_state: 'active',
         sub_state: 'running',
         main_pid: 1024,
         memory_current_bytes: 64 * 1024 * 1024,
         uptime_seconds: 90061, // 1d 1h 1m
         enabled: true,
+        installed: true,
+        can_reload: true,
+        can_stop: false,
+        protection_tier: 'control_plane',
         description: 'A high performance web server',
       },
       {
-        name: 'postgresql',
-        unit_name: 'postgresql.service',
+        name: 'fail2ban',
+        unit_name: 'fail2ban.service',
         load_state: 'loaded',
+        unit_file_state: 'enabled',
+        active_state: 'active',
+        sub_state: 'running',
+        main_pid: 2048,
+        memory_current_bytes: 12 * 1024 * 1024,
+        uptime_seconds: 3600,
+        enabled: true,
+        installed: true,
+        can_reload: false,
+        can_stop: true,
+        protection_tier: 'workload',
+        description: 'Fail2Ban Service',
+      },
+      {
+        name: 'php8.2-fpm',
+        unit_name: 'php8.2-fpm.service',
+        load_state: 'not-found',
+        unit_file_state: '',
         active_state: 'inactive',
         sub_state: 'dead',
         main_pid: 0,
         memory_current_bytes: 0,
         uptime_seconds: 0,
-        enabled: true,
-        description: 'PostgreSQL RDBMS',
+        enabled: false,
+        installed: false,
+        can_reload: false,
+        can_stop: false,
+        protection_tier: 'workload',
+        description: 'PHP 8.2 FastCGI Process Manager',
       },
     ];
 
     const calls: string[] = [];
+    const resolvers: { nginx: (() => void) | null; fail2ban: (() => void) | null } = {
+      nginx: null,
+      fail2ban: null,
+    };
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input);
@@ -430,6 +461,16 @@ describe('Security & Services Views', () => {
         expect(init?.cache).toBe('no-store');
         const [, svcName, action] = match;
         calls.push(`${svcName}:${action}`);
+        if (svcName === 'nginx' && action === 'reload' && resolvers.nginx === null) {
+          await new Promise<void>((resolve) => {
+            resolvers.nginx = resolve;
+          });
+        }
+        if (svcName === 'fail2ban' && action === 'restart' && resolvers.fail2ban === null) {
+          await new Promise<void>((resolve) => {
+            resolvers.fail2ban = resolve;
+          });
+        }
         services = services.map((s) =>
           s.name === svcName
             ? {
@@ -453,20 +494,51 @@ describe('Security & Services Views', () => {
     expect(await screen.findByText('nginx')).toBeInTheDocument();
     expect(screen.getByText('64 MB')).toBeInTheDocument();
     expect(screen.getByText('1d 1h 1m')).toBeInTheDocument();
-    expect(screen.getByText('postgresql')).toBeInTheDocument();
+    expect(screen.getByText('fail2ban')).toBeInTheDocument();
 
+    // Uninstalled php8.2-fpm is hidden in default Installed view and must NOT inflate Stopped / Attention (0).
+    expect(screen.queryByText('php8.2-fpm')).not.toBeInTheDocument();
+    expect(screen.getByText('Allowlisted Services').parentElement).toHaveTextContent('3');
+    expect(screen.getByText('Stopped / Attention').parentElement).toHaveTextContent('0');
+
+    // Capability guards: nginx Stop is disabled (protected control_plane) & Start is disabled (active).
+    expect(screen.getByRole('button', { name: /^stop nginx$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^start nginx$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^reload nginx$/i })).toBeEnabled();
+    // fail2ban Reload is disabled (can_reload=false) while Stop is enabled (workload).
+    expect(screen.getByRole('button', { name: /^reload fail2ban$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^stop fail2ban$/i })).toBeEnabled();
+
+    // Concurrent mutations on nginx + fail2ban must keep BOTH cards locked independently (zero clobbering).
     await user.click(screen.getByRole('button', { name: /^reload nginx$/i }));
-    await user.click(screen.getByRole('button', { name: /^restart nginx$/i }));
-    await user.click(screen.getByRole('button', { name: /^start postgresql$/i }));
-    await user.click(screen.getByRole('button', { name: /^stop nginx$/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /^restart nginx$/i })).toBeDisabled();
+    });
+    await user.click(screen.getByRole('button', { name: /^restart fail2ban$/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /^stop fail2ban$/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^restart nginx$/i })).toBeDisabled();
+    });
+    resolvers.nginx?.();
+    resolvers.fail2ban?.();
 
     await waitFor(() => {
-      expect(calls).toEqual([
-        'nginx:reload',
-        'nginx:restart',
-        'postgresql:start',
-        'nginx:stop',
-      ]);
+      expect(screen.getByRole('button', { name: /^reload nginx$/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /^stop fail2ban$/i })).toBeEnabled();
     });
+
+    // Stopping workload service fail2ban succeeds cleanly.
+    await user.click(screen.getByRole('button', { name: /^stop fail2ban$/i }));
+    await waitFor(() => {
+      expect(calls).toEqual(['nginx:reload', 'fail2ban:restart', 'fail2ban:stop']);
+    });
+
+    // Switching view filter to All (3) reveals uninstalled php8.2-fpm with all action buttons disabled.
+    await user.click(screen.getByRole('button', { name: /^all \(3\)$/i }));
+    expect(await screen.findByText('php8.2-fpm')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^start php8\.2-fpm$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^stop php8\.2-fpm$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^restart php8\.2-fpm$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^reload php8\.2-fpm$/i })).toBeDisabled();
   });
 });

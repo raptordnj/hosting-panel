@@ -80,6 +80,7 @@ type fakeAgent struct {
 	unbanResp        *agentv1.UnbanIPResponse
 	hostServicesResp *agentv1.ListHostServicesResponse
 	manageSvcResp    *agentv1.ManageHostServiceResponse
+	manageSvcErr     error
 }
 
 func (f *fakeAgent) ApplyFirewallRule(_ context.Context, _ string, req *agentv1.ApplyFirewallRuleRequest) (*agentv1.ApplyFirewallRuleResponse, error) {
@@ -169,6 +170,9 @@ func (f *fakeAgent) ManageHostService(_ context.Context, _ string, req *agentv1.
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.manageSvcCalls = append(f.manageSvcCalls, req)
+	if f.manageSvcErr != nil {
+		return nil, f.manageSvcErr
+	}
 	if f.manageSvcResp != nil {
 		return f.manageSvcResp, nil
 	}
@@ -553,22 +557,41 @@ func TestFail2BanAndHostServicesRBACValidationAndAudit(t *testing.T) {
 		t.Fatalf("HostServices MUST NEVER be cached: expected 2 agent calls, got %d", env.agent.listSvcCalls)
 	}
 
-	// Host services manage validation (forbid non-allowlisted services and disallowed actions).
+	// Host services manage validation (forbid non-allowlisted services, disallowed actions, and protected stops).
 	if _, err := env.svc.ManageHostService(ctx, admin, "node-1", "systemd-journald", "restart"); !errors.Is(err, security.ErrInvalidInput) {
 		t.Fatalf("expected non-allowlisted service rejected, got %v", err)
 	}
 	if _, err := env.svc.ManageHostService(ctx, admin, "node-1", "nginx", "enable"); !errors.Is(err, security.ErrInvalidInput) {
 		t.Fatalf("expected unsupported service action rejected, got %v", err)
 	}
+	// Newly allowlisted core infrastructure services are accepted.
+	for _, svcName := range []string{"docker", "hosting-panel-cache", "hosting-panel-queue"} {
+		if _, err := env.svc.ManageHostService(ctx, admin, "node-1", svcName, "restart"); err != nil {
+			t.Fatalf("expected %s to be allowlisted for restart, got %v", svcName, err)
+		}
+	}
+	// Protected Tier 0/1 services must fail closed with ErrForbidden on stop.
+	for _, protected := range []string{"nginx", "postgresql", "ssh", "hosting-panel-agent", "hosting-panel-server", "hosting-panel-cache", "hosting-panel-queue"} {
+		if _, err := env.svc.ManageHostService(ctx, admin, "node-1", protected, "stop"); !errors.Is(err, security.ErrForbidden) {
+			t.Fatalf("expected ErrForbidden stopping protected service %q, got %v", protected, err)
+		}
+	}
+	// Workload Tier 2 service supports all 4 actions cleanly.
 	for _, action := range []string{"start", "stop", "restart", "reload"} {
-		res, err := env.svc.ManageHostService(ctx, admin, "node-1", "nginx", action)
+		res, err := env.svc.ManageHostService(ctx, admin, "node-1", "fail2ban", action)
 		if err != nil || res.Action != action {
-			t.Fatalf("ManageHostService(%s) failed: %+v err=%v", action, res, err)
+			t.Fatalf("ManageHostService(fail2ban, %s) failed: %+v err=%v", action, res, err)
 		}
 		if evt, ok := env.audit.last(); !ok || evt.Action != "security.host_service."+action {
 			t.Fatalf("expected audit action security.host_service.%s, got %+v", action, evt)
 		}
 	}
+	// FailedPrecondition from node-agent (e.g. reload not applicable) maps to ErrConflict (409), never opaque 500.
+	env.agent.manageSvcErr = status.Error(codes.FailedPrecondition, "service hosting-panel-telemetry does not support live reload; use restart")
+	if _, err := env.svc.ManageHostService(ctx, admin, "node-1", "hosting-panel-telemetry", "reload"); !errors.Is(err, security.ErrConflict) {
+		t.Fatalf("expected FailedPrecondition -> ErrConflict, got %v", err)
+	}
+	env.agent.manageSvcErr = nil
 }
 
 // --- 3. Per-Site Security Rules Tests (4-Scope 404 IDOR + Encryption + Masking + Cache) ---

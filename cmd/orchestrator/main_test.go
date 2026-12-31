@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -49,7 +50,11 @@ func startTestPostgres(t *testing.T) (*pgxpool.Pool, string) {
 	_ = ln.Close()
 
 	dataDir := filepath.Join(t.TempDir(), "pgdata")
-	sockDir := t.TempDir()
+	sockDir, err := os.MkdirTemp("/tmp", "hp-pg-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp sockDir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
 	logFile := filepath.Join(t.TempDir(), "postgres.log")
 
 	initCmd := exec.Command("initdb", "-D", dataDir, "--no-sync", "-A", "trust", "-U", "postgres")

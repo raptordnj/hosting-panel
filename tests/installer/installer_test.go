@@ -123,6 +123,12 @@ func TestInstallerSecurityAndPolicyInvariants(t *testing.T) {
 		"PrivateTmp=true",
 		"ProtectSystem=strict",
 		"ProtectHome=true",
+		"StartLimitIntervalSec=0",
+		"Restart=always",
+		"RestartSec=1s",
+		"LimitNOFILE=65536",
+		"OOMScoreAdjust=-500",
+		"10-hoist-resilience.conf",
 		"include ${NGINX_MANAGED_DIR}/*.conf;",
 		"setsebool -P httpd_can_network_connect 1",
 	}
@@ -136,6 +142,7 @@ func TestInstallerSecurityAndPolicyInvariants(t *testing.T) {
 		"setenforce 0",
 		"SELINUX=disabled",
 		"SELINUX=permissive",
+		"Requires=postgresql.service",
 	}
 	for _, bad := range forbidden {
 		if strings.Contains(src, bad) {

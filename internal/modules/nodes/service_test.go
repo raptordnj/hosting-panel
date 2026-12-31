@@ -417,6 +417,28 @@ func TestGRPCAgentDialerUnixSocketAndMTLS(t *testing.T) {
 		if resp.GetHostname() != "local-unix-node" {
 			t.Fatalf("expected hostname local-unix-node, got %q", resp.GetHostname())
 		}
+
+		// Second Dial to the same unix node reuses the pooled connection cleanly; Close tears it down.
+		client2, cleanup2, err := dialer.Dial(ctx, nodes.NodeInfo{
+			ID:      "node-unix",
+			Address: "unix://" + sockPath,
+		})
+		if err != nil {
+			t.Fatalf("second Dial(unix): %v", err)
+		}
+		defer func() { _ = cleanup2() }()
+		if dialer.PoolSize() != 1 {
+			t.Fatalf("expected pooled connection reuse (PoolSize=1), got %d", dialer.PoolSize())
+		}
+		if resp2, err := client2.GetHostInfo(ctx, &agentv1.GetHostInfoRequest{}); err != nil || resp2.GetHostname() != "local-unix-node" {
+			t.Fatalf("second GetHostInfo(unix) failed: resp=%+v err=%v", resp2, err)
+		}
+		if err := dialer.Close(); err != nil {
+			t.Fatalf("dialer.Close: %v", err)
+		}
+		if dialer.PoolSize() != 0 {
+			t.Fatalf("expected PoolSize=0 after Close, got %d", dialer.PoolSize())
+		}
 	})
 
 	t.Run("mTLS TCP verifies server cert and presents client cert", func(t *testing.T) {

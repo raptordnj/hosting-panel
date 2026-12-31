@@ -14,6 +14,7 @@ import (
 	"github.com/hosting-panel/hosting-panel/internal/core/fleet"
 	"github.com/hosting-panel/hosting-panel/internal/modules/applications"
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
+	"github.com/hosting-panel/hosting-panel/internal/modules/security"
 	"github.com/hosting-panel/hosting-panel/internal/services/orchestrator"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -337,5 +338,11 @@ func TestAddonAgentOpInvokerAndNodeListerAdapters(t *testing.T) {
 	}
 	if len(listed2) != 2 {
 		t.Fatalf("expected no duplicate local node after enrollment, got %+v", listed2)
+	}
+
+	// 7. securityNodeAgentAdapter maps unknown nodeId to security.ErrNotFound (404), never ErrUnavailable (503).
+	secAgent := newSecurityNodeAgentAdapter(nodesSvc, &stubAgentDialer{})
+	if _, err := secAgent.ListHostServices(ctx, "node_missing_404", &agentv1.ListHostServicesRequest{}); !errors.Is(err, security.ErrNotFound) {
+		t.Fatalf("expected security.ErrNotFound for missing node, got %v", err)
 	}
 }

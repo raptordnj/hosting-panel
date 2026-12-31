@@ -77,6 +77,14 @@ export interface HostService {
   uptime_seconds: number;
   enabled: boolean;
   description?: string;
+  installed?: boolean;
+  unit_file_state?: string;
+  can_reload?: boolean;
+  can_stop?: boolean;
+  protection_tier?: 'core' | 'control_plane' | 'workload' | string;
+  n_restarts?: number;
+  result?: string;
+  deferred?: boolean;
 }
 
 export interface HostServicesStatus {

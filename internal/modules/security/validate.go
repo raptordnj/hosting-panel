@@ -19,23 +19,37 @@ var (
 	digitsOnlyRe      = regexp.MustCompile(`^[0-9]+$`)
 )
 
-// AllowedHostServices mirrors the strict 15-service allowlist enforced by node-agent.
+// AllowedHostServices mirrors the strict 18-service allowlist enforced by node-agent.
 var AllowedHostServices = map[string]struct{}{
 	"nginx":                      {},
 	"postgresql":                 {},
-	"valkey-server":              {},
-	"redis-server":               {},
+	"hosting-panel-cache":        {},
+	"hosting-panel-queue":        {},
+	"hosting-panel-server":       {},
+	"hosting-panel-orchestrator": {},
+	"hosting-panel-agent":        {},
+	"hosting-panel-telemetry":    {},
+	"docker":                     {},
 	"ssh":                        {},
 	"sshd":                       {},
+	"valkey-server":              {},
+	"redis-server":               {},
 	"proftpd":                    {},
 	"fail2ban":                   {},
 	"php8.2-fpm":                 {},
 	"php8.3-fpm":                 {},
 	"php8.4-fpm":                 {},
-	"hosting-panel-server":       {},
-	"hosting-panel-orchestrator": {},
-	"hosting-panel-agent":        {},
-	"hosting-panel-telemetry":    {},
+}
+
+// IsProtectedHostServiceStop reports whether anti-lockout policy forbids stopping name in-band.
+func IsProtectedHostServiceStop(name string) bool {
+	switch name {
+	case "ssh", "sshd", "postgresql", "hosting-panel-cache", "hosting-panel-queue",
+		"hosting-panel-agent", "hosting-panel-server", "nginx":
+		return true
+	default:
+		return false
+	}
 }
 
 func validateResourceID(kind, raw string) (string, error) {

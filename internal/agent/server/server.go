@@ -65,6 +65,7 @@ func mapError(err error) error {
 		errors.Is(err, files.ErrForbiddenMode),
 		errors.Is(err, ops.ErrShellForbidden),
 		errors.Is(err, ops.ErrServiceNotAllowed),
+		errors.Is(err, ops.ErrServiceProtected),
 		errors.Is(err, ops.ErrBackupTarSlip),
 		errors.Is(err, ops.ErrBackupSymlinkEscape),
 		errors.Is(err, os.ErrPermission),
@@ -72,10 +73,11 @@ func mapError(err error) error {
 		errors.Is(err, syscall.EPERM):
 		return status.Error(codes.PermissionDenied, err.Error())
 
-	// NotFound: missing files, trash entries, PTY sessions.
+	// NotFound: missing files, trash entries, PTY sessions, uninstalled host services.
 	case errors.Is(err, files.ErrNotFound),
 		errors.Is(err, files.ErrTrashNotFound),
 		errors.Is(err, access.ErrSessionNotFound),
+		errors.Is(err, ops.ErrServiceNotInstalled),
 		errors.Is(err, os.ErrNotExist):
 		return status.Error(codes.NotFound, err.Error())
 
@@ -96,7 +98,9 @@ func mapError(err error) error {
 		errors.Is(err, ops.ErrUnexpectedPlaintext),
 		errors.Is(err, ops.ErrUnsafeArchiveEntry),
 		errors.Is(err, ops.ErrArchiveLimitExceeded),
-		errors.Is(err, ops.ErrMissingRunner):
+		errors.Is(err, ops.ErrMissingRunner),
+		errors.Is(err, ops.ErrServiceActionUnsupported),
+		errors.Is(err, ops.ErrServiceCommandFailed):
 		return status.Error(codes.FailedPrecondition, err.Error())
 
 	// InvalidArgument: domain validation errors.

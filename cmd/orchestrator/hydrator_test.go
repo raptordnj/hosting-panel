@@ -458,7 +458,12 @@ func TestOrchestratorEndToEndEnvelopeHydrationDynamicNodeLookupAndCustomAppsRoot
 	tempRoot := t.TempDir()
 	customAppsRoot := filepath.Join(tempRoot, "apps-root")
 	secretsDir := filepath.Join(tempRoot, "secrets")
-	sockPath := filepath.Join(tempRoot, "node-agent.sock")
+	sockDir, err := os.MkdirTemp("/tmp", "hp-orch-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp sockDir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sockPath := filepath.Join(sockDir, "node-agent.sock")
 
 	fakeBackend := &validatingTestAgent{
 		appsRoot:   customAppsRoot,

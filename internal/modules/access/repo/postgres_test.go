@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -45,7 +46,11 @@ func startEphemeralPostgres(t *testing.T) *pgxpool.Pool {
 	_ = ln.Close()
 
 	dataDir := filepath.Join(t.TempDir(), "pgdata")
-	sockDir := t.TempDir()
+	sockDir, err := os.MkdirTemp("/tmp", "hp-pg-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp sockDir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
 	logFile := filepath.Join(t.TempDir(), "postgres.log")
 
 	initCmd := exec.Command("initdb", "-D", dataDir, "--no-sync", "-A", "trust", "-U", "postgres")

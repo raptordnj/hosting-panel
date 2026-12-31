@@ -70,6 +70,7 @@ import (
 type App struct {
 	kernel      *kernel.Kernel
 	invalidator *cache.RedisInvalidator
+	agentDialer *nodes.GRPCAgentDialer
 
 	identitySvc     identity.Service
 	tenancySvc      *tenancy.Service
@@ -409,6 +410,7 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 	app := &App{
 		kernel:          k,
 		invalidator:     invalidator,
+		agentDialer:     agentDialer,
 		identitySvc:     identitySvc,
 		tenancySvc:      tenancySvc,
 		nodesSvc:        nodesSvc,
@@ -508,7 +510,13 @@ func (a *App) Security() *security.Service { return a.securitySvc }
 // Close gracefully terminates the microkernel (addons, outbox relay, L1 Pub/Sub subscriber)
 // and closes Valkey and PostgreSQL pools.
 func (a *App) Close(ctx context.Context) error {
-	if a == nil || a.kernel == nil {
+	if a == nil {
+		return nil
+	}
+	if a.agentDialer != nil {
+		_ = a.agentDialer.Close()
+	}
+	if a.kernel == nil {
 		return nil
 	}
 	return a.kernel.Close(ctx)

@@ -1431,7 +1431,12 @@ func TestTransportGuardrails(t *testing.T) {
 
 		deps, _ := newFakeDeps()
 		dualSrv := server.New(deps)
-		sockPath := filepath.Join(t.TempDir(), "dual.sock")
+		shortDir, err := os.MkdirTemp("/tmp", "hp-dual-*")
+		if err != nil {
+			t.Fatalf("MkdirTemp: %v", err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(shortDir) })
+		sockPath := filepath.Join(shortDir, "dual.sock")
 
 		dualCtx, cancel := context.WithCancel(context.Background())
 		defer cancel()

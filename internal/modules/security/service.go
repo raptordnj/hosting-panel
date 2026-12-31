@@ -192,7 +192,7 @@ func mapAgentError(err error) error {
 		return fmt.Errorf("%w: %s", ErrNotFound, st.Message())
 	case codes.PermissionDenied:
 		return fmt.Errorf("%w: %s", ErrForbidden, st.Message())
-	case codes.AlreadyExists:
+	case codes.AlreadyExists, codes.FailedPrecondition:
 		return fmt.Errorf("%w: %s", ErrConflict, st.Message())
 	case codes.Unavailable, codes.DeadlineExceeded:
 		return fmt.Errorf("%w: %s", ErrUnavailable, st.Message())
@@ -542,6 +542,9 @@ func (s *Service) ManageHostService(ctx context.Context, p httpkit.Principal, no
 	if err != nil {
 		return ManageHostServiceResult{}, err
 	}
+	if cleanAction == "stop" && IsProtectedHostServiceStop(cleanService) {
+		return ManageHostServiceResult{}, fmt.Errorf("%w: anti-lockout forbids stopping critical host service %q; use restart or out-of-band console", ErrForbidden, cleanService)
+	}
 	if s.agent == nil {
 		return ManageHostServiceResult{}, fmt.Errorf("%w: node-agent client not configured", ErrUnavailable)
 	}
@@ -588,6 +591,14 @@ func protoToHostService(info *agentv1.HostServiceInfo) HostService {
 		UptimeSeconds:      info.GetUptimeSeconds(),
 		Enabled:            info.GetEnabled(),
 		Description:        info.GetDescription(),
+		Installed:          info.GetInstalled(),
+		UnitFileState:      info.GetUnitFileState(),
+		CanReload:          info.GetCanReload(),
+		CanStop:            info.GetCanStop(),
+		ProtectionTier:     info.GetProtectionTier(),
+		NRestarts:          info.GetNRestarts(),
+		Result:             info.GetResult(),
+		Deferred:           info.GetDeferred(),
 	}
 }
 

@@ -9058,6 +9058,14 @@ type HostServiceInfo struct {
 	UptimeSeconds      int64                  `protobuf:"varint,8,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
 	Enabled            bool                   `protobuf:"varint,9,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	Description        string                 `protobuf:"bytes,10,opt,name=description,proto3" json:"description,omitempty"`
+	Installed          bool                   `protobuf:"varint,11,opt,name=installed,proto3" json:"installed,omitempty"`
+	UnitFileState      string                 `protobuf:"bytes,12,opt,name=unit_file_state,json=unitFileState,proto3" json:"unit_file_state,omitempty"`
+	CanReload          bool                   `protobuf:"varint,13,opt,name=can_reload,json=canReload,proto3" json:"can_reload,omitempty"`
+	CanStop            bool                   `protobuf:"varint,14,opt,name=can_stop,json=canStop,proto3" json:"can_stop,omitempty"`
+	ProtectionTier     string                 `protobuf:"bytes,15,opt,name=protection_tier,json=protectionTier,proto3" json:"protection_tier,omitempty"`
+	NRestarts          uint32                 `protobuf:"varint,16,opt,name=n_restarts,json=nRestarts,proto3" json:"n_restarts,omitempty"`
+	Result             string                 `protobuf:"bytes,17,opt,name=result,proto3" json:"result,omitempty"`
+	Deferred           bool                   `protobuf:"varint,18,opt,name=deferred,proto3" json:"deferred,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -9160,6 +9168,62 @@ func (x *HostServiceInfo) GetDescription() string {
 		return x.Description
 	}
 	return ""
+}
+
+func (x *HostServiceInfo) GetInstalled() bool {
+	if x != nil {
+		return x.Installed
+	}
+	return false
+}
+
+func (x *HostServiceInfo) GetUnitFileState() string {
+	if x != nil {
+		return x.UnitFileState
+	}
+	return ""
+}
+
+func (x *HostServiceInfo) GetCanReload() bool {
+	if x != nil {
+		return x.CanReload
+	}
+	return false
+}
+
+func (x *HostServiceInfo) GetCanStop() bool {
+	if x != nil {
+		return x.CanStop
+	}
+	return false
+}
+
+func (x *HostServiceInfo) GetProtectionTier() string {
+	if x != nil {
+		return x.ProtectionTier
+	}
+	return ""
+}
+
+func (x *HostServiceInfo) GetNRestarts() uint32 {
+	if x != nil {
+		return x.NRestarts
+	}
+	return 0
+}
+
+func (x *HostServiceInfo) GetResult() string {
+	if x != nil {
+		return x.Result
+	}
+	return ""
+}
+
+func (x *HostServiceInfo) GetDeferred() bool {
+	if x != nil {
+		return x.Deferred
+	}
+	return false
 }
 
 type ListHostServicesRequest struct {
@@ -11424,7 +11488,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"ip_address\x18\x02 \x01(\tR\tipAddress\"G\n" +
 	"\x0fUnbanIPResponse\x12\x1a\n" +
 	"\bunbanned\x18\x01 \x01(\bR\bunbanned\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage\"\xd1\x02\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xcd\x04\n" +
 	"\x0fHostServiceInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\tunit_name\x18\x02 \x01(\tR\bunitName\x12\x1d\n" +
@@ -11437,7 +11501,17 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x0euptime_seconds\x18\b \x01(\x03R\ruptimeSeconds\x12\x18\n" +
 	"\aenabled\x18\t \x01(\bR\aenabled\x12 \n" +
 	"\vdescription\x18\n" +
-	" \x01(\tR\vdescription\"\x19\n" +
+	" \x01(\tR\vdescription\x12\x1c\n" +
+	"\tinstalled\x18\v \x01(\bR\tinstalled\x12&\n" +
+	"\x0funit_file_state\x18\f \x01(\tR\runitFileState\x12\x1d\n" +
+	"\n" +
+	"can_reload\x18\r \x01(\bR\tcanReload\x12\x19\n" +
+	"\bcan_stop\x18\x0e \x01(\bR\acanStop\x12'\n" +
+	"\x0fprotection_tier\x18\x0f \x01(\tR\x0eprotectionTier\x12\x1d\n" +
+	"\n" +
+	"n_restarts\x18\x10 \x01(\rR\tnRestarts\x12\x16\n" +
+	"\x06result\x18\x11 \x01(\tR\x06result\x12\x1a\n" +
+	"\bdeferred\x18\x12 \x01(\bR\bdeferred\"\x19\n" +
 	"\x17ListHostServicesRequest\"Q\n" +
 	"\x18ListHostServicesResponse\x125\n" +
 	"\bservices\x18\x01 \x03(\v2\x19.agent.v1.HostServiceInfoR\bservices\"_\n" +

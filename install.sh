@@ -319,6 +319,7 @@ install_system_packages() {
   for unit in redis-server.service redis.service valkey-server.service valkey.service; do
     if systemctl list-unit-files "${unit}" >/dev/null 2>&1; then
       systemctl disable --now "${unit}" >/dev/null 2>&1 || true
+      systemctl reset-failed "${unit}" >/dev/null 2>&1 || true
     fi
   done
 
@@ -425,14 +426,18 @@ setup_dual_valkey() {
 [Unit]
 Description=Hoist Panel L2 Cache Valkey/Redis (allkeys-lru, persistence disabled)
 After=network.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=${PANEL_USER}
 Group=${PANEL_GROUP}
 ExecStart=${KV_BIN} --bind 127.0.0.1 --port 6379 --protected-mode yes --maxmemory 256mb --maxmemory-policy allkeys-lru --save "" --appendonly no --daemonize no
-Restart=on-failure
-RestartSec=3s
+Restart=always
+RestartSec=1s
+TimeoutStopSec=15s
+LimitNOFILE=65536
+OOMScoreAdjust=-400
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -446,14 +451,18 @@ EOF
 [Unit]
 Description=Hoist Panel Durable Queue Valkey/Redis (noeviction, AOF enabled)
 After=network.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 User=${PANEL_USER}
 Group=${PANEL_GROUP}
 ExecStart=${KV_BIN} --bind 127.0.0.1 --port 6380 --protected-mode yes --maxmemory-policy noeviction --appendonly yes --appendfsync everysec --dir ${PANEL_VAR_DIR}/queue-data --daemonize no
-Restart=on-failure
-RestartSec=3s
+Restart=always
+RestartSec=1s
+TimeoutStopSec=15s
+LimitNOFILE=65536
+OOMScoreAdjust=-400
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -681,13 +690,18 @@ EOF
 install_systemd_services() {
   log_info "Installing hardened systemd service units..."
 
+  local systemd_ver backoff_lines=""
+  systemd_ver="$(systemctl --version 2>/dev/null | awk 'NR==1{print $2}' || echo 0)"
+  if [[ "${systemd_ver}" =~ ^[0-9]+$ ]] && (( systemd_ver >= 254 )); then
+    backoff_lines=$'RestartSteps=5\nRestartMaxDelaySec=30s'
+  fi
+
   cat >/etc/systemd/system/hosting-panel-agent.service <<EOF
 [Unit]
 Description=Hoist Panel Privileged Node Agent (Schema-Validated gRPC)
 After=network-online.target nginx.service
 Wants=network-online.target
-StartLimitIntervalSec=60
-StartLimitBurst=5
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -696,8 +710,12 @@ Group=${PANEL_GROUP}
 RuntimeDirectory=hosting-panel
 RuntimeDirectoryMode=0750
 ExecStart=${PANEL_BIN_DIR}/node-agent --unix-socket ${PANEL_SOCKET} --socket-mode 0660 --apps-root /srv/apps --secrets-dir /etc/platform/secrets --nginx-managed-dir ${NGINX_MANAGED_DIR} --nginx-staging-dir ${PANEL_VAR_DIR}/nginx-staging --lock-dir /run/hosting-panel/locks
-Restart=on-failure
-RestartSec=3s
+Restart=always
+RestartSec=1s
+${backoff_lines}
+TimeoutStopSec=15s
+LimitNOFILE=65536
+OOMScoreAdjust=-500
 
 [Install]
 WantedBy=multi-user.target
@@ -707,9 +725,8 @@ EOF
 [Unit]
 Description=Hoist Panel Control Plane Server (Modular Monolith + Embedded SPA)
 After=network-online.target postgresql.service hosting-panel-cache.service hosting-panel-queue.service hosting-panel-agent.service
-Requires=postgresql.service hosting-panel-cache.service hosting-panel-queue.service
-StartLimitIntervalSec=60
-StartLimitBurst=5
+Wants=postgresql.service hosting-panel-cache.service hosting-panel-queue.service hosting-panel-agent.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -718,8 +735,12 @@ Group=${PANEL_GROUP}
 EnvironmentFile=${PANEL_ENV_FILE}
 EnvironmentFile=-${PANEL_BOOTSTRAP_FILE}
 ExecStart=${PANEL_BIN_DIR}/panel-server
-Restart=on-failure
-RestartSec=3s
+Restart=always
+RestartSec=1s
+${backoff_lines}
+TimeoutStopSec=15s
+LimitNOFILE=65536
+OOMScoreAdjust=-500
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -737,9 +758,8 @@ EOF
 [Unit]
 Description=Hoist Panel Fault-Tolerant Deployment Orchestrator
 After=network-online.target postgresql.service hosting-panel-cache.service hosting-panel-queue.service hosting-panel-agent.service hosting-panel-server.service
-Requires=postgresql.service hosting-panel-cache.service hosting-panel-queue.service
-StartLimitIntervalSec=60
-StartLimitBurst=5
+Wants=postgresql.service hosting-panel-cache.service hosting-panel-queue.service hosting-panel-agent.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -748,8 +768,12 @@ Group=${PANEL_GROUP}
 EnvironmentFile=${PANEL_ENV_FILE}
 Environment=HEALTH_ADDR=127.0.0.1:8081
 ExecStart=${PANEL_BIN_DIR}/orchestrator
-Restart=on-failure
-RestartSec=3s
+Restart=always
+RestartSec=1s
+${backoff_lines}
+TimeoutStopSec=15s
+LimitNOFILE=65536
+OOMScoreAdjust=-300
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -767,9 +791,8 @@ EOF
 [Unit]
 Description=Hoist Panel Telemetry & Multi-Channel Alerting Service
 After=network-online.target postgresql.service hosting-panel-queue.service hosting-panel-server.service
-Requires=hosting-panel-queue.service
-StartLimitIntervalSec=60
-StartLimitBurst=5
+Wants=hosting-panel-queue.service postgresql.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -778,8 +801,12 @@ Group=${PANEL_GROUP}
 EnvironmentFile=${PANEL_ENV_FILE}
 Environment=HEALTH_ADDR=127.0.0.1:8082
 ExecStart=${PANEL_BIN_DIR}/telemetry-service
-Restart=on-failure
-RestartSec=3s
+Restart=always
+RestartSec=1s
+${backoff_lines}
+TimeoutStopSec=15s
+LimitNOFILE=65536
+OOMScoreAdjust=-300
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
@@ -791,6 +818,19 @@ RestrictSUIDSGID=true
 [Install]
 WantedBy=multi-user.target
 EOF
+
+  # Ensure core infrastructure daemons auto-recover from OOM kills or unexpected crashes.
+  for infra_unit in nginx.service postgresql.service; do
+    mkdir -p "/etc/systemd/system/${infra_unit}.d"
+    cat >"/etc/systemd/system/${infra_unit}.d/10-hoist-resilience.conf" <<'EOF'
+[Unit]
+StartLimitIntervalSec=0
+
+[Service]
+Restart=on-failure
+RestartSec=2s
+EOF
+  done
 
   systemctl daemon-reload
   systemctl enable \

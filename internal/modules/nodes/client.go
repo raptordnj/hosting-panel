@@ -9,11 +9,15 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 )
 
 const defaultMaxGRPCMsgSize = 512 << 20 // 512 MiB for real application release archives
@@ -33,16 +37,23 @@ type GRPCAgentDialerConfig struct {
 }
 
 // GRPCAgentDialer implements AgentDialer for both local Unix domain sockets (unix:///...)
-// and remote mutually authenticated TLS TCP endpoints (host:port).
+// and remote mutually authenticated TLS TCP endpoints (host:port), pooling one persistent
+// HTTP/2 ClientConn per target endpoint on this dialer instance to prevent per-RPC socket churn.
 type GRPCAgentDialer struct {
 	caPool       *x509.CertPool
 	clientCert   *tls.Certificate
 	extraOptions []grpc.DialOption
+
+	mu     sync.Mutex
+	closed bool
+	conns  map[string]*grpc.ClientConn
 }
 
 // NewGRPCAgentDialer validates any provided mTLS material and builds a reusable GRPCAgentDialer.
 func NewGRPCAgentDialer(cfg GRPCAgentDialerConfig) (*GRPCAgentDialer, error) {
-	d := &GRPCAgentDialer{}
+	d := &GRPCAgentDialer{
+		conns: make(map[string]*grpc.ClientConn),
+	}
 	if len(cfg.ExtraDialOptions) > 0 {
 		d.extraOptions = make([]grpc.DialOption, len(cfg.ExtraDialOptions))
 		copy(d.extraOptions, cfg.ExtraDialOptions)
@@ -118,11 +129,18 @@ func (d *GRPCAgentDialer) Dial(ctx context.Context, node NodeInfo) (agentv1.Node
 		return nil, nil, err
 	}
 
-	opts := make([]grpc.DialOption, 0, len(d.extraOptions)+2)
-	opts = append(opts, grpc.WithDefaultCallOptions(
-		grpc.MaxCallRecvMsgSize(defaultMaxGRPCMsgSize),
-		grpc.MaxCallSendMsgSize(defaultMaxGRPCMsgSize),
-	))
+	opts := make([]grpc.DialOption, 0, len(d.extraOptions)+4)
+	opts = append(opts,
+		grpc.WithDefaultCallOptions(
+			grpc.MaxCallRecvMsgSize(defaultMaxGRPCMsgSize),
+			grpc.MaxCallSendMsgSize(defaultMaxGRPCMsgSize),
+		),
+		grpc.WithKeepaliveParams(keepalive.ClientParameters{
+			Time:                30 * time.Second,
+			Timeout:             10 * time.Second,
+			PermitWithoutStream: false,
+		}),
+	)
 	opts = append(opts, d.extraOptions...)
 
 	var target string
@@ -147,10 +165,61 @@ func (d *GRPCAgentDialer) Dial(ctx context.Context, node NodeInfo) (agentv1.Node
 		opts = append(opts, grpc.WithTransportCredentials(credentials.NewTLS(tlsCfg)))
 	}
 
+	d.mu.Lock()
+	if !d.closed {
+		if existing, ok := d.conns[target]; ok && existing != nil && existing.GetState() != connectivity.Shutdown {
+			d.mu.Unlock()
+			return agentv1.NewNodeAgentServiceClient(existing), func() error { return nil }, nil
+		}
+	}
+	d.mu.Unlock()
+
 	conn, err := grpc.NewClient(target, opts...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("nodes: dial agent %q: %w", node.Address, err)
 	}
 
-	return agentv1.NewNodeAgentServiceClient(conn), conn.Close, nil
+	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		return agentv1.NewNodeAgentServiceClient(conn), conn.Close, nil
+	}
+	if existing, ok := d.conns[target]; ok && existing != nil && existing.GetState() != connectivity.Shutdown {
+		d.mu.Unlock()
+		_ = conn.Close()
+		return agentv1.NewNodeAgentServiceClient(existing), func() error { return nil }, nil
+	}
+	d.conns[target] = conn
+	d.mu.Unlock()
+
+	return agentv1.NewNodeAgentServiceClient(conn), func() error { return nil }, nil
+}
+
+// PoolSize returns the number of pooled gRPC client connections currently held by this dialer.
+func (d *GRPCAgentDialer) PoolSize() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.conns)
+}
+
+// Close terminates all pooled gRPC client connections held by this dialer.
+func (d *GRPCAgentDialer) Close() error {
+	d.mu.Lock()
+	d.closed = true
+	conns := make([]*grpc.ClientConn, 0, len(d.conns))
+	for k, c := range d.conns {
+		if c != nil {
+			conns = append(conns, c)
+		}
+		delete(d.conns, k)
+	}
+	d.mu.Unlock()
+
+	var firstErr error
+	for _, c := range conns {
+		if err := c.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }

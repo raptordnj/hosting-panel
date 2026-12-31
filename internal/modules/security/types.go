@@ -237,6 +237,14 @@ type HostService struct {
 	UptimeSeconds      int64  `json:"uptime_seconds"`
 	Enabled            bool   `json:"enabled"`
 	Description        string `json:"description,omitempty"`
+	Installed          bool   `json:"installed"`
+	UnitFileState      string `json:"unit_file_state,omitempty"`
+	CanReload          bool   `json:"can_reload"`
+	CanStop            bool   `json:"can_stop"`
+	ProtectionTier     string `json:"protection_tier,omitempty"`
+	NRestarts          uint32 `json:"n_restarts"`
+	Result             string `json:"result,omitempty"`
+	Deferred           bool   `json:"deferred,omitempty"`
 }
 
 // HostServicesStatus represents the live allowlisted host services list for a node.

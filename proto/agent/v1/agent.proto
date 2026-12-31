@@ -1162,6 +1162,14 @@ message HostServiceInfo {
   int64 uptime_seconds = 8;
   bool enabled = 9;
   string description = 10;
+  bool installed = 11;
+  string unit_file_state = 12;
+  bool can_reload = 13;
+  bool can_stop = 14;
+  string protection_tier = 15;
+  uint32 n_restarts = 16;
+  string result = 17;
+  bool deferred = 18;
 }
 
 message ListHostServicesRequest {}

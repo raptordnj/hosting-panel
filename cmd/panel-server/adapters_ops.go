@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"github.com/hosting-panel/hosting-panel/internal/modules/access"
@@ -505,7 +506,7 @@ func (a *securityNodeAgentAdapter) dialNode(ctx context.Context, nodeID string) 
 	nodeInfo, err := a.nodes.GetNode(ctx, nodeID)
 	if err != nil {
 		if errors.Is(err, nodes.ErrNotFound) {
-			return nil, nil, fmt.Errorf("%w: node %q not found", security.ErrUnavailable, nodeID)
+			return nil, nil, fmt.Errorf("%w: node %q not found", security.ErrNotFound, nodeID)
 		}
 		return nil, nil, err
 	}
@@ -566,23 +567,32 @@ func (a *securityNodeAgentAdapter) UnbanIP(ctx context.Context, nodeID string, r
 	return resp, normalizeSecurityRPCErr(err)
 }
 
+const (
+	hostServicesListRPCTimeout   = 8 * time.Second
+	hostServicesManageRPCTimeout = 30 * time.Second
+)
+
 func (a *securityNodeAgentAdapter) ListHostServices(ctx context.Context, nodeID string, req *agentv1.ListHostServicesRequest) (*agentv1.ListHostServicesResponse, error) {
-	client, closeConn, err := a.dialNode(ctx, nodeID)
+	rpcCtx, cancel := context.WithTimeout(ctx, hostServicesListRPCTimeout)
+	defer cancel()
+	client, closeConn, err := a.dialNode(rpcCtx, nodeID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = closeConn() }()
-	resp, err := client.ListHostServices(ctx, req)
+	resp, err := client.ListHostServices(rpcCtx, req)
 	return resp, normalizeSecurityRPCErr(err)
 }
 
 func (a *securityNodeAgentAdapter) ManageHostService(ctx context.Context, nodeID string, req *agentv1.ManageHostServiceRequest) (*agentv1.ManageHostServiceResponse, error) {
-	client, closeConn, err := a.dialNode(ctx, nodeID)
+	rpcCtx, cancel := context.WithTimeout(ctx, hostServicesManageRPCTimeout)
+	defer cancel()
+	client, closeConn, err := a.dialNode(rpcCtx, nodeID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = closeConn() }()
-	resp, err := client.ManageHostService(ctx, req)
+	resp, err := client.ManageHostService(rpcCtx, req)
 	return resp, normalizeSecurityRPCErr(err)
 }
 

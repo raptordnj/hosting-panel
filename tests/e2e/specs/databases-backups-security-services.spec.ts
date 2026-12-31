@@ -362,7 +362,7 @@ test.describe('Managed Databases, Encrypted Backups, Site Security, Server Firew
     ).toBeVisible();
     await expect(page.getByText('sshd', { exact: true })).toBeVisible({ timeout: 15_000 });
 
-    // --- 6. Admin Server -> Services (/services: 15 allowlisted services & live action) ---
+    // --- 6. Admin Server -> Services (/services: 18 allowlisted services & live action) ---
     await primaryNav.getByRole('button', { name: 'Services', exact: true }).click();
     await expect(page).toHaveURL(/\/services$/);
     await expect(page.getByRole('heading', { name: 'Host Services' })).toBeVisible();
@@ -371,7 +371,7 @@ test.describe('Managed Databases, Encrypted Backups, Site Security, Server Firew
     ).toHaveCount(1, { timeout: 15_000 });
     await page.locator('#services-node-selector').selectOption(node.id);
     await expect(page.getByText('Allowlisted Services')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Allowlisted Services').locator('..')).toContainText('15');
+    await expect(page.getByText('Allowlisted Services').locator('..')).toContainText('18');
 
     // Filter to nginx and trigger Reload action
     const filterInput = page.getByLabel('Filter services');
