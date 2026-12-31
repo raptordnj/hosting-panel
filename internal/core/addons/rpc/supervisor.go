@@ -644,7 +644,7 @@ func RenderSystemdUnit(cfg SystemdUnitConfig) (string, error) {
 	}
 	desc := strings.TrimSpace(cfg.Description)
 	if desc == "" {
-		desc = "Hosting Panel Tier-2 Addon: " + cfg.AddonID
+		desc = "Hoist Panel Tier-2 Addon: " + cfg.AddonID
 	}
 	user := strings.TrimSpace(cfg.User)
 	if user == "" {

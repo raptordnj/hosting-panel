@@ -54,7 +54,7 @@ func (a *chaosAddon) Manifest() sdk.AddonManifest {
 		Version:        "1.0.0",
 		Tier:           sdk.TierOutOfProcess,
 		Description:    "Live Tier-2 external addon for full-stack chaos & confinement verification",
-		Author:         "Hosting Panel Tests",
+		Author:         "Hoist Panel Tests",
 		MinCoreVersion: "1.0.0",
 		Capabilities: sdk.CapabilitySpec{
 			DBSchema:    "addon_chaos_ext",

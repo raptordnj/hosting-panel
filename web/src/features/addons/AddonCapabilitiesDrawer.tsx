@@ -187,7 +187,7 @@ export function AddonCapabilitiesDrawer({
             <div>
               <dt className="text-[var(--hp-text-secondary)]">Author</dt>
               <dd className="mt-0.5 font-medium text-[var(--hp-text-strong)]">
-                {resolved.author || 'Hosting Panel'}
+                {resolved.author || 'Hoist Panel'}
               </dd>
             </div>
             <div>
@@ -366,7 +366,7 @@ export function AddonCapabilitiesDrawer({
               <div>
                 <div className="font-semibold text-[var(--hp-text-strong)]">Core Built-in Addon</div>
                 <p className="mt-0.5 leading-relaxed">
-                  Core addons are bundled with the Hosting Panel binary and cannot be uninstalled.
+                  Core addons are bundled with the Hoist Panel binary and cannot be uninstalled.
                 </p>
               </div>
             </div>

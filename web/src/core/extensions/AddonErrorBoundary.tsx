@@ -32,7 +32,7 @@ function sanitizeErrorMessage(error: unknown): string {
 
 /**
  * Dedicated fault-isolation Error Boundary wrapping each individual addon slot contribution.
- * Guarantees that a throwing addon NEVER crashes sibling slots or the host Hosting Panel UI.
+ * Guarantees that a throwing addon NEVER crashes sibling slots or the host Hoist Panel UI.
  */
 export class AddonErrorBoundary extends Component<
   AddonErrorBoundaryProps,

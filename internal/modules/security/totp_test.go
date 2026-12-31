@@ -80,8 +80,8 @@ func TestTOTPSecretGenerationURIAndSkewWindow(t *testing.T) {
 		t.Fatalf("DecodeTOTPSecret failed: len=%d err=%v", len(raw), err)
 	}
 
-	uri := BuildOTPAuthURI("HostingPanel", "admin@example.com", sec1)
-	wantURI := "otpauth://totp/HostingPanel:admin@example.com?secret=" + sec1 + "&issuer=HostingPanel&digits=6&period=30"
+	uri := BuildOTPAuthURI("HoistPanel", "admin@example.com", sec1)
+	wantURI := "otpauth://totp/HoistPanel:admin@example.com?secret=" + sec1 + "&issuer=HoistPanel&digits=6&period=30"
 	if uri != wantURI {
 		t.Fatalf("BuildOTPAuthURI mismatch:\n got: %s\nwant: %s", uri, wantURI)
 	}

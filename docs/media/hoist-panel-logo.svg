@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 96" width="420" height="96" fill="none" role="img" aria-label="Hoist Panel">
+  <defs>
+    <linearGradient id="hp-hero-card" x1="0" y1="0" x2="420" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b1120" />
+      <stop offset="55%" stop-color="#111c36" />
+      <stop offset="100%" stop-color="#181842" />
+    </linearGradient>
+    <linearGradient id="hp-hero-border" x1="0" y1="0" x2="420" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.7" />
+      <stop offset="50%" stop-color="#2563eb" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0.7" />
+    </linearGradient>
+    <linearGradient id="hp-hero-bg" x1="20" y1="16" x2="80" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="55%" stop-color="#142347" />
+      <stop offset="100%" stop-color="#1e1b4b" />
+    </linearGradient>
+    <linearGradient id="hp-hero-pylon" x1="34" y1="26" x2="66" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8fafc" />
+      <stop offset="100%" stop-color="#bae6fd" />
+    </linearGradient>
+    <linearGradient id="hp-hero-chevron" x1="36" y1="62" x2="64" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2563eb" />
+      <stop offset="55%" stop-color="#06b6d4" />
+      <stop offset="100%" stop-color="#67e8f9" />
+    </linearGradient>
+    <linearGradient id="hp-hero-accent-text" x1="198" y1="22" x2="340" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#818cf8" />
+    </linearGradient>
+  </defs>
+
+  <!-- Futuristic dark-slate hero pill container (crisp on both GitHub Light and Dark) -->
+  <rect x="1.5" y="1.5" width="417" height="93" rx="22" fill="url(#hp-hero-card)" stroke="url(#hp-hero-border)" stroke-width="1.5" />
+  <path d="M96 3H324" stroke="#7dd3fc" stroke-opacity="0.35" stroke-width="1.2" stroke-linecap="round" />
+
+  <!-- Subtle futuristic grid accent on right -->
+  <g opacity="0.16" stroke="#38bdf8" stroke-width="1">
+    <path d="M352 20H400M366 34H400M378 48H400M366 62H400M352 76H400" stroke-linecap="round" />
+    <circle cx="352" cy="20" r="2" fill="#38bdf8" />
+    <circle cx="366" cy="34" r="2" fill="#38bdf8" />
+    <circle cx="378" cy="48" r="2" fill="#67e8f9" />
+    <circle cx="366" cy="62" r="2" fill="#38bdf8" />
+    <circle cx="352" cy="76" r="2" fill="#818cf8" />
+  </g>
+
+  <!-- Futuristic Emblem (scaled cleanly at 64x64 inside 16..80) -->
+  <g transform="translate(18, 16)">
+    <rect x="2.5" y="2.5" width="59" height="59" rx="15" fill="url(#hp-hero-bg)" stroke="url(#hp-hero-border)" stroke-width="2" />
+    <path d="M17 5.5H47" stroke="#7dd3fc" stroke-opacity="0.5" stroke-width="1.5" stroke-linecap="round" />
+    <path d="M11 17V13C11 11.9 11.9 11 13 11H17M47 11H51C52.1 11 53 11.9 53 13V17M53 47V51C53 52.1 52.1 53 51 53H47M17 53H13C11.9 53 11 52.1 11 51V47" stroke="#38bdf8" stroke-opacity="0.28" stroke-width="1.35" stroke-linecap="round" />
+    <path d="M16.5 18.5L22.5 14.5V49.5L16.5 46V18.5Z" fill="url(#hp-hero-pylon)" />
+    <path d="M47.5 18.5L41.5 14.5V49.5L47.5 46V18.5Z" fill="url(#hp-hero-pylon)" />
+    <path d="M22.5 38.5L32 27.5L41.5 38.5V44.8L32 34.2L22.5 44.8V38.5Z" fill="url(#hp-hero-chevron)" />
+    <path d="M25.5 29L32 21.8L38.5 29" stroke="#67e8f9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M32 13L35.2 16.5L32 20L28.8 16.5L32 13Z" fill="#e0f2fe" />
+  </g>
+
+  <!-- Wordmark Typography -->
+  <text x="100" y="50" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Inter, sans-serif" font-size="31" font-weight="750" letter-spacing="-0.8" fill="#f8fafc">
+    Hoist <tspan fill="url(#hp-hero-accent-text)">Panel</tspan>
+  </text>
+  <text x="101" y="71" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" font-weight="600" letter-spacing="1.6" fill="#94a3b8">
+    CLOUD CONTROL PLANE
+  </text>
+</svg>

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { KeyRound, Lock, Mail, Server, ShieldCheck } from 'lucide-react';
+import { KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { ApiError, api } from '../../lib/api';
 import { queryKeys, useApiMutation } from '../../lib/queryClient';
 import type { LoginRequest } from '../../lib/types';
+import { HoistLogoMark } from '../../components/BrandLogo';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { ThemeToggle } from '../../components/ui';
 
@@ -81,12 +82,10 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
 
       <main className="w-full max-w-[420px] space-y-6 rounded-2xl border border-[var(--hp-border)] bg-[var(--hp-surface)] p-8 shadow-[var(--hp-shadow-card)] sm:p-10">
         <div className="space-y-3 text-center">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent)]">
-            <Server className="h-5 w-5" aria-hidden="true" />
-          </div>
+          <HoistLogoMark size={48} decorative className="mx-auto drop-shadow-sm" />
           <div className="space-y-1">
             <h1 className="text-xl font-semibold tracking-tight text-[var(--hp-text-strong)]">
-              Hosting Panel
+              Hoist Panel
             </h1>
             <p className="text-sm text-[var(--hp-text-secondary)]">
               Sign in to manage your sites and servers

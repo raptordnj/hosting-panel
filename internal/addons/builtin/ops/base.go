@@ -18,8 +18,8 @@ const (
 	Version = "1.0.0"
 	// MinCoreVersion is the minimum control-plane kernel version required by built-in ops addons.
 	MinCoreVersion = "1.0.0"
-	// Author identifies first-party built-in addons maintained by Hosting Panel Core.
-	Author = "Hosting Panel Core"
+	// Author identifies first-party built-in addons maintained by Hoist Panel Core.
+	Author = "Hoist Panel Core"
 )
 
 // Canonical addon IDs for all 8 built-in Tier-1 operational domains.

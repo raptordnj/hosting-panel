@@ -1027,7 +1027,7 @@ export function generateDryRunPreviews(
     const cpuQuotaPct = Math.max(10, Math.round(draft.cpuMillicores / 10));
     const unitLines = [
       '[Unit]',
-      `Description=Hosting Panel App (${slug} — ${schema.display_name})`,
+      `Description=Hoist Panel App (${slug} — ${schema.display_name})`,
       'After=network-online.target',
       '',
       '[Service]',

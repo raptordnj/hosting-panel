@@ -465,7 +465,7 @@ func normalizeAndValidateCronSpec(spec CronJobSpec) (CronJobSpec, string, string
 	}
 
 	if spec.Description == "" {
-		spec.Description = fmt.Sprintf("Hosting Panel Cron %s (%s)", spec.JobID, spec.AppID)
+		spec.Description = fmt.Sprintf("Hoist Panel Cron %s (%s)", spec.JobID, spec.AppID)
 	}
 	if hasControlChars(spec.Description) {
 		return spec, "", "", fmt.Errorf("%w: description contains control characters", ErrInvalidCronSpec)

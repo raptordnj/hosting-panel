@@ -67,7 +67,7 @@ func DecodeTOTPSecret(secretBase32 string) ([]byte, error) {
 }
 
 // BuildOTPAuthURI constructs a standard otpauth://totp URI matching:
-// otpauth://totp/HostingPanel:<email>?secret=...&issuer=HostingPanel&digits=6&period=30
+// otpauth://totp/HoistPanel:<email>?secret=...&issuer=HoistPanel&digits=6&period=30
 func BuildOTPAuthURI(issuer, account, secretBase32 string) string {
 	iss := strings.TrimSpace(issuer)
 	if iss == "" {

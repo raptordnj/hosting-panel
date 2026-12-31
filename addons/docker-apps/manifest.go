@@ -6,7 +6,7 @@ const (
 	AddonID        = "docker-apps"
 	AddonName      = "Docker Apps"
 	AddonVersion   = "1.0.0"
-	AddonAuthor    = "Hosting Panel"
+	AddonAuthor    = "Hoist Panel"
 	MinCoreVersion = "1.0.0"
 	AddonDBSchema  = "addon_docker_apps"
 )

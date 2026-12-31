@@ -1,4 +1,4 @@
-// Strongly typed API models matching every Hosting Panel backend route.
+// Strongly typed API models matching every Hoist Panel backend route.
 
 // ============================================================================
 // RFC 9457 Problem Details & Generic List Wrappers

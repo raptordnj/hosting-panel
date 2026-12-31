@@ -33,8 +33,8 @@ func (a *referenceAddon) Manifest() sdk.AddonManifest {
 		Name:           "Sample Metrics Addon",
 		Version:        "1.0.0",
 		Tier:           sdk.TierBuiltIn,
-		Description:    "Reference addon satisfying the Hosting Panel Addon SDK contract.",
-		Author:         "Hosting Panel Team",
+		Description:    "Reference addon satisfying the Hoist Panel Addon SDK contract.",
+		Author:         "Hoist Panel Team",
 		MinCoreVersion: "1.0.0",
 		Capabilities: sdk.CapabilitySpec{
 			DBSchema:    "addon_sample_metrics",

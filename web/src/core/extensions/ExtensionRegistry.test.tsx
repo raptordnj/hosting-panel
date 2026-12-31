@@ -215,7 +215,7 @@ describe('ExtensionRegistry, Slot, AddonErrorBoundary, AddonModuleLoader & Schem
     render(
       <QueryClientProvider client={createQueryClient()}>
         <ExtensionRegistryProvider>
-          <div data-testid="core-host-ui">Hosting Panel Alive</div>
+          <div data-testid="core-host-ui">Hoist Panel Alive</div>
           <ManifestReadout />
           <Slot id="dashboard.widgets" />
         </ExtensionRegistryProvider>
@@ -270,7 +270,7 @@ describe('ExtensionRegistry, Slot, AddonErrorBoundary, AddonModuleLoader & Schem
             },
           ]}
         >
-          <header data-testid="host-shell">Hosting Panel Host UI</header>
+          <header data-testid="host-shell">Hoist Panel Host UI</header>
           <Slot id="dashboard.widgets" />
         </ExtensionRegistryProvider>
       </QueryClientProvider>,

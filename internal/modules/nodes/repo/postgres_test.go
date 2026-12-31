@@ -193,7 +193,7 @@ func TestNodesPostgresRepository(t *testing.T) {
 
 	t.Run("DriftReportsRoundTripServiceAndCascadeDelete", func(t *testing.T) {
 		ca, err := nodes.GenerateCA(nodes.CAConfig{
-			CommonName: "Hosting Panel Test CA",
+			CommonName: "Hoist Panel Test CA",
 			Validity:   24 * time.Hour,
 		})
 		if err != nil {

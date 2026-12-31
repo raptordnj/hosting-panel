@@ -23,7 +23,7 @@ func (f *fakeRunner) Run(_ context.Context, spec agentexec.CmdSpec, _ agentexec.
 func sampleUnitSpec() systemd.UnitSpec {
 	return systemd.UnitSpec{
 		UnitName:              "hosting-app_a1b2c3.service",
-		Description:           "Hosting Panel App app_a1b2c3",
+		Description:           "Hoist Panel App app_a1b2c3",
 		User:                  "app_a1b2c3",
 		Group:                 "app_a1b2c3",
 		WorkingDirectory:      "/srv/apps/app_a1b2c3/current",

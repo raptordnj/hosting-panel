@@ -532,7 +532,7 @@ func TestSMTPSinkRealLocalTCPMockServer(t *testing.T) {
 		Port:          port,
 		From:          "alerts@hosting-panel.test",
 		To:            []string{"ops@hosting-panel.test", "oncall@hosting-panel.test"},
-		SubjectPrefix: "[HostingPanel]",
+		SubjectPrefix: "[HoistPanel]",
 		Timeout:       2 * time.Second,
 	})
 	if err != nil {
@@ -561,7 +561,7 @@ func TestSMTPSinkRealLocalTCPMockServer(t *testing.T) {
 	for _, want := range []string{
 		"From: alerts@hosting-panel.test\r\n",
 		"To: ops@hosting-panel.test, oncall@hosting-panel.test\r\n",
-		"Subject: [HostingPanel] [CRITICAL] OOM_KILL: application app-checkout experienced 1 new cgroup OOM kill(s)\r\n",
+		"Subject: [HoistPanel] [CRITICAL] OOM_KILL: application app-checkout experienced 1 new cgroup OOM kill(s)\r\n",
 		"MIME-Version: 1.0\r\n",
 		"Content-Type: text/plain; charset=\"UTF-8\"\r\n",
 		"app-checkout",

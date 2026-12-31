@@ -36,7 +36,7 @@ const (
 	SiteRulesCacheMissTTL = 30 * time.Second
 
 	MaskedCredentialValue = "********"
-	DefaultTOTPIssuer     = "HostingPanel"
+	DefaultTOTPIssuer     = "HoistPanel"
 )
 
 // CacheKeyFirewall returns the deterministic versioned cache key for a node's firewall rules.

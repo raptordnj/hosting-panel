@@ -21,8 +21,8 @@ const (
 	AddonVersion = "1.0.0"
 	// MinCoreVersion is the minimum microkernel version required by built-in runtime addons.
 	MinCoreVersion = "1.0.0"
-	// AddonAuthor identifies first-party built-in addons maintained by the Hosting Panel Core team.
-	AddonAuthor = "Hosting Panel Core"
+	// AddonAuthor identifies first-party built-in addons maintained by the Hoist Panel Core team.
+	AddonAuthor = "Hoist Panel Core"
 )
 
 // Canonical Tier-1 addon IDs for all 7 built-in runtime providers.

@@ -95,7 +95,7 @@ export interface SlotProps<TContext extends SlotContext = SlotContext> {
 }
 
 /**
- * Renders ordered contributions for one of the 8 fixed Hosting Panel UI slots.
+ * Renders ordered contributions for one of the 8 fixed Hoist Panel UI slots.
  * Wraps EVERY individual contribution in its own `<AddonErrorBoundary>` so a single
  * faulty addon never disrupts sibling extensions or the host layout.
  * Renders nothing (`null`) when the slot has zero contributions (zero layout shift).

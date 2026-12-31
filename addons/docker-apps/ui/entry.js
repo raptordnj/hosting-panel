@@ -1,4 +1,4 @@
-// Hosting Panel Tier-2 Docker Apps Addon — Calm Native ESM Micro-Frontend.
+// Hoist Panel Tier-2 Docker Apps Addon — Calm Native ESM Micro-Frontend.
 // Zero external imports, pure React.createElement rendering, inherits --hp-* Light & Dark tokens.
 
 export const ADDON_ID = 'docker-apps';

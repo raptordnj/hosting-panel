@@ -491,12 +491,12 @@ func BuildQueueWorkerUnit(app runtimes.AppContext, release runtimes.ReleaseConte
 	switch mode {
 	case "horizon":
 		unitName = "app-" + shortID + "-horizon.service"
-		desc = fmt.Sprintf("Hosting Panel Laravel Horizon %s", app.Spec.AppID)
+		desc = fmt.Sprintf("Hoist Panel Laravel Horizon %s", app.Spec.AppID)
 		execStart = []string{phpBin, "artisan", "horizon"}
 		execReload = []string{phpBin, "artisan", "horizon:terminate"}
 	case "", "queue", "database", "redis", "sqs":
 		unitName = "app-" + shortID + "-queue.service"
-		desc = fmt.Sprintf("Hosting Panel Laravel Queue Worker %s", app.Spec.AppID)
+		desc = fmt.Sprintf("Hoist Panel Laravel Queue Worker %s", app.Spec.AppID)
 		execStart = []string{phpBin, "artisan", "queue:work", "--sleep=3", "--tries=3", "--max-time=3600"}
 		if queues := app.Spec.Options["laravel_queue_names"]; queues != "" {
 			if err := common.ValidateNoInjection("laravel_queue_names", queues); err != nil {
@@ -567,7 +567,7 @@ func BuildReverbUnit(app runtimes.AppContext, release runtimes.ReleaseContext) (
 
 	return runtimes.ServiceUnitSpec{
 		UnitName:              "app-" + shortID + "-reverb.service",
-		Description:           fmt.Sprintf("Hosting Panel Laravel Reverb WebSocket Server %s", app.Spec.AppID),
+		Description:           fmt.Sprintf("Hoist Panel Laravel Reverb WebSocket Server %s", app.Spec.AppID),
 		ServiceType:           "simple",
 		WorkingDir:            workDir,
 		ExecStart:             execStart,
@@ -705,7 +705,7 @@ func BuildOctaneUnit(app runtimes.AppContext, release runtimes.ReleaseContext) (
 
 	return runtimes.ServiceUnitSpec{
 		UnitName:              "app-" + shortID + "-octane.service",
-		Description:           fmt.Sprintf("Hosting Panel Laravel Octane (%s) %s", server, app.Spec.AppID),
+		Description:           fmt.Sprintf("Hoist Panel Laravel Octane (%s) %s", server, app.Spec.AppID),
 		ServiceType:           "simple",
 		WorkingDir:            workDir,
 		ExecStart:             execStart,
@@ -768,14 +768,14 @@ func BuildSchedulerTimer(app runtimes.AppContext, release runtimes.ReleaseContex
 	timerSpec := TimerUnitSpec{
 		UnitName:           timerUnitName,
 		ServiceUnit:        serviceUnitName,
-		Description:        fmt.Sprintf("Hosting Panel Laravel Scheduler Timer %s", app.Spec.AppID),
+		Description:        fmt.Sprintf("Hoist Panel Laravel Scheduler Timer %s", app.Spec.AppID),
 		OnCalendar:         onCalendar,
 		Persistent:         persistent,
 		RandomizedDelaySec: randDelay,
 	}
 	svcSpec := runtimes.ServiceUnitSpec{
 		UnitName:              serviceUnitName,
-		Description:           fmt.Sprintf("Hosting Panel Laravel Scheduler %s", app.Spec.AppID),
+		Description:           fmt.Sprintf("Hoist Panel Laravel Scheduler %s", app.Spec.AppID),
 		ServiceType:           "oneshot",
 		WorkingDir:            workDir,
 		ExecStart:             execStart,

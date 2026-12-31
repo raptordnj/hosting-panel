@@ -200,7 +200,7 @@ func (s *SlackSink) buildPayload(event AlertEvent) slackPayload {
 			{Title: "Severity", Value: strings.ToLower(sevLabel), Short: true},
 			{Title: "Message", Value: message, Short: false},
 		},
-		Footer: "Hosting Panel Telemetry",
+		Footer: "Hoist Panel Telemetry",
 	}
 	if !event.FiredAt.IsZero() {
 		att.Ts = event.FiredAt.UTC().Unix()

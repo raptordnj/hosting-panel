@@ -91,7 +91,7 @@ func TestInstallerHelpAndDryRunWithoutRoot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("uninstall.sh --dry-run failed: %v\n%s", err, string(out))
 	}
-	if !strings.Contains(string(out), "Hosting Panel Uninstall Dry-Run") {
+	if !strings.Contains(string(out), "Hoist Panel Uninstall Dry-Run") {
 		t.Errorf("unexpected uninstall.sh --dry-run output:\n%s", string(out))
 	}
 }

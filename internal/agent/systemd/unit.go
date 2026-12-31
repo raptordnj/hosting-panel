@@ -53,7 +53,7 @@ func normalizeAndValidateUnitSpec(spec UnitSpec) (UnitSpec, error) {
 		return spec, fmt.Errorf("%w: invalid unit name %q", ErrInvalidUnitSpec, spec.UnitName)
 	}
 	if spec.Description == "" {
-		spec.Description = "Hosting Panel App " + spec.UnitName
+		spec.Description = "Hoist Panel App " + spec.UnitName
 	}
 	if hasControlChars(spec.Description) {
 		return spec, fmt.Errorf("%w: description contains control characters", ErrInvalidUnitSpec)

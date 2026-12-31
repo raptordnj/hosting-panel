@@ -18,7 +18,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 const setupFixture: TOTPSetupResponse = {
   secret: 'MFRGGZDFMZTWQ2LK',
   otpauth_uri:
-    'otpauth://totp/HostingPanel:ops@acme.example?secret=MFRGGZDFMZTWQ2LK&issuer=HostingPanel',
+    'otpauth://totp/HoistPanel:ops@acme.example?secret=MFRGGZDFMZTWQ2LK&issuer=HoistPanel',
   recovery_codes: [
     'REC1-AAAA',
     'REC2-BBBB',

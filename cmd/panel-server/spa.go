@@ -15,7 +15,7 @@ import (
 const (
 	immutableAssetCacheControl = "public, max-age=31536000, immutable"
 	staticRootCacheControl     = "public, max-age=300"
-	missingBundlePlaceholder   = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Hosting Panel UI Unavailable</title></head><body><h1>Hosting Panel UI bundle not built</h1><p>Run <code>make web-build</code> (or <code>make build</code>) to embed the web frontend.</p></body></html>\n"
+	missingBundlePlaceholder   = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Hoist Panel UI Unavailable</title></head><body><h1>Hoist Panel UI bundle not built</h1><p>Run <code>make web-build</code> (or <code>make build</code>) to embed the web frontend.</p></body></html>\n"
 )
 
 type spaHandler struct {

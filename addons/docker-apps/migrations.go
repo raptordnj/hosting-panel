@@ -9,7 +9,7 @@ var _ sdk.MigrationProvider = (*DockerAppsAddon)(nil)
 //
 // All SQL statements are pure, deterministic DDL with zero transaction-control
 // keywords, zero dollar-quoted blocks, zero search_path mutations, and zero
-// cross-schema references so they pass Hosting Panel's strict SQL lexer.
+// cross-schema references so they pass Hoist Panel's strict SQL lexer.
 func (a *DockerAppsAddon) Migrations() []sdk.MigrationSpec {
 	return []sdk.MigrationSpec{
 		{

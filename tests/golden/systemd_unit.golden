@@ -1,5 +1,5 @@
 [Unit]
-Description=Hosting Panel App app_a1b2c3
+Description=Hoist Panel App app_a1b2c3
 After=network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=60

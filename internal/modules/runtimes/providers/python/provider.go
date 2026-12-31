@@ -1107,7 +1107,7 @@ func (p *Provider) ProvisionService(_ context.Context, app runtimes.AppContext, 
 
 	return runtimes.ServiceUnitSpec{
 		UnitName:              serviceUnitName(app.Spec),
-		Description:           fmt.Sprintf("Hosting Panel Python App %s", app.Spec.AppID),
+		Description:           fmt.Sprintf("Hoist Panel Python App %s", app.Spec.AppID),
 		ServiceType:           serviceType,
 		WorkingDir:            workDir,
 		ExecStart:             execStart,
@@ -1179,7 +1179,7 @@ func (p *Provider) BuildWorkerUnitSpec(app runtimes.AppContext, release runtimes
 
 	return runtimes.ServiceUnitSpec{
 		UnitName:              unitName,
-		Description:           fmt.Sprintf("Hosting Panel Python %s Worker %s", strings.ToUpper(wt), app.Spec.AppID),
+		Description:           fmt.Sprintf("Hoist Panel Python %s Worker %s", strings.ToUpper(wt), app.Spec.AppID),
 		ServiceType:           "simple",
 		WorkingDir:            workDir,
 		ExecStart:             execStart,

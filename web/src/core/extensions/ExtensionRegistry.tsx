@@ -180,7 +180,7 @@ export function ExtensionRegistryProvider({
         ) {
           throw err;
         }
-        // Fail-safe degradation: never crash or block the core Hosting Panel UI.
+        // Fail-safe degradation: never crash or block the core Hoist Panel UI.
         return {
           manifest: EMPTY_UI_MANIFEST,
           error: err,

@@ -54,8 +54,8 @@ func newEphemeralCA(t *testing.T) *ephemeralCA {
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
 		Subject: pkix.Name{
-			CommonName:   "Hosting Panel Ephemeral Test CA",
-			Organization: []string{"Hosting Panel Test"},
+			CommonName:   "Hoist Panel Ephemeral Test CA",
+			Organization: []string{"Hoist Panel Test"},
 		},
 		NotBefore:             now.Add(-1 * time.Hour),
 		NotAfter:              now.Add(365 * 24 * time.Hour),

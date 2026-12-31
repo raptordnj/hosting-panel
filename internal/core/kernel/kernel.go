@@ -243,7 +243,7 @@ func WithUnregisterPermissions(fn func(perms ...string)) Option {
 	}
 }
 
-// Kernel is the Hosting Panel microkernel composition root that owns all Phase 1
+// Kernel is the Hoist Panel microkernel composition root that owns all Phase 1
 // platform primitives (PostgreSQL pool with budgets, Dual Valkey isolation, 64-shard
 // TwoTierCache + Pub/Sub invalidation, Transactional Outbox + leader-gated Relay,
 // Telemetry Registry + W3C tracing, API rate limit & bulkhead) and the Phase 2

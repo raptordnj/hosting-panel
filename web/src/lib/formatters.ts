@@ -1,5 +1,5 @@
 /**
- * Human-readable copy formatters for Hosting Panel resources, roles,
+ * Human-readable copy formatters for Hoist Panel resources, roles,
  * deployment policies, and relative timestamps.
  */
 

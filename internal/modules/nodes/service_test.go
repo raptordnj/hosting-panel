@@ -57,7 +57,7 @@ func newTestService(t *testing.T, admins ...string) (*nodes.Service, *nodes.Inte
 	t.Helper()
 	ca, err := nodes.GenerateCA(nodes.CAConfig{
 		CommonName:          "Test Platform Root CA",
-		Organization:        "Hosting Panel Test",
+		Organization:        "Hoist Panel Test",
 		Validity:            24 * time.Hour,
 		DefaultLeafValidity: 12 * time.Hour,
 	})

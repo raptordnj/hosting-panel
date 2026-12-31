@@ -65,11 +65,11 @@ type InternalCA struct {
 func GenerateCA(cfg CAConfig) (*InternalCA, error) {
 	cn := strings.TrimSpace(cfg.CommonName)
 	if cn == "" {
-		cn = "Hosting Panel Internal Root CA"
+		cn = "Hoist Panel Internal Root CA"
 	}
 	org := strings.TrimSpace(cfg.Organization)
 	if org == "" {
-		org = "Hosting Panel"
+		org = "Hoist Panel"
 	}
 	validity := cfg.Validity
 	if validity <= 0 {

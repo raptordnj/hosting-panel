@@ -189,7 +189,7 @@ describe('Security & Services Views', () => {
 
     const setupResp: TOTPSetupResponse = {
       secret: 'JBSWY3DPEHPK3PXP',
-      otpauth_uri: 'otpauth://totp/HostingPanel:admin@example.com?secret=JBSWY3DPEHPK3PXP&issuer=HostingPanel',
+      otpauth_uri: 'otpauth://totp/HoistPanel:admin@example.com?secret=JBSWY3DPEHPK3PXP&issuer=HoistPanel',
       recovery_codes: [
         'AAAA-1111',
         'BBBB-2222',

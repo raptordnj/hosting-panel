@@ -472,7 +472,7 @@ func cmdScaffold(args []string, stdout io.Writer) error {
 	id := fs.String("id", "", "Addon ID (lowercase alphanumeric + hyphens, 2..48 chars)")
 	name := fs.String("name", "", "Human-readable display name")
 	outDir := fs.String("out", "", "Output directory (defaults to ./<id>)")
-	author := fs.String("author", "Hosting Panel Developer", "Author name")
+	author := fs.String("author", "Hoist Panel Developer", "Author name")
 	withDB := fs.Bool("with-db", false, "Declare an isolated addon_<slug> PostgreSQL schema")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -510,7 +510,7 @@ func cmdScaffold(args []string, stdout io.Writer) error {
 		Name:           displayName,
 		Version:        "0.1.0",
 		Tier:           sdk.TierOutOfProcess,
-		Description:    displayName + " Tier-2 out-of-process Hosting Panel addon",
+		Description:    displayName + " Tier-2 out-of-process Hoist Panel addon",
 		Author:         strings.TrimSpace(*author),
 		MinCoreVersion: "1.0.0",
 		Binary:         binName,
@@ -873,7 +873,7 @@ func main() {
 		os.Exit(1)
 	}
 }
-`, id, name, name+" Tier-2 out-of-process Hosting Panel addon", author, dbLine, permRead, permRead, id, id+"-widget", name, permRead, name, id)
+`, id, name, name+" Tier-2 out-of-process Hoist Panel addon", author, dbLine, permRead, permRead, id, id+"-widget", name, permRead, name, id)
 }
 
 func renderScaffoldTestGo(id string) string {
@@ -897,7 +897,7 @@ func TestAddonConformance(t *testing.T) {
 func renderScaffoldReadme(id, name, binName string) string {
 	return fmt.Sprintf(`# %s (`+"`%s`"+`)
 
-Tier-2 out-of-process Hosting Panel addon built with `+"`pkg/sdk`"+` and `+"`pkg/sdk/addonrpc`"+`.
+Tier-2 out-of-process Hoist Panel addon built with `+"`pkg/sdk`"+` and `+"`pkg/sdk/addonrpc`"+`.
 
 ## Build, Sign, Verify & Install
 

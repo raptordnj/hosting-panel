@@ -976,11 +976,11 @@ export class LiveStack {
     );
     fs.writeFileSync(
       path.join(demoGitWorkDir, 'index.html'),
-      '<!doctype html><html><body><h1>Hosting Panel E2E Demo</h1></body></html>\n',
+      '<!doctype html><html><body><h1>Hoist Panel E2E Demo</h1></body></html>\n',
       'utf8',
     );
     execFileSync('git', ['init', '-b', 'main'], { cwd: demoGitWorkDir, stdio: 'pipe' });
-    execFileSync('git', ['config', 'user.name', 'Hosting Panel E2E'], {
+    execFileSync('git', ['config', 'user.name', 'Hoist Panel E2E'], {
       cwd: demoGitWorkDir,
       stdio: 'pipe',
     });

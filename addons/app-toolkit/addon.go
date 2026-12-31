@@ -18,7 +18,7 @@ const (
 	AddonID      = "app-toolkit"
 	AddonName    = "App Toolkit"
 	AddonVersion = "1.0.0"
-	AddonAuthor  = "Hosting Panel"
+	AddonAuthor  = "Hoist Panel"
 )
 
 // AppToolkitAddon implements the flagship Tier-2 external WordPress/Laravel/FleetCart toolkit addon.

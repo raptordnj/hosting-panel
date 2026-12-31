@@ -1180,6 +1180,7 @@ func TestSPAHandler(t *testing.T) {
 		"assets/app.js":   &fstest.MapFile{Data: []byte(jsContent), ModTime: time.Unix(1700000000, 0)},
 		"assets/main.css": &fstest.MapFile{Data: []byte("body{margin:0}"), ModTime: time.Unix(1700000000, 0)},
 		"favicon.ico":     &fstest.MapFile{Data: []byte("ICO"), ModTime: time.Unix(1700000000, 0)},
+		"favicon.svg":     &fstest.MapFile{Data: []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"></svg>`), ModTime: time.Unix(1700000000, 0)},
 	}
 
 	h := NewSPAHandler(bundleFS)
@@ -1211,6 +1212,28 @@ func TestSPAHandler(t *testing.T) {
 		_ = respMiss.Body.Close()
 		assertProblemJSON(t, respMiss, bodyMiss, http.StatusNotFound, "GET /assets/does-not-exist.js")
 		assertNoStoreHeaders(t, respMiss, "GET /assets/does-not-exist.js")
+	})
+
+	t.Run("RootFaviconSVGServedWithSVGContentType", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, "/favicon.svg", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		resp := rec.Result()
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET /favicon.svg: status=%d body=%s", resp.StatusCode, string(body))
+		}
+		if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "image/svg+xml") {
+			t.Fatalf("GET /favicon.svg Content-Type=%q, want image/svg+xml", ct)
+		}
+		if cc := resp.Header.Get("Cache-Control"); cc != "public, max-age=300" {
+			t.Fatalf("GET /favicon.svg Cache-Control=%q, want public, max-age=300", cc)
+		}
+		if !strings.Contains(string(body), "<svg") {
+			t.Fatalf("GET /favicon.svg body=%q, want svg markup", string(body))
+		}
 	})
 
 	t.Run("ClientSideRoutesFallbackToIndexWithNoStore", func(t *testing.T) {

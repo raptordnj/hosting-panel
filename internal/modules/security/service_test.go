@@ -740,7 +740,7 @@ func TestPanel2FASetupVerifyChallengeAndDisableLifecycle(t *testing.T) {
 	if len(setupResp.Secret) != 32 || len(setupResp.RecoveryCodes) != 8 {
 		t.Fatalf("unexpected Setup2FA payload: secretLen=%d codes=%d", len(setupResp.Secret), len(setupResp.RecoveryCodes))
 	}
-	if !strings.HasPrefix(setupResp.OTPAuthURI, "otpauth://totp/HostingPanel:alice@example.com?secret="+setupResp.Secret+"&issuer=HostingPanel&digits=6&period=30") {
+	if !strings.HasPrefix(setupResp.OTPAuthURI, "otpauth://totp/HoistPanel:alice@example.com?secret="+setupResp.Secret+"&issuer=HoistPanel&digits=6&period=30") {
 		t.Fatalf("unexpected otpauth URI: %s", setupResp.OTPAuthURI)
 	}
 

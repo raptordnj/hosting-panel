@@ -34,6 +34,7 @@ import { formatRoleLabel } from '../lib/formatters';
 import { queryKeys, useApiMutation } from '../lib/queryClient';
 import { matchesActiveScope, useScope } from '../lib/scope';
 import type { SessionResponse } from '../lib/types';
+import { HoistWordmark } from './BrandLogo';
 import { ScopeSwitcher } from './ScopeSwitcher';
 import { StatusBadge } from './StatusBadge';
 import { CommandPalette, ThemeToggle } from './ui';
@@ -377,22 +378,10 @@ export function Layout({
           <button
             type="button"
             onClick={() => handleSelectRoute('dashboard')}
-            className="flex items-center gap-2.5 text-left focus-visible:outline-none"
-            title="Hosting Panel"
+            className="flex min-w-0 items-center text-left focus-visible:outline-none"
+            title="Hoist Panel"
           >
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--hp-accent)] text-white shadow-[var(--hp-shadow-xs)]">
-              <Server className="h-4 w-4" aria-hidden="true" />
-            </div>
-            {!isCompact && (
-              <div className="min-w-0">
-                <div className="truncate text-sm font-semibold tracking-tight text-[var(--hp-text-strong)]">
-                  Hosting Panel
-                </div>
-                <div className="text-[11px] text-[var(--hp-text-secondary)]">
-                  Cloud Control
-                </div>
-              </div>
-            )}
+            <HoistWordmark compact={isCompact} />
           </button>
 
           {!isCompact && (

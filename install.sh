@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hosting Panel — CloudPanel-Style One-Line Installer
+# Hoist Panel — CloudPanel-Style One-Line Installer
 # Repository: https://github.com/raptordnj/hosting-panel
 #
 # Quick Install:
@@ -84,7 +84,7 @@ trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
-Hosting Panel Installer (Universal Multi-Runtime Application Hosting Platform)
+Hoist Panel Installer (Universal Multi-Runtime Application Hosting Platform)
 
 Usage:
   curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash
@@ -234,7 +234,7 @@ detect_platform() {
 print_dry_run_plan() {
   cat <<EOF
 ======================================================================
-  Hosting Panel — Dry-Run Installation Plan
+  Hoist Panel — Dry-Run Installation Plan
 ======================================================================
   Detected OS:         ${OS_PRETTY} (${OS_ID} ${OS_VERSION_ID})
   Architecture:        linux/${ARCH}
@@ -277,7 +277,7 @@ require_root_and_systemd() {
     die "Please run as root (e.g. curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash)"
   fi
   if ! command -v systemctl >/dev/null 2>&1 || [[ ! -d /run/systemd/system ]]; then
-    die "systemd is required as PID 1 to install Hosting Panel."
+    die "systemd is required as PID 1 to install Hoist Panel."
   fi
 }
 
@@ -423,7 +423,7 @@ setup_dual_valkey() {
 
   cat >/etc/systemd/system/hosting-panel-cache.service <<EOF
 [Unit]
-Description=Hosting Panel L2 Cache Valkey/Redis (allkeys-lru, persistence disabled)
+Description=Hoist Panel L2 Cache Valkey/Redis (allkeys-lru, persistence disabled)
 After=network.target
 
 [Service]
@@ -444,7 +444,7 @@ EOF
 
   cat >/etc/systemd/system/hosting-panel-queue.service <<EOF
 [Unit]
-Description=Hosting Panel Durable Queue Valkey/Redis (noeviction, AOF enabled)
+Description=Hoist Panel Durable Queue Valkey/Redis (noeviction, AOF enabled)
 After=network.target
 
 [Service]
@@ -540,7 +540,7 @@ install_binaries_from_release() {
 }
 
 install_binaries_from_source() {
-  log_info "Building Hosting Panel from source (https://github.com/${PANEL_REPO})..."
+  log_info "Building Hoist Panel from source (https://github.com/${PANEL_REPO})..."
   command -v go >/dev/null 2>&1   || die "Go 1.24+ is required for --from-source installation."
   command -v pnpm >/dev/null 2>&1 || die "pnpm + Node.js are required for --from-source installation."
 
@@ -595,7 +595,7 @@ setup_certificates_and_env() {
     umask 0077
     openssl ecparam -name prime256v1 -genkey -noout -out "${PANEL_PKI_DIR}/ca.key"
     openssl req -x509 -new -key "${PANEL_PKI_DIR}/ca.key" -sha256 -days 3650 \
-      -subj "/CN=Hosting Panel Internal Root CA" \
+      -subj "/CN=Hoist Panel Internal Root CA" \
       -addext "basicConstraints=critical,CA:TRUE" \
       -addext "keyUsage=critical,keyCertSign,cRLSign" \
       -out "${PANEL_PKI_DIR}/ca.crt"
@@ -683,7 +683,7 @@ install_systemd_services() {
 
   cat >/etc/systemd/system/hosting-panel-agent.service <<EOF
 [Unit]
-Description=Hosting Panel Privileged Node Agent (Schema-Validated gRPC)
+Description=Hoist Panel Privileged Node Agent (Schema-Validated gRPC)
 After=network-online.target nginx.service
 Wants=network-online.target
 StartLimitIntervalSec=60
@@ -705,7 +705,7 @@ EOF
 
   cat >/etc/systemd/system/hosting-panel-server.service <<EOF
 [Unit]
-Description=Hosting Panel Control Plane Server (Modular Monolith + Embedded SPA)
+Description=Hoist Panel Control Plane Server (Modular Monolith + Embedded SPA)
 After=network-online.target postgresql.service hosting-panel-cache.service hosting-panel-queue.service hosting-panel-agent.service
 Requires=postgresql.service hosting-panel-cache.service hosting-panel-queue.service
 StartLimitIntervalSec=60
@@ -735,7 +735,7 @@ EOF
 
   cat >/etc/systemd/system/hosting-panel-orchestrator.service <<EOF
 [Unit]
-Description=Hosting Panel Fault-Tolerant Deployment Orchestrator
+Description=Hoist Panel Fault-Tolerant Deployment Orchestrator
 After=network-online.target postgresql.service hosting-panel-cache.service hosting-panel-queue.service hosting-panel-agent.service hosting-panel-server.service
 Requires=postgresql.service hosting-panel-cache.service hosting-panel-queue.service
 StartLimitIntervalSec=60
@@ -765,7 +765,7 @@ EOF
 
   cat >/etc/systemd/system/hosting-panel-telemetry.service <<EOF
 [Unit]
-Description=Hosting Panel Telemetry & Multi-Channel Alerting Service
+Description=Hoist Panel Telemetry & Multi-Channel Alerting Service
 After=network-online.target postgresql.service hosting-panel-queue.service hosting-panel-server.service
 Requires=hosting-panel-queue.service
 StartLimitIntervalSec=60
@@ -809,7 +809,7 @@ EOF
     hosting-panel-orchestrator.service \
     hosting-panel-telemetry.service
 
-  log_ok "All 4 Hosting Panel services enabled and started."
+  log_ok "All 4 Hoist Panel services enabled and started."
 }
 
 configure_nginx() {
@@ -817,7 +817,7 @@ configure_nginx() {
   local server_name="${PANEL_DOMAIN:-_}"
 
   cat >"${NGINX_PANEL_CONF}.tmp" <<EOF
-# Managed by Hosting Panel Installer
+# Managed by Hoist Panel Installer
 include ${NGINX_MANAGED_DIR}/*.conf;
 
 server {
@@ -964,7 +964,7 @@ print_success_banner() {
   cat <<EOF
 
 ${C_GREEN}${C_BOLD}======================================================================
-  Hosting Panel Installed Successfully!
+  Hoist Panel Installed Successfully!
 ======================================================================${C_RESET}
 
   ${C_BOLD}Panel URL:${C_RESET}       https://${host_display}:${PANEL_PORT}

@@ -21,7 +21,7 @@ const (
 	AddonID      = "docker-compose"
 	AddonName    = "Docker Compose"
 	AddonVersion = "1.0.0"
-	AddonAuthor  = "Hosting Panel"
+	AddonAuthor  = "Hoist Panel"
 )
 
 // StackRecord represents a managed rootless Compose stack for an application or workspace.

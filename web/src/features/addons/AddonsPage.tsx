@@ -396,7 +396,7 @@ export function AddonsPage({ onNavigatePath: _onNavigatePath }: AddonsPageProps 
               }
               description={
                 addons.length === 0
-                  ? 'Install a signed Tier-2 addon bundle or enable built-in extensions to extend Hosting Panel.'
+                  ? 'Install a signed Tier-2 addon bundle or enable built-in extensions to extend Hoist Panel.'
                   : 'Try clearing the search query or switching to the All filter.'
               }
               action={

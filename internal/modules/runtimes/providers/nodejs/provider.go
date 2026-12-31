@@ -1332,7 +1332,7 @@ func (p *Provider) ProvisionService(_ context.Context, app runtimes.AppContext, 
 
 	return runtimes.ServiceUnitSpec{
 		UnitName:              serviceUnitName(app.Spec),
-		Description:           fmt.Sprintf("Hosting Panel Node.js App %s", app.Spec.AppID),
+		Description:           fmt.Sprintf("Hoist Panel Node.js App %s", app.Spec.AppID),
 		ServiceType:           "simple",
 		WorkingDir:            workDir,
 		ExecStart:             execStart,

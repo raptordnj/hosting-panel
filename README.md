@@ -1,4 +1,8 @@
-# Hosting Panel — Universal Multi-Runtime Application Hosting Platform
+<p align="center">
+  <img src="docs/media/hoist-panel-logo.svg" alt="Hoist Panel" width="380" />
+</p>
+
+# Hoist Panel — Universal Multi-Runtime Application Hosting Platform
 
 [![CI](https://github.com/raptordnj/hosting-panel/actions/workflows/ci.yml/badge.svg)](https://github.com/raptordnj/hosting-panel/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/raptordnj/hosting-panel?label=release)](https://github.com/raptordnj/hosting-panel/releases/latest)
@@ -16,7 +20,7 @@ Built as a **Go Modular Monolith Control Plane** (`panel-server` with an embedde
 
 <p align="center">
   <a href="docs/media/demo-walkthrough.mp4">
-    <img src="docs/media/demo-preview.gif" alt="Hosting Panel — Smooth Live Walkthrough (Dashboard, Dark Mode, 7-Tab Site Control Deck, Isolated File Manager, Nginx Studio, Managed Databases, Quick Create & 10-Step Wizard, Runtimes Matrix, Command Palette)" width="100%" />
+    <img src="docs/media/demo-preview.gif" alt="Hoist Panel — Smooth Live Walkthrough (Dashboard, Dark Mode, 7-Tab Site Control Deck, Isolated File Manager, Nginx Studio, Managed Databases, Quick Create & 10-Step Wizard, Runtimes Matrix, Command Palette)" width="100%" />
   </a>
 </p>
 
@@ -197,7 +201,7 @@ Users can hold multiple composable role bindings across **Zones** and **Subzones
 ### Common Day-2 Commands
 
 ```bash
-# Check status of all Hosting Panel services
+# Check status of all Hoist Panel services
 systemctl status hosting-panel-server hosting-panel-orchestrator \
   hosting-panel-telemetry hosting-panel-agent \
   hosting-panel-cache hosting-panel-queue

@@ -640,7 +640,7 @@ func loadOrGenerateInternalCA() (*nodes.InternalCA, error) {
 		return nodes.LoadCA(certPEM, keyPEM)
 	}
 	return nodes.GenerateCA(nodes.CAConfig{
-		CommonName: "Hosting Panel Internal Root CA",
+		CommonName: "Hoist Panel Internal Root CA",
 	})
 }
 

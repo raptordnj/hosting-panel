@@ -1088,7 +1088,7 @@ func (p *Provider) ProvisionService(ctx context.Context, app runtimes.AppContext
 			user, group := resolveUnitIdentity(app, poolName)
 			return runtimes.ServiceUnitSpec{
 				UnitName:              "app-" + shortID + "-worker.service",
-				Description:           fmt.Sprintf("Hosting Panel PHP Worker %s", app.Spec.AppID),
+				Description:           fmt.Sprintf("Hoist Panel PHP Worker %s", app.Spec.AppID),
 				ServiceType:           "simple",
 				WorkingDir:            workDir,
 				ExecStart:             execStart,
@@ -1166,7 +1166,7 @@ func (p *Provider) ProvisionService(ctx context.Context, app runtimes.AppContext
 
 	return runtimes.ServiceUnitSpec{
 		UnitName:              unitName,
-		Description:           fmt.Sprintf("Hosting Panel PHP-FPM %s (%s)", poolSpec.PHPVersion, app.Spec.AppID),
+		Description:           fmt.Sprintf("Hoist Panel PHP-FPM %s (%s)", poolSpec.PHPVersion, app.Spec.AppID),
 		ServiceType:           "simple",
 		WorkingDir:            workDir,
 		ExecStart:             execStart,

@@ -348,7 +348,7 @@ func TestHTTPAllEndpointsAuthRBACNoStoreAndFlows(t *testing.T) {
 	if err := json.Unmarshal(rrSetup.Body.Bytes(), &setup); err != nil {
 		t.Fatalf("decode setup: %v", err)
 	}
-	if len(setup.RecoveryCodes) != 8 || !strings.Contains(setup.OTPAuthURI, "otpauth://totp/HostingPanel:z1@example.com?") {
+	if len(setup.RecoveryCodes) != 8 || !strings.Contains(setup.OTPAuthURI, "otpauth://totp/HoistPanel:z1@example.com?") {
 		t.Fatalf("unexpected setup payload: %+v", setup)
 	}
 

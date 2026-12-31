@@ -35,7 +35,7 @@ func setupNodesHTTP(t *testing.T) (*http.ServeMux, *nodes.Service, *nodes.Memory
 	t.Helper()
 	ca, err := nodes.GenerateCA(nodes.CAConfig{
 		CommonName:   "Test Root CA",
-		Organization: "Hosting Panel Test",
+		Organization: "Hoist Panel Test",
 	})
 	if err != nil {
 		t.Fatalf("GenerateCA: %v", err)

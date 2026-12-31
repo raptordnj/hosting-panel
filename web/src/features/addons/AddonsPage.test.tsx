@@ -30,7 +30,7 @@ const sampleAddons: AddonView[] = [
     tier: 'built_in',
     core: true,
     description: 'Automated Let’s Encrypt certificate issuance and renewal.',
-    author: 'Hosting Panel Core',
+    author: 'Hoist Panel Core',
     status: 'enabled',
     health: { state: 'healthy', message: 'ok', checked_at: '2026-12-31T08:00:00Z' },
     breaker: {

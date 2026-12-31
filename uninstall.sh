@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hosting Panel — Uninstaller
+# Hoist Panel — Uninstaller
 # Usage:
 #   curl -sSL https://raptordnj.github.io/hosting-panel/uninstall.sh | sudo bash
 #   sudo bash uninstall.sh [--purge] [--purge-apps] [--dry-run]
@@ -12,7 +12,7 @@ DRY_RUN=0
 
 usage() {
   cat <<'EOF'
-Hosting Panel Uninstaller
+Hoist Panel Uninstaller
 
 Usage:
   sudo bash uninstall.sh [OPTIONS]
@@ -53,7 +53,7 @@ BINARIES=(
 )
 
 if [[ "${DRY_RUN}" -eq 1 ]]; then
-  echo "Hosting Panel Uninstall Dry-Run:"
+  echo "Hoist Panel Uninstall Dry-Run:"
   echo "  Stop/disable & remove units: ${UNITS[*]}"
   echo "  Remove binaries: ${BINARIES[*]}"
   echo "  Remove Nginx panel vhost: /etc/nginx/conf.d/hosting-panel.conf"
@@ -92,4 +92,4 @@ if [[ "${PURGE_APPS}" -eq 1 ]]; then
   rm -rf /srv/apps /etc/platform/secrets /etc/nginx/conf.d/platform-managed
 fi
 
-echo "Hosting Panel uninstalled successfully."
+echo "Hoist Panel uninstalled successfully."

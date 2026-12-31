@@ -1,6 +1,6 @@
-# Hosting Panel Addon SDK & Extension Developer Guide
+# Hoist Panel Addon SDK & Extension Developer Guide
 
-Hosting Panel uses a **Microkernel + 3-Tier Addon Architecture**. Every platform extension—whether a built-in core domain or a third-party external daemon—implements the narrow, capability-scoped `pkg/sdk.Addon` contract and is governed by least-privilege RBAC, fail-closed caching (`Cache-Control: no-store`), circuit-breaker/bulkhead fault isolation, and Ed25519 cryptographic signing.
+Hoist Panel uses a **Microkernel + 3-Tier Addon Architecture**. Every platform extension—whether a built-in core domain or a third-party external daemon—implements the narrow, capability-scoped `pkg/sdk.Addon` contract and is governed by least-privilege RBAC, fail-closed caching (`Cache-Control: no-store`), circuit-breaker/bulkhead fault isolation, and Ed25519 cryptographic signing.
 
 ---
 
@@ -157,7 +157,7 @@ $PANEL_ADDONS_DIR/
   "version": "1.0.0",
   "tier": "out_of_process",
   "description": "Manage rootless Compose stacks",
-  "author": "Hosting Panel",
+  "author": "Hoist Panel",
   "min_core_version": "1.0.0",
   "capabilities": {
     "permissions": ["addon:docker-compose:read", "addon:docker-compose:write"],
