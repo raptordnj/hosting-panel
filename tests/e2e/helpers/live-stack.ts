@@ -27,19 +27,37 @@ interface BuiltBinaries {
   telemetryService: string;
 }
 
+export interface BuiltAddonBinaries {
+  dir: string;
+  panelAddon: string;
+  addonDockerCompose: string;
+  addonAppToolkit: string;
+}
+
+export interface LiveStackOptions {
+  addonsDir?: string;
+  addonTrustedKeys?: string;
+  addonRuntimeDir?: string;
+  safeMode?: boolean;
+}
+
 let compiledBinsPromise: Promise<BuiltBinaries> | null = null;
 let compiledBinsDirToCleanup: string | null = null;
+let compiledAddonBinsPromise: Promise<BuiltAddonBinaries> | null = null;
+let compiledAddonBinsDirToCleanup: string | null = null;
 let exitCleanupRegistered = false;
 
 function registerBinDirExitCleanup(): void {
   if (exitCleanupRegistered) return;
   exitCleanupRegistered = true;
   process.on('exit', () => {
-    if (compiledBinsDirToCleanup) {
-      try {
-        fs.rmSync(compiledBinsDirToCleanup, { recursive: true, force: true });
-      } catch {
-        // best-effort exit cleanup
+    for (const dir of [compiledBinsDirToCleanup, compiledAddonBinsDirToCleanup]) {
+      if (dir) {
+        try {
+          fs.rmSync(dir, { recursive: true, force: true });
+        } catch {
+          // best-effort exit cleanup
+        }
       }
     }
   });
@@ -174,6 +192,45 @@ export async function ensureCompiledBinaries(): Promise<BuiltBinaries> {
     })();
   }
   return compiledBinsPromise;
+}
+
+export async function ensureCompiledAddonBinaries(): Promise<BuiltAddonBinaries> {
+  if (!compiledAddonBinsPromise) {
+    compiledAddonBinsPromise = (async () => {
+      const binDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-e2e-addon-bins-'));
+      compiledAddonBinsDirToCleanup = binDir;
+      registerBinDirExitCleanup();
+
+      const bins: BuiltAddonBinaries = {
+        dir: binDir,
+        panelAddon: path.join(binDir, 'panel-addon'),
+        addonDockerCompose: path.join(binDir, 'addon-docker-compose'),
+        addonAppToolkit: path.join(binDir, 'addon-app-toolkit'),
+      };
+
+      const targets: Array<[string, string]> = [
+        ['./cmd/panel-addon', bins.panelAddon],
+        ['./addons/docker-compose', bins.addonDockerCompose],
+        ['./addons/app-toolkit', bins.addonAppToolkit],
+      ];
+
+      try {
+        await Promise.all(
+          targets.map(([pkg, out]) =>
+            execAsync('go', ['build', '-o', out, pkg], { cwd: REPO_ROOT }),
+          ),
+        );
+      } catch (err) {
+        fs.rmSync(binDir, { recursive: true, force: true });
+        compiledAddonBinsDirToCleanup = null;
+        compiledAddonBinsPromise = null;
+        throw err;
+      }
+
+      return bins;
+    })();
+  }
+  return compiledAddonBinsPromise;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -756,6 +813,7 @@ export class LiveStack {
 
   readonly runDir: string;
   readonly sockDir: string;
+  readonly addonRuntimeDir?: string;
   readonly pgDataDir: string;
   readonly agentSocketPath: string;
   readonly appsRoot: string;
@@ -794,6 +852,7 @@ export class LiveStack {
     demoGitCommitSha: string;
     runDir: string;
     sockDir: string;
+    addonRuntimeDir?: string;
     pgDataDir: string;
     agentSocketPath: string;
     appsRoot: string;
@@ -826,6 +885,7 @@ export class LiveStack {
     this.demoGitCommitSha = init.demoGitCommitSha;
     this.runDir = init.runDir;
     this.sockDir = init.sockDir;
+    this.addonRuntimeDir = init.addonRuntimeDir;
     this.pgDataDir = init.pgDataDir;
     this.agentSocketPath = init.agentSocketPath;
     this.appsRoot = init.appsRoot;
@@ -848,12 +908,17 @@ export class LiveStack {
     this.procs = init.procs;
   }
 
-  static async start(): Promise<LiveStack> {
+  static async start(options?: LiveStackOptions): Promise<LiveStack> {
     const bins = await ensureCompiledBinaries();
 
     const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-e2e-run-'));
     // Short socket directory to stay well under Linux sun_path 108-byte limit.
     const sockDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hpe2e-'));
+    const ownedAddonRuntimeDir =
+      !options?.addonRuntimeDir && options?.addonsDir
+        ? fs.mkdtempSync(path.join(os.tmpdir(), 'hpad-'))
+        : undefined;
+    const addonRuntimeDir = options?.addonRuntimeDir ?? ownedAddonRuntimeDir;
 
     const pgDataDir = path.join(runDir, 'pgdata');
     const pgLogFile = path.join(runDir, 'postgres.log');
@@ -969,6 +1034,9 @@ export class LiveStack {
       }
       fs.rmSync(runDir, { recursive: true, force: true });
       fs.rmSync(sockDir, { recursive: true, force: true });
+      if (ownedAddonRuntimeDir) {
+        fs.rmSync(ownedAddonRuntimeDir, { recursive: true, force: true });
+      }
     };
 
     try {
@@ -1171,7 +1239,7 @@ export class LiveStack {
       const panelAddr = `127.0.0.1:${panelPort}`;
       const baseUrl = `http://${panelAddr}`;
 
-      const panelProc = startManagedProcess('panel-server', bins.panelServer, [], {
+      const panelEnv: NodeJS.ProcessEnv = {
         PANEL_LISTEN_ADDR: panelAddr,
         DATABASE_URL: pgDsn,
         CACHE_REDIS_URL: cacheUrl,
@@ -1182,7 +1250,21 @@ export class LiveStack {
         SESSION_COOKIE_SECURE: 'false',
         BOOTSTRAP_ADMIN_EMAIL: BOOTSTRAP_ADMIN_EMAIL,
         BOOTSTRAP_ADMIN_PASSWORD: BOOTSTRAP_ADMIN_PASSWORD,
-      });
+      };
+      if (options?.addonsDir) {
+        panelEnv.PANEL_ADDONS_DIR = options.addonsDir;
+      }
+      if (options?.addonTrustedKeys) {
+        panelEnv.PANEL_ADDON_TRUSTED_KEYS = options.addonTrustedKeys;
+      }
+      if (addonRuntimeDir) {
+        panelEnv.PANEL_ADDON_RUNTIME_DIR = addonRuntimeDir;
+      }
+      if (options?.safeMode) {
+        panelEnv.PANEL_SAFE_MODE = 'true';
+      }
+
+      const panelProc = startManagedProcess('panel-server', bins.panelServer, [], panelEnv);
       procs.push(panelProc);
       await waitForHttpReady(`${baseUrl}/readyz`, panelProc, 20_000);
 
@@ -1243,6 +1325,7 @@ export class LiveStack {
         demoGitCommitSha,
         runDir,
         sockDir,
+        addonRuntimeDir: ownedAddonRuntimeDir,
         pgDataDir,
         agentSocketPath,
         appsRoot,
@@ -1303,6 +1386,9 @@ export class LiveStack {
 
     fs.rmSync(this.runDir, { recursive: true, force: true });
     fs.rmSync(this.sockDir, { recursive: true, force: true });
+    if (this.addonRuntimeDir) {
+      fs.rmSync(this.addonRuntimeDir, { recursive: true, force: true });
+    }
   }
 
   dumpLogs(): string {

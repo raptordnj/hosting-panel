@@ -363,6 +363,22 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		return nil, fmt.Errorf("panel-server: register built-in runtime addons: %w", err)
 	}
 
+	// Discover, cryptographically verify (Ed25519 + SHA-256), provision isolated schemas for,
+	// and register any configured Tier-2 out-of-process external addons (PANEL_ADDONS_DIR).
+	// In --safe-mode, external bundles are verified without starting OS subprocesses.
+	extRes, extErr := k.LoadExternalAddons(ctx)
+	if extErr != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("panel-server: load external Tier-2 addons: %w", extErr)
+	}
+	for _, rej := range extRes.Rejected {
+		k.Logger().Warn("rejected external Tier-2 addon bundle during boot",
+			"dir", rej.Dir,
+			"addon_id", rej.AddonID,
+			"error", rej.Err,
+		)
+	}
+
 	// Start microkernel background loops (leader-gated transactional outbox relay & addons).
 	if err := k.Start(ctx); err != nil {
 		cleanupOnErr()

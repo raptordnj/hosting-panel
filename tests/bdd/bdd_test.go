@@ -49,11 +49,13 @@ const (
 )
 
 type builtBinaries struct {
-	dir              string
-	panelServer      string
-	orchestrator     string
-	nodeAgent        string
-	telemetryService string
+	dir                string
+	panelServer        string
+	orchestrator       string
+	nodeAgent          string
+	telemetryService   string
+	addonDockerCompose string
+	addonAppToolkit    string
 }
 
 var compiledBins builtBinaries
@@ -72,11 +74,13 @@ func TestMain(m *testing.M) {
 	}
 
 	compiledBins = builtBinaries{
-		dir:              binDir,
-		panelServer:      filepath.Join(binDir, "panel-server"),
-		orchestrator:     filepath.Join(binDir, "orchestrator"),
-		nodeAgent:        filepath.Join(binDir, "node-agent"),
-		telemetryService: filepath.Join(binDir, "telemetry-service"),
+		dir:                binDir,
+		panelServer:        filepath.Join(binDir, "panel-server"),
+		orchestrator:       filepath.Join(binDir, "orchestrator"),
+		nodeAgent:          filepath.Join(binDir, "node-agent"),
+		telemetryService:   filepath.Join(binDir, "telemetry-service"),
+		addonDockerCompose: filepath.Join(binDir, "addon-docker-compose"),
+		addonAppToolkit:    filepath.Join(binDir, "addon-app-toolkit"),
 	}
 
 	targets := []struct {
@@ -88,6 +92,8 @@ func TestMain(m *testing.M) {
 		{"orchestrator", "./cmd/orchestrator", compiledBins.orchestrator},
 		{"node-agent", "./cmd/node-agent", compiledBins.nodeAgent},
 		{"telemetry-service", "./cmd/telemetry-service", compiledBins.telemetryService},
+		{"addon-docker-compose", "./addons/docker-compose", compiledBins.addonDockerCompose},
+		{"addon-app-toolkit", "./addons/app-toolkit", compiledBins.addonAppToolkit},
 	}
 
 	var (
@@ -1013,18 +1019,21 @@ func TestBDDFeatures(t *testing.T) {
 			rbacSt := newRBACSteps(h)
 			filesAccessSt := newFilesAccessSteps(h)
 			panelModulesSt := newPanelModulesSteps(h)
+			addonsSt := newAddonsSteps(h)
 
 			deploySt.register(ctx)
 			runtimesSt.register(ctx)
 			rbacSt.register(ctx)
 			filesAccessSt.register(ctx)
 			panelModulesSt.register(ctx)
+			addonsSt.register(ctx)
 
 			ctx.After(func(goCtx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 				deploySt.cleanup()
 				runtimesSt.cleanup()
 				filesAccessSt.cleanup()
 				panelModulesSt.cleanup()
+				addonsSt.cleanup()
 				return goCtx, nil
 			})
 		},

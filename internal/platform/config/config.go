@@ -53,6 +53,13 @@ type Config struct {
 	SafeMode       bool
 	MetricsEnabled bool
 	ServiceName    string
+
+	// Optional Tier-2 external addon runtime configuration (empty = disabled).
+	AddonsDir            string
+	AddonTrustedKeys     string
+	AddonRuntimeDir      string
+	AddonBreakerCooldown time.Duration
+	AddonRestartBackoff  time.Duration
 }
 
 // Load reads and validates configuration from process environment variables.
@@ -224,6 +231,28 @@ func LoadFromEnv(getenv func(string) string) (Config, error) {
 		serviceName = defaultServiceName
 	}
 
+	addonsDir := strings.TrimSpace(getenv("PANEL_ADDONS_DIR"))
+	addonTrustedKeys := strings.TrimSpace(getenv("PANEL_ADDON_TRUSTED_KEYS"))
+	addonRuntimeDir := strings.TrimSpace(getenv("PANEL_ADDON_RUNTIME_DIR"))
+
+	var addonBreakerCooldown time.Duration
+	if v := strings.TrimSpace(getenv("PANEL_ADDON_BREAKER_COOLDOWN_MS")); v != "" {
+		parsed, parseErr := strconv.Atoi(v)
+		if parseErr != nil || parsed < 1 {
+			return Config{}, errors.New("PANEL_ADDON_BREAKER_COOLDOWN_MS must be a positive integer")
+		}
+		addonBreakerCooldown = time.Duration(parsed) * time.Millisecond
+	}
+
+	var addonRestartBackoff time.Duration
+	if v := strings.TrimSpace(getenv("PANEL_ADDON_RESTART_BACKOFF_MS")); v != "" {
+		parsed, parseErr := strconv.Atoi(v)
+		if parseErr != nil || parsed < 1 {
+			return Config{}, errors.New("PANEL_ADDON_RESTART_BACKOFF_MS must be a positive integer")
+		}
+		addonRestartBackoff = time.Duration(parsed) * time.Millisecond
+	}
+
 	return Config{
 		ListenAddr:                    listenAddr,
 		DatabaseURL:                   dbURL,
@@ -244,6 +273,11 @@ func LoadFromEnv(getenv func(string) string) (Config, error) {
 		SafeMode:                      safeMode,
 		MetricsEnabled:                metricsEnabled,
 		ServiceName:                   serviceName,
+		AddonsDir:                     addonsDir,
+		AddonTrustedKeys:              addonTrustedKeys,
+		AddonRuntimeDir:               addonRuntimeDir,
+		AddonBreakerCooldown:          addonBreakerCooldown,
+		AddonRestartBackoff:           addonRestartBackoff,
 	}, nil
 }
 

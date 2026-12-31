@@ -180,6 +180,12 @@ func TestLoadDBPoolAndOperationalDefaults(t *testing.T) {
 	if cfg.ServiceName != "hosting-panel" {
 		t.Fatalf("expected default ServiceName='hosting-panel', got %q", cfg.ServiceName)
 	}
+	if cfg.AddonsDir != "" || cfg.AddonTrustedKeys != "" || cfg.AddonRuntimeDir != "" {
+		t.Fatalf("expected empty default addon runtime config, got dir=%q keys=%q rt=%q", cfg.AddonsDir, cfg.AddonTrustedKeys, cfg.AddonRuntimeDir)
+	}
+	if cfg.AddonBreakerCooldown != 0 || cfg.AddonRestartBackoff != 0 {
+		t.Fatalf("expected zero default addon timing overrides, got cooldown=%v backoff=%v", cfg.AddonBreakerCooldown, cfg.AddonRestartBackoff)
+	}
 }
 
 func TestLoadDBPoolAndOperationalOverrides(t *testing.T) {
@@ -192,6 +198,11 @@ func TestLoadDBPoolAndOperationalOverrides(t *testing.T) {
 	t.Setenv("PANEL_SAFE_MODE", "true")
 	t.Setenv("METRICS_ENABLED", "false")
 	t.Setenv("OTEL_SERVICE_NAME", "panel-control-plane")
+	t.Setenv("PANEL_ADDONS_DIR", "/var/lib/hosting-panel/addons")
+	t.Setenv("PANEL_ADDON_TRUSTED_KEYS", "rel-2026:AAAA")
+	t.Setenv("PANEL_ADDON_RUNTIME_DIR", "/run/hosting-panel/addons")
+	t.Setenv("PANEL_ADDON_BREAKER_COOLDOWN_MS", "2500")
+	t.Setenv("PANEL_ADDON_RESTART_BACKOFF_MS", "750")
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -214,6 +225,12 @@ func TestLoadDBPoolAndOperationalOverrides(t *testing.T) {
 	}
 	if cfg.ServiceName != "panel-control-plane" {
 		t.Fatalf("expected ServiceName='panel-control-plane', got %q", cfg.ServiceName)
+	}
+	if cfg.AddonsDir != "/var/lib/hosting-panel/addons" || cfg.AddonTrustedKeys != "rel-2026:AAAA" || cfg.AddonRuntimeDir != "/run/hosting-panel/addons" {
+		t.Fatalf("unexpected addon runtime overrides: dir=%q keys=%q rt=%q", cfg.AddonsDir, cfg.AddonTrustedKeys, cfg.AddonRuntimeDir)
+	}
+	if cfg.AddonBreakerCooldown != 2500*time.Millisecond || cfg.AddonRestartBackoff != 750*time.Millisecond {
+		t.Fatalf("unexpected addon timing overrides: cooldown=%v backoff=%v", cfg.AddonBreakerCooldown, cfg.AddonRestartBackoff)
 	}
 }
 
@@ -243,6 +260,8 @@ func TestLoadDBPoolAndOperationalValidation(t *testing.T) {
 		{"invalid DB_STATEMENT_TIMEOUT_MS", "DB_STATEMENT_TIMEOUT_MS", "abc"},
 		{"invalid PANEL_SAFE_MODE", "PANEL_SAFE_MODE", "notabool"},
 		{"invalid METRICS_ENABLED", "METRICS_ENABLED", "notabool"},
+		{"invalid PANEL_ADDON_BREAKER_COOLDOWN_MS", "PANEL_ADDON_BREAKER_COOLDOWN_MS", "0"},
+		{"invalid PANEL_ADDON_RESTART_BACKOFF_MS", "PANEL_ADDON_RESTART_BACKOFF_MS", "-5"},
 	}
 
 	for _, tc := range cases {

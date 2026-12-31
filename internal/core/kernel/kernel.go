@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/hosting-panel/hosting-panel/internal/core/addons"
+	addonrpc "github.com/hosting-panel/hosting-panel/internal/core/addons/rpc"
 	"github.com/hosting-panel/hosting-panel/internal/platform/cache"
 	"github.com/hosting-panel/hosting-panel/internal/platform/config"
 	"github.com/hosting-panel/hosting-panel/internal/platform/coordination"
@@ -98,13 +100,14 @@ type Options struct {
 	OutboxBatchSize       int
 	CoreHealthCheck       CoreHealthCheckFunc
 	AddonHealth           AddonHealthProvider
-	AddonRegistry         *addons.Registry
-	AddonVerifier         *addons.SignatureVerifier
-	RequireAddonSignature bool
-	AddonBreakerConfig    addons.BreakerConfig
-	AddonConfigs          map[string]map[string]string
-	RegisterPermissions   func(perms ...string) error
-	UnregisterPermissions func(perms ...string)
+	AddonRegistry               *addons.Registry
+	AddonVerifier               *addons.SignatureVerifier
+	RequireAddonSignature       bool
+	AllowUnsignedExternalAddons bool
+	AddonBreakerConfig          addons.BreakerConfig
+	AddonConfigs                map[string]map[string]string
+	RegisterPermissions         func(perms ...string) error
+	UnregisterPermissions       func(perms ...string)
 }
 
 // Option mutates kernel Options during Bootstrap or New.
@@ -180,6 +183,13 @@ func WithAddonVerifier(verifier *addons.SignatureVerifier, requireForExternal bo
 	}
 }
 
+// WithAllowUnsignedExternalAddons permits loading unsigned external bundles (dev/test ONLY).
+func WithAllowUnsignedExternalAddons(allow bool) Option {
+	return func(o *Options) {
+		o.AllowUnsignedExternalAddons = allow
+	}
+}
+
 // WithAddonBreakerConfig overrides the default circuit-breaker and concurrency bulkhead config for addons.
 func WithAddonBreakerConfig(cfg addons.BreakerConfig) Option {
 	return func(o *Options) {
@@ -232,10 +242,18 @@ type Kernel struct {
 	streamQueue   *queue.RedisStreamQueue
 	elector       *coordination.Elector
 	outboxRelay   *outbox.Relay
-	telemetry     *telemetry.Registry
-	addonRegistry *addons.Registry
-	rateLimiter   *httpkit.RateLimiter
-	bulkhead      *httpkit.Bulkhead
+	telemetry        *telemetry.Registry
+	addonRegistry    *addons.Registry
+	addonVerifier    *addons.SignatureVerifier
+	addonProvisioner *addonrpc.SchemaProvisioner
+	rateLimiter      *httpkit.RateLimiter
+	bulkhead         *httpkit.Bulkhead
+
+	extMu              sync.RWMutex
+	externalAddons     []*addonrpc.ProxyAddon
+	externalRejected   []addonrpc.BundleError
+	externalRuntimeDir string
+	ownsRuntimeDir     bool
 
 	coreCheck   CoreHealthCheckFunc
 	addonHealth AddonHealthProvider
@@ -287,6 +305,7 @@ func New(cfg config.Config, instanceID string, opts ...Option) *Kernel {
 		bus:           bus,
 		telemetry:     reg,
 		addonRegistry: addonReg,
+		addonVerifier: o.AddonVerifier,
 		rateLimiter:   httpkit.NewRateLimiter(resolveRateLimitConfig(o.RateLimit)),
 		bulkhead:      httpkit.NewBulkheadWithConfig(resolveBulkheadConfig(o.Bulkhead)),
 		coreCheck:     o.CoreHealthCheck,
@@ -435,6 +454,32 @@ func Bootstrap(ctx context.Context, cfg config.Config, opts ...Option) (*Kernel,
 		return nil, fmt.Errorf("panel-server: init outbox relay: %w", err)
 	}
 
+	addonVerifier := o.AddonVerifier
+	if addonVerifier == nil && strings.TrimSpace(cfg.AddonTrustedKeys) != "" {
+		parsedVerifier, verErr := addonrpc.NewVerifierFromSpec(cfg.AddonTrustedKeys)
+		if verErr != nil {
+			cleanupOnErr()
+			return nil, fmt.Errorf("panel-server: parse PANEL_ADDON_TRUSTED_KEYS: %w", verErr)
+		}
+		addonVerifier = parsedVerifier
+	}
+
+	requireExtSig := o.RequireAddonSignature
+	if !o.AllowUnsignedExternalAddons && (strings.TrimSpace(cfg.AddonsDir) != "" || addonVerifier != nil) {
+		requireExtSig = true
+	}
+
+	breakerCfg := o.AddonBreakerConfig
+	if cfg.AddonBreakerCooldown > 0 && breakerCfg.Cooldown <= 0 {
+		breakerCfg.Cooldown = cfg.AddonBreakerCooldown
+	}
+
+	addonProvisioner, provErr := addonrpc.NewSchemaProvisioner(pool, cfg.DatabaseURL)
+	if provErr != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("panel-server: init addon schema provisioner: %w", provErr)
+	}
+
 	addonReg := o.AddonRegistry
 	if addonReg == nil {
 		addonStore, storeErr := addons.NewPostgresStore(pool)
@@ -462,9 +507,9 @@ func Bootstrap(ctx context.Context, cfg config.Config, opts ...Option) (*Kernel,
 		addonReg = addons.NewRegistry(addons.RegistryConfig{
 			Store:                       addonStore,
 			Migrator:                    addonMigrator,
-			Verifier:                    o.AddonVerifier,
-			RequireSignatureForExternal: o.RequireAddonSignature,
-			BreakerConfig:               o.AddonBreakerConfig,
+			Verifier:                    addonVerifier,
+			RequireSignatureForExternal: requireExtSig,
+			BreakerConfig:               breakerCfg,
 			Cache:                       twoTierCache,
 			CacheInvalidator:            invalidator,
 			EventBus:                    bus,
@@ -478,36 +523,122 @@ func Bootstrap(ctx context.Context, cfg config.Config, opts ...Option) (*Kernel,
 	}
 
 	k := &Kernel{
-		cfg:           cfg,
-		opts:          o,
-		logger:        o.Logger,
-		serviceLabel:  o.ServiceLabel,
-		instanceID:    twoTierCache.InstanceID(),
-		encryptor:     encryptor,
-		pool:          pool,
-		cacheRedis:    cacheRedis,
-		queueRedis:    queueRedis,
-		twoTier:       twoTierCache,
-		invalidator:   invalidator,
-		bus:           bus,
-		outboxStore:   outboxStore,
-		txMgr:         txMgr,
-		streamQueue:   streamQueue,
-		elector:       elector,
-		outboxRelay:   outboxRelay,
-		telemetry:     telemetryReg,
-		addonRegistry: addonReg,
-		rateLimiter:   httpkit.NewRateLimiter(resolveRateLimitConfig(o.RateLimit)),
-		bulkhead:      httpkit.NewBulkheadWithConfig(resolveBulkheadConfig(o.Bulkhead)),
-		coreCheck:     o.CoreHealthCheck,
-		addonHealth:   o.AddonHealth,
-		bgCtx:         bgCtx,
-		bgCancel:      bgCancel,
+		cfg:              cfg,
+		opts:             o,
+		logger:           o.Logger,
+		serviceLabel:     o.ServiceLabel,
+		instanceID:       twoTierCache.InstanceID(),
+		encryptor:        encryptor,
+		pool:             pool,
+		cacheRedis:       cacheRedis,
+		queueRedis:       queueRedis,
+		twoTier:          twoTierCache,
+		invalidator:      invalidator,
+		bus:              bus,
+		outboxStore:      outboxStore,
+		txMgr:            txMgr,
+		streamQueue:      streamQueue,
+		elector:          elector,
+		outboxRelay:      outboxRelay,
+		telemetry:        telemetryReg,
+		addonRegistry:    addonReg,
+		addonVerifier:    addonVerifier,
+		addonProvisioner: addonProvisioner,
+		rateLimiter:      httpkit.NewRateLimiter(resolveRateLimitConfig(o.RateLimit)),
+		bulkhead:         httpkit.NewBulkheadWithConfig(resolveBulkheadConfig(o.Bulkhead)),
+		coreCheck:        o.CoreHealthCheck,
+		addonHealth:      o.AddonHealth,
+		bgCtx:            bgCtx,
+		bgCancel:         bgCancel,
 	}
 	if k.coreCheck == nil {
 		k.coreCheck = k.defaultCoreHealthCheck
 	}
 	return k, nil
+}
+
+// LoadExternalAddons discovers, cryptographically verifies (Ed25519 + binary SHA-256),
+// provisions isolated PostgreSQL schemas/roles for, and registers all Tier-2 external
+// addons from cfg.AddonsDir into k.Addons().
+//
+// In SafeMode, external bundles are verified and registered as disabled without launching
+// any external OS daemon subprocesses (and without altering persisted core_addons status).
+func (k *Kernel) LoadExternalAddons(ctx context.Context) (addonrpc.LoadResult, error) {
+	if k == nil || k.addonRegistry == nil {
+		return addonrpc.LoadResult{}, nil
+	}
+	addonsDir := strings.TrimSpace(k.cfg.AddonsDir)
+	if addonsDir == "" {
+		return addonrpc.LoadResult{}, nil
+	}
+
+	runtimeDir := strings.TrimSpace(k.cfg.AddonRuntimeDir)
+	ownsRuntimeDir := false
+	if runtimeDir == "" && !k.cfg.SafeMode {
+		tmpDir, err := os.MkdirTemp("", "hp-ext-*")
+		if err != nil {
+			return addonrpc.LoadResult{}, fmt.Errorf("kernel: create external addon runtime dir: %w", err)
+		}
+		if chmodErr := os.Chmod(tmpDir, 0o700); chmodErr != nil {
+			_ = os.RemoveAll(tmpDir)
+			return addonrpc.LoadResult{}, fmt.Errorf("kernel: chmod external addon runtime dir: %w", chmodErr)
+		}
+		runtimeDir = tmpDir
+		ownsRuntimeDir = true
+	}
+
+	verifier := k.addonVerifier
+	if verifier == nil && strings.TrimSpace(k.cfg.AddonTrustedKeys) != "" {
+		v, err := addonrpc.NewVerifierFromSpec(k.cfg.AddonTrustedKeys)
+		if err != nil {
+			if ownsRuntimeDir {
+				_ = os.RemoveAll(runtimeDir)
+			}
+			return addonrpc.LoadResult{}, err
+		}
+		verifier = v
+	}
+
+	res, err := addonrpc.LoadExternalAddons(ctx, addonsDir, addonrpc.LoadOptions{
+		Verifier:         verifier,
+		AllowUnsignedDev: k.opts.AllowUnsignedExternalAddons,
+		RuntimeDir:       runtimeDir,
+		SafeMode:         k.cfg.SafeMode,
+		Logger:           k.logger,
+		Provisioner:      k.addonProvisioner,
+		RestartBackoff:   k.cfg.AddonRestartBackoff,
+	})
+	if err != nil {
+		if ownsRuntimeDir {
+			_ = os.RemoveAll(runtimeDir)
+		}
+		return addonrpc.LoadResult{}, err
+	}
+
+	registered := make([]*addonrpc.ProxyAddon, 0, len(res.Addons))
+	for _, proxy := range res.Addons {
+		if regErr := k.addonRegistry.Register(proxy); regErr != nil {
+			_ = proxy.ShutdownProcess(context.Background())
+			res.Rejected = append(res.Rejected, addonrpc.BundleError{
+				AddonID: proxy.Manifest().ID,
+				Err:     regErr,
+			})
+			continue
+		}
+		registered = append(registered, proxy)
+	}
+	res.Addons = registered
+
+	k.extMu.Lock()
+	k.externalAddons = append(k.externalAddons, registered...)
+	k.externalRejected = append(k.externalRejected, res.Rejected...)
+	if runtimeDir != "" && k.externalRuntimeDir == "" {
+		k.externalRuntimeDir = runtimeDir
+		k.ownsRuntimeDir = ownsRuntimeDir
+	}
+	k.extMu.Unlock()
+
+	return res, nil
 }
 
 // Start launches background kernel loops (leader-gated transactional outbox relay)
@@ -525,6 +656,17 @@ func (k *Kernel) Start(ctx context.Context) error {
 		if err := k.addonRegistry.StartAll(ctx, k.cfg.SafeMode); err != nil {
 			k.started.Store(false)
 			return fmt.Errorf("kernel: start addons: %w", err)
+		}
+		// Ensure any external Tier-2 addon left disabled (by safe mode or persisted operator disable)
+		// has zero running subprocesses.
+		k.extMu.RLock()
+		externals := append([]*addonrpc.ProxyAddon(nil), k.externalAddons...)
+		k.extMu.RUnlock()
+		for _, proxy := range externals {
+			view, err := k.addonRegistry.Get(ctx, proxy.Manifest().ID)
+			if err == nil && (view.Status == sdk.StatusDisabled || view.Status == sdk.StatusInstalled) {
+				_ = proxy.ShutdownProcess(ctx)
+			}
 		}
 	}
 
@@ -576,6 +718,21 @@ func (k *Kernel) Close(ctx context.Context) error {
 			if err := k.addonRegistry.StopAll(waitCtx); err != nil {
 				errs = append(errs, fmt.Errorf("stop addons: %w", err))
 			}
+		}
+
+		// Guarantee every external Tier-2 daemon subprocess and owned runtime socket dir is cleaned up.
+		k.extMu.RLock()
+		externals := append([]*addonrpc.ProxyAddon(nil), k.externalAddons...)
+		rtDir := k.externalRuntimeDir
+		ownsRT := k.ownsRuntimeDir
+		k.extMu.RUnlock()
+		for _, proxy := range externals {
+			if err := proxy.ShutdownProcess(waitCtx); err != nil {
+				errs = append(errs, fmt.Errorf("shutdown external addon %q: %w", proxy.Manifest().ID, err))
+			}
+		}
+		if ownsRT && rtDir != "" {
+			_ = os.RemoveAll(rtDir)
 		}
 
 		if k.bgCancel != nil {
@@ -667,6 +824,42 @@ func (k *Kernel) Telemetry() *telemetry.Registry { return k.telemetry }
 
 // Addons returns the wired microkernel Addon Lifecycle Registry.
 func (k *Kernel) Addons() *addons.Registry { return k.addonRegistry }
+
+// Logger returns the structured kernel logger.
+func (k *Kernel) Logger() *slog.Logger {
+	if k == nil || k.logger == nil {
+		return slog.Default()
+	}
+	return k.logger
+}
+
+// AddonProvisioner returns the PostgreSQL isolated schema/role provisioner for Tier-2 addons.
+func (k *Kernel) AddonProvisioner() *addonrpc.SchemaProvisioner {
+	if k == nil {
+		return nil
+	}
+	return k.addonProvisioner
+}
+
+// ExternalAddons returns a snapshot slice of loaded Tier-2 external ProxyAddons.
+func (k *Kernel) ExternalAddons() []*addonrpc.ProxyAddon {
+	if k == nil {
+		return nil
+	}
+	k.extMu.RLock()
+	defer k.extMu.RUnlock()
+	return append([]*addonrpc.ProxyAddon(nil), k.externalAddons...)
+}
+
+// RejectedExternalAddons returns any external addon bundles rejected during LoadExternalAddons.
+func (k *Kernel) RejectedExternalAddons() []addonrpc.BundleError {
+	if k == nil {
+		return nil
+	}
+	k.extMu.RLock()
+	defer k.extMu.RUnlock()
+	return append([]addonrpc.BundleError(nil), k.externalRejected...)
+}
 
 func (k *Kernel) defaultCoreHealthCheck(ctx context.Context) (map[string]string, error) {
 	if k.pool == nil || k.cacheRedis == nil || k.queueRedis == nil {

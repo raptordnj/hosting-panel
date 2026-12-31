@@ -6,11 +6,12 @@ PNPM ?= pnpm
 .PHONY: proto test test-race test-unit test-integration test-bdd test-e2e test-all lint web-install web-typecheck web-test web-build build-go build clean
 
 proto:
-	mkdir -p gen/agent/v1
+	mkdir -p gen/agent/v1 gen/addon/v1
 	$(PROTO_PATH) protoc -I proto \
 		--go_out=gen --go_opt=paths=source_relative \
 		--go-grpc_out=gen --go-grpc_opt=paths=source_relative \
-		proto/agent/v1/agent.proto
+		proto/agent/v1/agent.proto \
+		proto/addon/v1/addon.proto
 
 test:
 	go test ./...
@@ -28,11 +29,11 @@ test-unit: web-typecheck web-test
 test-integration:
 	go test -race -count=1 -v ./tests/integration/...
 
-# Tier 3: Go -race Godog Gherkin BDD suite across all 10 .feature files
+# Tier 3: Go -race Godog Gherkin BDD suite across all 11 .feature files
 test-bdd: web-build
 	go test -race -count=1 -v ./tests/bdd/...
 
-# Tier 4: Build embedded web SPA + Playwright headless Chromium E2E across all 10 specs (retries: 0)
+# Tier 4: Build embedded web SPA + Playwright headless Chromium E2E across all 11 specs (retries: 0)
 test-e2e: web-build
 	$(PNPM) --dir tests/e2e typecheck
 	$(PNPM) --dir tests/e2e test --retries=0
@@ -70,6 +71,9 @@ build-go:
 	go build -o bin/orchestrator ./cmd/orchestrator
 	go build -o bin/node-agent ./cmd/node-agent
 	go build -o bin/telemetry-service ./cmd/telemetry-service
+	go build -o bin/panel-addon ./cmd/panel-addon
+	go build -o bin/addon-docker-compose ./addons/docker-compose
+	go build -o bin/addon-app-toolkit ./addons/app-toolkit
 
 build:
 	@if [ -d web/node_modules ]; then \

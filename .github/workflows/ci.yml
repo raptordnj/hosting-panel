@@ -169,7 +169,7 @@ jobs:
         run: go test -race -count=1 -v ./tests/integration/...
 
   godog-bdd:
-    name: Tier 3 — Godog Gherkin BDD Suite (10 features, -race)
+    name: Tier 3 — Godog Gherkin BDD Suite (11 features, -race)
     runs-on: ubuntu-24.04
     needs: [web]
     timeout-minutes: 30
@@ -222,7 +222,7 @@ jobs:
         run: go test -race -count=1 -v ./tests/bdd/...
 
   playwright-e2e:
-    name: Tier 4 — Playwright Headless Chromium E2E (10 specs, retries=0)
+    name: Tier 4 — Playwright Headless Chromium E2E (11 specs, retries=0)
     runs-on: ubuntu-24.04
     needs: [web, go-unit-arch-race]
     timeout-minutes: 40
@@ -313,7 +313,7 @@ jobs:
           retention-days: 7
 
   build-binaries:
-    name: Build & Verify All 5 Platform Binaries
+    name: Build & Verify All 8 Platform & Addon Binaries
     runs-on: ubuntu-24.04
     needs: [web]
     timeout-minutes: 15
@@ -333,7 +333,7 @@ jobs:
           name: web-dist
           path: web/dist
 
-      - name: Build all 5 binaries
+      - name: Build all 8 binaries
         run: |
           set -euo pipefail
           mkdir -p bin
@@ -342,8 +342,11 @@ jobs:
           go build -o bin/node-agent ./cmd/node-agent
           go build -o bin/telemetry-service ./cmd/telemetry-service
           go build -o bin/gate-runner ./cmd/gate-runner
+          go build -o bin/panel-addon ./cmd/panel-addon
+          go build -o bin/addon-docker-compose ./addons/docker-compose
+          go build -o bin/addon-app-toolkit ./addons/app-toolkit
           ls -lh bin/
-          for bin_name in panel-server orchestrator node-agent telemetry-service gate-runner; do
+          for bin_name in panel-server orchestrator node-agent telemetry-service gate-runner panel-addon addon-docker-compose addon-app-toolkit; do
             test -x "bin/${bin_name}"
           done
 

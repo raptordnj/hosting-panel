@@ -1,0 +1,187 @@
+syntax = "proto3";
+
+package addon.v1;
+
+option go_package = "github.com/hosting-panel/hosting-panel/gen/addon/v1;addonv1";
+
+// AddonService defines the Tier-2 out-of-process gRPC contract between the
+// Hosting Panel microkernel and an isolated external addon daemon communicating
+// over a 0600 Unix domain socket (or mTLS).
+service AddonService {
+  rpc GetManifest(GetManifestRequest) returns (GetManifestResponse);
+  rpc Init(InitRequest) returns (InitResponse);
+  rpc Start(StartRequest) returns (StartResponse);
+  rpc Stop(StopRequest) returns (StopResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc HandleHTTP(HTTPRequest) returns (HTTPResponse);
+  rpc InvokeSyncHook(SyncHookRequest) returns (SyncHookResponse);
+  rpc HandleEvent(EventRequest) returns (EventResponse);
+  rpc ExecuteWorkflow(WorkflowRequest) returns (WorkflowResponse);
+  rpc GetUISlots(GetUISlotsRequest) returns (GetUISlotsResponse);
+}
+
+// --- Manifest & Capabilities Discovery ---
+
+message GetManifestRequest {}
+
+message RouteDescriptor {
+  string method = 1;
+  string path = 2;
+  string required_permission = 3;
+  // JSON-encoded pkg/sdk.CachePolicy (defaults fail-closed to no_store when empty).
+  bytes cache_policy_json = 4;
+}
+
+message SyncHookDescriptor {
+  string name = 1;
+  int32 priority = 2;
+  int64 timeout_ms = 3;
+  string failure_policy = 4;
+}
+
+message AsyncEventDescriptor {
+  string event_name = 1;
+  string group = 2;
+}
+
+message WorkflowHandlerDescriptor {
+  string name = 1;
+  string step_type = 2;
+  int64 timeout_ms = 3;
+  bool has_compensate = 4;
+}
+
+message MigrationDescriptor {
+  string version = 1;
+  string sql = 2;
+}
+
+message GetManifestResponse {
+  // Canonical JSON-encoded pkg/sdk.AddonManifest.
+  bytes manifest_json = 1;
+  repeated RouteDescriptor routes = 2;
+  repeated SyncHookDescriptor sync_hooks = 3;
+  repeated AsyncEventDescriptor async_events = 4;
+  repeated WorkflowHandlerDescriptor workflow_handlers = 5;
+  repeated MigrationDescriptor migrations = 6;
+}
+
+// --- Lifecycle RPCs ---
+
+message InitRequest {
+  string addon_id = 1;
+  string db_schema = 2;
+  bool db_read_only = 3;
+  // Optional least-privilege PostgreSQL DSN bound strictly to addon_role_<slug>.
+  string db_dsn = 4;
+  map<string, string> config = 5;
+}
+
+message InitResponse {
+  bool ok = 1;
+  string error = 2;
+}
+
+message StartRequest {}
+
+message StartResponse {
+  bool ok = 1;
+  string error = 2;
+}
+
+message StopRequest {}
+
+message StopResponse {
+  bool ok = 1;
+  string error = 2;
+}
+
+// --- Health Probe ---
+
+message HealthRequest {}
+
+message HealthResponse {
+  // One of: "healthy", "degraded", "isolated", "unknown".
+  string state = 1;
+  string message = 2;
+  map<string, string> details = 3;
+  int64 checked_at_unix_nano = 4;
+}
+
+// --- HTTP Proxy ---
+
+message HeaderValues {
+  string key = 1;
+  repeated string values = 2;
+}
+
+message HTTPRequest {
+  string method = 1;
+  // Addon-relative path (e.g. "/status", "/stacks").
+  string path = 2;
+  string raw_query = 3;
+  repeated HeaderValues headers = 4;
+  bytes body = 5;
+  string principal_user_id = 6;
+  string principal_email = 7;
+  string trace_id = 8;
+}
+
+message HTTPResponse {
+  int32 status_code = 1;
+  repeated HeaderValues headers = 2;
+  bytes body = 3;
+}
+
+// --- Sync Lifecycle Hooks ---
+
+message SyncHookRequest {
+  string name = 1;
+  string addon_id = 2;
+  bytes payload_json = 3;
+  int64 timestamp_unix_nano = 4;
+}
+
+message SyncHookResponse {
+  bytes modified_payload_json = 1;
+  map<string, string> metadata = 2;
+  bool abort = 3;
+  string abort_reason = 4;
+}
+
+// --- Async Domain Events ---
+
+message EventRequest {
+  string event_name = 1;
+  string aggregate_id = 2;
+  bytes payload_json = 3;
+  string idempotency_key = 4;
+}
+
+message EventResponse {
+  bool ok = 1;
+  string error = 2;
+}
+
+// --- Workflow Step Execution ---
+
+message WorkflowRequest {
+  string workflow_id = 1;
+  string step_name = 2;
+  string step_type = 3;
+  bytes payload_json = 4;
+  bool compensate = 5;
+}
+
+message WorkflowResponse {
+  bytes payload_json = 1;
+}
+
+// --- Micro-Frontend UI Slots ---
+
+message GetUISlotsRequest {}
+
+message GetUISlotsResponse {
+  // JSON-encoded []pkg/sdk.UISlotContribution.
+  bytes slots_json = 1;
+}
