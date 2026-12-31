@@ -457,10 +457,12 @@ type InitRequest struct {
 	DbSchema   string                 `protobuf:"bytes,2,opt,name=db_schema,json=dbSchema,proto3" json:"db_schema,omitempty"`
 	DbReadOnly bool                   `protobuf:"varint,3,opt,name=db_read_only,json=dbReadOnly,proto3" json:"db_read_only,omitempty"`
 	// Optional least-privilege PostgreSQL DSN bound strictly to addon_role_<slug>.
-	DbDsn         string            `protobuf:"bytes,4,opt,name=db_dsn,json=dbDsn,proto3" json:"db_dsn,omitempty"`
-	Config        map[string]string `protobuf:"bytes,5,rep,name=config,proto3" json:"config,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	DbDsn  string            `protobuf:"bytes,4,opt,name=db_dsn,json=dbDsn,proto3" json:"db_dsn,omitempty"`
+	Config map[string]string `protobuf:"bytes,5,rep,name=config,proto3" json:"config,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Optional 0600 Unix domain socket path for the per-addon HostBrokerService.
+	HostBrokerSocket string `protobuf:"bytes,6,opt,name=host_broker_socket,json=hostBrokerSocket,proto3" json:"host_broker_socket,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *InitRequest) Reset() {
@@ -526,6 +528,13 @@ func (x *InitRequest) GetConfig() map[string]string {
 		return x.Config
 	}
 	return nil
+}
+
+func (x *InitRequest) GetHostBrokerSocket() string {
+	if x != nil {
+		return x.HostBrokerSocket
+	}
+	return ""
 }
 
 type InitResponse struct {
@@ -1531,6 +1540,564 @@ func (x *GetUISlotsResponse) GetSlotsJson() []byte {
 	return nil
 }
 
+type BrokerAgentOpRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Target node ID; empty or "local" targets the panel host's local node-agent socket.
+	NodeId string `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	// Declared operation name in manifest.capabilities.agent_ops (e.g. "docker.detect").
+	OpName string `protobuf:"bytes,2,opt,name=op_name,json=opName,proto3" json:"op_name,omitempty"`
+	// Opaque request payload (typically UTF-8 JSON), bounded to 4 MiB.
+	Payload []byte `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+	// Optional operation timeout in milliseconds (bounded by broker policy).
+	TimeoutMs int64 `protobuf:"varint,4,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	// Optional string metadata forwarded to the node-agent operation envelope.
+	Metadata      map[string]string `protobuf:"bytes,5,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrokerAgentOpRequest) Reset() {
+	*x = BrokerAgentOpRequest{}
+	mi := &file_addon_v1_addon_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrokerAgentOpRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrokerAgentOpRequest) ProtoMessage() {}
+
+func (x *BrokerAgentOpRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_addon_v1_addon_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrokerAgentOpRequest.ProtoReflect.Descriptor instead.
+func (*BrokerAgentOpRequest) Descriptor() ([]byte, []int) {
+	return file_addon_v1_addon_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *BrokerAgentOpRequest) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *BrokerAgentOpRequest) GetOpName() string {
+	if x != nil {
+		return x.OpName
+	}
+	return ""
+}
+
+func (x *BrokerAgentOpRequest) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *BrokerAgentOpRequest) GetTimeoutMs() int64 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
+}
+
+func (x *BrokerAgentOpRequest) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+type BrokerAgentOpResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Payload       []byte                 `protobuf:"bytes,1,opt,name=payload,proto3" json:"payload,omitempty"`
+	Metadata      map[string]string      `protobuf:"bytes,2,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrokerAgentOpResponse) Reset() {
+	*x = BrokerAgentOpResponse{}
+	mi := &file_addon_v1_addon_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrokerAgentOpResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrokerAgentOpResponse) ProtoMessage() {}
+
+func (x *BrokerAgentOpResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_addon_v1_addon_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrokerAgentOpResponse.ProtoReflect.Descriptor instead.
+func (*BrokerAgentOpResponse) Descriptor() ([]byte, []int) {
+	return file_addon_v1_addon_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *BrokerAgentOpResponse) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *BrokerAgentOpResponse) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+type BrokerAgentOpChunk struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Data  []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	// One of: "stdout", "stderr", "status".
+	Stream        string `protobuf:"bytes,2,opt,name=stream,proto3" json:"stream,omitempty"`
+	Eof           bool   `protobuf:"varint,3,opt,name=eof,proto3" json:"eof,omitempty"`
+	Error         string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrokerAgentOpChunk) Reset() {
+	*x = BrokerAgentOpChunk{}
+	mi := &file_addon_v1_addon_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrokerAgentOpChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrokerAgentOpChunk) ProtoMessage() {}
+
+func (x *BrokerAgentOpChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_addon_v1_addon_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrokerAgentOpChunk.ProtoReflect.Descriptor instead.
+func (*BrokerAgentOpChunk) Descriptor() ([]byte, []int) {
+	return file_addon_v1_addon_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *BrokerAgentOpChunk) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *BrokerAgentOpChunk) GetStream() string {
+	if x != nil {
+		return x.Stream
+	}
+	return ""
+}
+
+func (x *BrokerAgentOpChunk) GetEof() bool {
+	if x != nil {
+		return x.Eof
+	}
+	return false
+}
+
+func (x *BrokerAgentOpChunk) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+type BrokerListNodesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrokerListNodesRequest) Reset() {
+	*x = BrokerListNodesRequest{}
+	mi := &file_addon_v1_addon_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrokerListNodesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrokerListNodesRequest) ProtoMessage() {}
+
+func (x *BrokerListNodesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_addon_v1_addon_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrokerListNodesRequest.ProtoReflect.Descriptor instead.
+func (*BrokerListNodesRequest) Descriptor() ([]byte, []int) {
+	return file_addon_v1_addon_proto_rawDescGZIP(), []int{29}
+}
+
+type BrokerNodeInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Hostname      string                 `protobuf:"bytes,2,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	Address       string                 `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"`
+	Status        string                 `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	OsInfo        string                 `protobuf:"bytes,5,opt,name=os_info,json=osInfo,proto3" json:"os_info,omitempty"`
+	IsLocal       bool                   `protobuf:"varint,6,opt,name=is_local,json=isLocal,proto3" json:"is_local,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrokerNodeInfo) Reset() {
+	*x = BrokerNodeInfo{}
+	mi := &file_addon_v1_addon_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrokerNodeInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrokerNodeInfo) ProtoMessage() {}
+
+func (x *BrokerNodeInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_addon_v1_addon_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrokerNodeInfo.ProtoReflect.Descriptor instead.
+func (*BrokerNodeInfo) Descriptor() ([]byte, []int) {
+	return file_addon_v1_addon_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *BrokerNodeInfo) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *BrokerNodeInfo) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *BrokerNodeInfo) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *BrokerNodeInfo) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *BrokerNodeInfo) GetOsInfo() string {
+	if x != nil {
+		return x.OsInfo
+	}
+	return ""
+}
+
+func (x *BrokerNodeInfo) GetIsLocal() bool {
+	if x != nil {
+		return x.IsLocal
+	}
+	return false
+}
+
+type BrokerListNodesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Nodes         []*BrokerNodeInfo      `protobuf:"bytes,1,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrokerListNodesResponse) Reset() {
+	*x = BrokerListNodesResponse{}
+	mi := &file_addon_v1_addon_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrokerListNodesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrokerListNodesResponse) ProtoMessage() {}
+
+func (x *BrokerListNodesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_addon_v1_addon_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrokerListNodesResponse.ProtoReflect.Descriptor instead.
+func (*BrokerListNodesResponse) Descriptor() ([]byte, []int) {
+	return file_addon_v1_addon_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *BrokerListNodesResponse) GetNodes() []*BrokerNodeInfo {
+	if x != nil {
+		return x.Nodes
+	}
+	return nil
+}
+
+type BrokerEncryptRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Purpose       string                 `protobuf:"bytes,1,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	Plaintext     []byte                 `protobuf:"bytes,2,opt,name=plaintext,proto3" json:"plaintext,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrokerEncryptRequest) Reset() {
+	*x = BrokerEncryptRequest{}
+	mi := &file_addon_v1_addon_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrokerEncryptRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrokerEncryptRequest) ProtoMessage() {}
+
+func (x *BrokerEncryptRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_addon_v1_addon_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrokerEncryptRequest.ProtoReflect.Descriptor instead.
+func (*BrokerEncryptRequest) Descriptor() ([]byte, []int) {
+	return file_addon_v1_addon_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *BrokerEncryptRequest) GetPurpose() string {
+	if x != nil {
+		return x.Purpose
+	}
+	return ""
+}
+
+func (x *BrokerEncryptRequest) GetPlaintext() []byte {
+	if x != nil {
+		return x.Plaintext
+	}
+	return nil
+}
+
+type BrokerEncryptResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ciphertext    []byte                 `protobuf:"bytes,1,opt,name=ciphertext,proto3" json:"ciphertext,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrokerEncryptResponse) Reset() {
+	*x = BrokerEncryptResponse{}
+	mi := &file_addon_v1_addon_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrokerEncryptResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrokerEncryptResponse) ProtoMessage() {}
+
+func (x *BrokerEncryptResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_addon_v1_addon_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrokerEncryptResponse.ProtoReflect.Descriptor instead.
+func (*BrokerEncryptResponse) Descriptor() ([]byte, []int) {
+	return file_addon_v1_addon_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *BrokerEncryptResponse) GetCiphertext() []byte {
+	if x != nil {
+		return x.Ciphertext
+	}
+	return nil
+}
+
+type BrokerDecryptRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Purpose       string                 `protobuf:"bytes,1,opt,name=purpose,proto3" json:"purpose,omitempty"`
+	Ciphertext    []byte                 `protobuf:"bytes,2,opt,name=ciphertext,proto3" json:"ciphertext,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrokerDecryptRequest) Reset() {
+	*x = BrokerDecryptRequest{}
+	mi := &file_addon_v1_addon_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrokerDecryptRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrokerDecryptRequest) ProtoMessage() {}
+
+func (x *BrokerDecryptRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_addon_v1_addon_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrokerDecryptRequest.ProtoReflect.Descriptor instead.
+func (*BrokerDecryptRequest) Descriptor() ([]byte, []int) {
+	return file_addon_v1_addon_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *BrokerDecryptRequest) GetPurpose() string {
+	if x != nil {
+		return x.Purpose
+	}
+	return ""
+}
+
+func (x *BrokerDecryptRequest) GetCiphertext() []byte {
+	if x != nil {
+		return x.Ciphertext
+	}
+	return nil
+}
+
+type BrokerDecryptResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Plaintext     []byte                 `protobuf:"bytes,1,opt,name=plaintext,proto3" json:"plaintext,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BrokerDecryptResponse) Reset() {
+	*x = BrokerDecryptResponse{}
+	mi := &file_addon_v1_addon_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BrokerDecryptResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BrokerDecryptResponse) ProtoMessage() {}
+
+func (x *BrokerDecryptResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_addon_v1_addon_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BrokerDecryptResponse.ProtoReflect.Descriptor instead.
+func (*BrokerDecryptResponse) Descriptor() ([]byte, []int) {
+	return file_addon_v1_addon_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *BrokerDecryptResponse) GetPlaintext() []byte {
+	if x != nil {
+		return x.Plaintext
+	}
+	return nil
+}
+
 var File_addon_v1_addon_proto protoreflect.FileDescriptor
 
 const file_addon_v1_addon_proto_rawDesc = "" +
@@ -1570,14 +2137,15 @@ const file_addon_v1_addon_proto_rawDesc = "" +
 	"\x11workflow_handlers\x18\x05 \x03(\v2#.addon.v1.WorkflowHandlerDescriptorR\x10workflowHandlers\x12=\n" +
 	"\n" +
 	"migrations\x18\x06 \x03(\v2\x1d.addon.v1.MigrationDescriptorR\n" +
-	"migrations\"\xf4\x01\n" +
+	"migrations\"\xa2\x02\n" +
 	"\vInitRequest\x12\x19\n" +
 	"\baddon_id\x18\x01 \x01(\tR\aaddonId\x12\x1b\n" +
 	"\tdb_schema\x18\x02 \x01(\tR\bdbSchema\x12 \n" +
 	"\fdb_read_only\x18\x03 \x01(\bR\n" +
 	"dbReadOnly\x12\x15\n" +
 	"\x06db_dsn\x18\x04 \x01(\tR\x05dbDsn\x129\n" +
-	"\x06config\x18\x05 \x03(\v2!.addon.v1.InitRequest.ConfigEntryR\x06config\x1a9\n" +
+	"\x06config\x18\x05 \x03(\v2!.addon.v1.InitRequest.ConfigEntryR\x06config\x12,\n" +
+	"\x12host_broker_socket\x18\x06 \x01(\tR\x10hostBrokerSocket\x1a9\n" +
 	"\vConfigEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"4\n" +
@@ -1654,7 +2222,52 @@ const file_addon_v1_addon_proto_rawDesc = "" +
 	"\x11GetUISlotsRequest\"3\n" +
 	"\x12GetUISlotsResponse\x12\x1d\n" +
 	"\n" +
-	"slots_json\x18\x01 \x01(\fR\tslotsJson2\x98\x05\n" +
+	"slots_json\x18\x01 \x01(\fR\tslotsJson\"\x88\x02\n" +
+	"\x14BrokerAgentOpRequest\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x17\n" +
+	"\aop_name\x18\x02 \x01(\tR\x06opName\x12\x18\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\x04 \x01(\x03R\ttimeoutMs\x12H\n" +
+	"\bmetadata\x18\x05 \x03(\v2,.addon.v1.BrokerAgentOpRequest.MetadataEntryR\bmetadata\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb9\x01\n" +
+	"\x15BrokerAgentOpResponse\x12\x18\n" +
+	"\apayload\x18\x01 \x01(\fR\apayload\x12I\n" +
+	"\bmetadata\x18\x02 \x03(\v2-.addon.v1.BrokerAgentOpResponse.MetadataEntryR\bmetadata\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"h\n" +
+	"\x12BrokerAgentOpChunk\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x16\n" +
+	"\x06stream\x18\x02 \x01(\tR\x06stream\x12\x10\n" +
+	"\x03eof\x18\x03 \x01(\bR\x03eof\x12\x14\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\"\x18\n" +
+	"\x16BrokerListNodesRequest\"\xa2\x01\n" +
+	"\x0eBrokerNodeInfo\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
+	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x18\n" +
+	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x16\n" +
+	"\x06status\x18\x04 \x01(\tR\x06status\x12\x17\n" +
+	"\aos_info\x18\x05 \x01(\tR\x06osInfo\x12\x19\n" +
+	"\bis_local\x18\x06 \x01(\bR\aisLocal\"I\n" +
+	"\x17BrokerListNodesResponse\x12.\n" +
+	"\x05nodes\x18\x01 \x03(\v2\x18.addon.v1.BrokerNodeInfoR\x05nodes\"N\n" +
+	"\x14BrokerEncryptRequest\x12\x18\n" +
+	"\apurpose\x18\x01 \x01(\tR\apurpose\x12\x1c\n" +
+	"\tplaintext\x18\x02 \x01(\fR\tplaintext\"7\n" +
+	"\x15BrokerEncryptResponse\x12\x1e\n" +
+	"\n" +
+	"ciphertext\x18\x01 \x01(\fR\n" +
+	"ciphertext\"P\n" +
+	"\x14BrokerDecryptRequest\x12\x18\n" +
+	"\apurpose\x18\x01 \x01(\tR\apurpose\x12\x1e\n" +
+	"\n" +
+	"ciphertext\x18\x02 \x01(\fR\n" +
+	"ciphertext\"5\n" +
+	"\x15BrokerDecryptResponse\x12\x1c\n" +
+	"\tplaintext\x18\x01 \x01(\fR\tplaintext2\x98\x05\n" +
 	"\fAddonService\x12J\n" +
 	"\vGetManifest\x12\x1c.addon.v1.GetManifestRequest\x1a\x1d.addon.v1.GetManifestResponse\x125\n" +
 	"\x04Init\x12\x15.addon.v1.InitRequest\x1a\x16.addon.v1.InitResponse\x128\n" +
@@ -1667,7 +2280,13 @@ const file_addon_v1_addon_proto_rawDesc = "" +
 	"\vHandleEvent\x12\x16.addon.v1.EventRequest\x1a\x17.addon.v1.EventResponse\x12H\n" +
 	"\x0fExecuteWorkflow\x12\x19.addon.v1.WorkflowRequest\x1a\x1a.addon.v1.WorkflowResponse\x12G\n" +
 	"\n" +
-	"GetUISlots\x12\x1b.addon.v1.GetUISlotsRequest\x1a\x1c.addon.v1.GetUISlotsResponseB=Z;github.com/hosting-panel/hosting-panel/gen/addon/v1;addonv1b\x06proto3"
+	"GetUISlots\x12\x1b.addon.v1.GetUISlotsRequest\x1a\x1c.addon.v1.GetUISlotsResponse2\xac\x03\n" +
+	"\x11HostBrokerService\x12P\n" +
+	"\rInvokeAgentOp\x12\x1e.addon.v1.BrokerAgentOpRequest\x1a\x1f.addon.v1.BrokerAgentOpResponse\x12O\n" +
+	"\rStreamAgentOp\x12\x1e.addon.v1.BrokerAgentOpRequest\x1a\x1c.addon.v1.BrokerAgentOpChunk0\x01\x12P\n" +
+	"\tListNodes\x12 .addon.v1.BrokerListNodesRequest\x1a!.addon.v1.BrokerListNodesResponse\x12P\n" +
+	"\rEncryptSecret\x12\x1e.addon.v1.BrokerEncryptRequest\x1a\x1f.addon.v1.BrokerEncryptResponse\x12P\n" +
+	"\rDecryptSecret\x12\x1e.addon.v1.BrokerDecryptRequest\x1a\x1f.addon.v1.BrokerDecryptResponseB=Z;github.com/hosting-panel/hosting-panel/gen/addon/v1;addonv1b\x06proto3"
 
 var (
 	file_addon_v1_addon_proto_rawDescOnce sync.Once
@@ -1681,7 +2300,7 @@ func file_addon_v1_addon_proto_rawDescGZIP() []byte {
 	return file_addon_v1_addon_proto_rawDescData
 }
 
-var file_addon_v1_addon_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_addon_v1_addon_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_addon_v1_addon_proto_goTypes = []any{
 	(*GetManifestRequest)(nil),        // 0: addon.v1.GetManifestRequest
 	(*RouteDescriptor)(nil),           // 1: addon.v1.RouteDescriptor
@@ -1709,9 +2328,21 @@ var file_addon_v1_addon_proto_goTypes = []any{
 	(*WorkflowResponse)(nil),          // 23: addon.v1.WorkflowResponse
 	(*GetUISlotsRequest)(nil),         // 24: addon.v1.GetUISlotsRequest
 	(*GetUISlotsResponse)(nil),        // 25: addon.v1.GetUISlotsResponse
-	nil,                               // 26: addon.v1.InitRequest.ConfigEntry
-	nil,                               // 27: addon.v1.HealthResponse.DetailsEntry
-	nil,                               // 28: addon.v1.SyncHookResponse.MetadataEntry
+	(*BrokerAgentOpRequest)(nil),      // 26: addon.v1.BrokerAgentOpRequest
+	(*BrokerAgentOpResponse)(nil),     // 27: addon.v1.BrokerAgentOpResponse
+	(*BrokerAgentOpChunk)(nil),        // 28: addon.v1.BrokerAgentOpChunk
+	(*BrokerListNodesRequest)(nil),    // 29: addon.v1.BrokerListNodesRequest
+	(*BrokerNodeInfo)(nil),            // 30: addon.v1.BrokerNodeInfo
+	(*BrokerListNodesResponse)(nil),   // 31: addon.v1.BrokerListNodesResponse
+	(*BrokerEncryptRequest)(nil),      // 32: addon.v1.BrokerEncryptRequest
+	(*BrokerEncryptResponse)(nil),     // 33: addon.v1.BrokerEncryptResponse
+	(*BrokerDecryptRequest)(nil),      // 34: addon.v1.BrokerDecryptRequest
+	(*BrokerDecryptResponse)(nil),     // 35: addon.v1.BrokerDecryptResponse
+	nil,                               // 36: addon.v1.InitRequest.ConfigEntry
+	nil,                               // 37: addon.v1.HealthResponse.DetailsEntry
+	nil,                               // 38: addon.v1.SyncHookResponse.MetadataEntry
+	nil,                               // 39: addon.v1.BrokerAgentOpRequest.MetadataEntry
+	nil,                               // 40: addon.v1.BrokerAgentOpResponse.MetadataEntry
 }
 var file_addon_v1_addon_proto_depIdxs = []int32{
 	1,  // 0: addon.v1.GetManifestResponse.routes:type_name -> addon.v1.RouteDescriptor
@@ -1719,36 +2350,49 @@ var file_addon_v1_addon_proto_depIdxs = []int32{
 	3,  // 2: addon.v1.GetManifestResponse.async_events:type_name -> addon.v1.AsyncEventDescriptor
 	4,  // 3: addon.v1.GetManifestResponse.workflow_handlers:type_name -> addon.v1.WorkflowHandlerDescriptor
 	5,  // 4: addon.v1.GetManifestResponse.migrations:type_name -> addon.v1.MigrationDescriptor
-	26, // 5: addon.v1.InitRequest.config:type_name -> addon.v1.InitRequest.ConfigEntry
-	27, // 6: addon.v1.HealthResponse.details:type_name -> addon.v1.HealthResponse.DetailsEntry
+	36, // 5: addon.v1.InitRequest.config:type_name -> addon.v1.InitRequest.ConfigEntry
+	37, // 6: addon.v1.HealthResponse.details:type_name -> addon.v1.HealthResponse.DetailsEntry
 	15, // 7: addon.v1.HTTPRequest.headers:type_name -> addon.v1.HeaderValues
 	15, // 8: addon.v1.HTTPResponse.headers:type_name -> addon.v1.HeaderValues
-	28, // 9: addon.v1.SyncHookResponse.metadata:type_name -> addon.v1.SyncHookResponse.MetadataEntry
-	0,  // 10: addon.v1.AddonService.GetManifest:input_type -> addon.v1.GetManifestRequest
-	7,  // 11: addon.v1.AddonService.Init:input_type -> addon.v1.InitRequest
-	9,  // 12: addon.v1.AddonService.Start:input_type -> addon.v1.StartRequest
-	11, // 13: addon.v1.AddonService.Stop:input_type -> addon.v1.StopRequest
-	13, // 14: addon.v1.AddonService.Health:input_type -> addon.v1.HealthRequest
-	16, // 15: addon.v1.AddonService.HandleHTTP:input_type -> addon.v1.HTTPRequest
-	18, // 16: addon.v1.AddonService.InvokeSyncHook:input_type -> addon.v1.SyncHookRequest
-	20, // 17: addon.v1.AddonService.HandleEvent:input_type -> addon.v1.EventRequest
-	22, // 18: addon.v1.AddonService.ExecuteWorkflow:input_type -> addon.v1.WorkflowRequest
-	24, // 19: addon.v1.AddonService.GetUISlots:input_type -> addon.v1.GetUISlotsRequest
-	6,  // 20: addon.v1.AddonService.GetManifest:output_type -> addon.v1.GetManifestResponse
-	8,  // 21: addon.v1.AddonService.Init:output_type -> addon.v1.InitResponse
-	10, // 22: addon.v1.AddonService.Start:output_type -> addon.v1.StartResponse
-	12, // 23: addon.v1.AddonService.Stop:output_type -> addon.v1.StopResponse
-	14, // 24: addon.v1.AddonService.Health:output_type -> addon.v1.HealthResponse
-	17, // 25: addon.v1.AddonService.HandleHTTP:output_type -> addon.v1.HTTPResponse
-	19, // 26: addon.v1.AddonService.InvokeSyncHook:output_type -> addon.v1.SyncHookResponse
-	21, // 27: addon.v1.AddonService.HandleEvent:output_type -> addon.v1.EventResponse
-	23, // 28: addon.v1.AddonService.ExecuteWorkflow:output_type -> addon.v1.WorkflowResponse
-	25, // 29: addon.v1.AddonService.GetUISlots:output_type -> addon.v1.GetUISlotsResponse
-	20, // [20:30] is the sub-list for method output_type
-	10, // [10:20] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	38, // 9: addon.v1.SyncHookResponse.metadata:type_name -> addon.v1.SyncHookResponse.MetadataEntry
+	39, // 10: addon.v1.BrokerAgentOpRequest.metadata:type_name -> addon.v1.BrokerAgentOpRequest.MetadataEntry
+	40, // 11: addon.v1.BrokerAgentOpResponse.metadata:type_name -> addon.v1.BrokerAgentOpResponse.MetadataEntry
+	30, // 12: addon.v1.BrokerListNodesResponse.nodes:type_name -> addon.v1.BrokerNodeInfo
+	0,  // 13: addon.v1.AddonService.GetManifest:input_type -> addon.v1.GetManifestRequest
+	7,  // 14: addon.v1.AddonService.Init:input_type -> addon.v1.InitRequest
+	9,  // 15: addon.v1.AddonService.Start:input_type -> addon.v1.StartRequest
+	11, // 16: addon.v1.AddonService.Stop:input_type -> addon.v1.StopRequest
+	13, // 17: addon.v1.AddonService.Health:input_type -> addon.v1.HealthRequest
+	16, // 18: addon.v1.AddonService.HandleHTTP:input_type -> addon.v1.HTTPRequest
+	18, // 19: addon.v1.AddonService.InvokeSyncHook:input_type -> addon.v1.SyncHookRequest
+	20, // 20: addon.v1.AddonService.HandleEvent:input_type -> addon.v1.EventRequest
+	22, // 21: addon.v1.AddonService.ExecuteWorkflow:input_type -> addon.v1.WorkflowRequest
+	24, // 22: addon.v1.AddonService.GetUISlots:input_type -> addon.v1.GetUISlotsRequest
+	26, // 23: addon.v1.HostBrokerService.InvokeAgentOp:input_type -> addon.v1.BrokerAgentOpRequest
+	26, // 24: addon.v1.HostBrokerService.StreamAgentOp:input_type -> addon.v1.BrokerAgentOpRequest
+	29, // 25: addon.v1.HostBrokerService.ListNodes:input_type -> addon.v1.BrokerListNodesRequest
+	32, // 26: addon.v1.HostBrokerService.EncryptSecret:input_type -> addon.v1.BrokerEncryptRequest
+	34, // 27: addon.v1.HostBrokerService.DecryptSecret:input_type -> addon.v1.BrokerDecryptRequest
+	6,  // 28: addon.v1.AddonService.GetManifest:output_type -> addon.v1.GetManifestResponse
+	8,  // 29: addon.v1.AddonService.Init:output_type -> addon.v1.InitResponse
+	10, // 30: addon.v1.AddonService.Start:output_type -> addon.v1.StartResponse
+	12, // 31: addon.v1.AddonService.Stop:output_type -> addon.v1.StopResponse
+	14, // 32: addon.v1.AddonService.Health:output_type -> addon.v1.HealthResponse
+	17, // 33: addon.v1.AddonService.HandleHTTP:output_type -> addon.v1.HTTPResponse
+	19, // 34: addon.v1.AddonService.InvokeSyncHook:output_type -> addon.v1.SyncHookResponse
+	21, // 35: addon.v1.AddonService.HandleEvent:output_type -> addon.v1.EventResponse
+	23, // 36: addon.v1.AddonService.ExecuteWorkflow:output_type -> addon.v1.WorkflowResponse
+	25, // 37: addon.v1.AddonService.GetUISlots:output_type -> addon.v1.GetUISlotsResponse
+	27, // 38: addon.v1.HostBrokerService.InvokeAgentOp:output_type -> addon.v1.BrokerAgentOpResponse
+	28, // 39: addon.v1.HostBrokerService.StreamAgentOp:output_type -> addon.v1.BrokerAgentOpChunk
+	31, // 40: addon.v1.HostBrokerService.ListNodes:output_type -> addon.v1.BrokerListNodesResponse
+	33, // 41: addon.v1.HostBrokerService.EncryptSecret:output_type -> addon.v1.BrokerEncryptResponse
+	35, // 42: addon.v1.HostBrokerService.DecryptSecret:output_type -> addon.v1.BrokerDecryptResponse
+	28, // [28:43] is the sub-list for method output_type
+	13, // [13:28] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_addon_v1_addon_proto_init() }
@@ -1762,9 +2406,9 @@ func file_addon_v1_addon_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_addon_v1_addon_proto_rawDesc), len(file_addon_v1_addon_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   29,
+			NumMessages:   41,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_addon_v1_addon_proto_goTypes,
 		DependencyIndexes: file_addon_v1_addon_proto_depIdxs,

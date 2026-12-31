@@ -202,14 +202,14 @@ func TestRunWithOptionalOutboundReverseTunnel(t *testing.T) {
 		t.Fatalf("tunneled GetHostInfo = (%+v, %v)", hi, err)
 	}
 
-	// AgentAddonService over reverse tunnel: ListAgentAddons succeeds (empty) and InvokeAddonOp fails closed.
+	// AgentAddonService over reverse tunnel: built-in docker-apps is registered and unregistered addons fail closed.
 	addonClient, closeAddon, err := transport.DialAddon(context.Background(), ep)
 	if err != nil {
 		cancel()
 		t.Fatalf("FleetDialer.DialAddon: %v", err)
 	}
 	listResp, err := addonClient.ListAgentAddons(context.Background(), &agentv1.ListAgentAddonsRequest{})
-	if err != nil || len(listResp.GetAddons()) != 0 {
+	if err != nil || len(listResp.GetAddons()) != 1 || listResp.GetAddons()[0].GetAddonId() != "docker-apps" {
 		_ = closeAddon()
 		cancel()
 		t.Fatalf("tunneled ListAgentAddons = (%+v, %v)", listResp, err)

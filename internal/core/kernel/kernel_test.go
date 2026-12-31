@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hosting-panel/hosting-panel/internal/core/addons"
+	addonrpc "github.com/hosting-panel/hosting-panel/internal/core/addons/rpc"
 	"github.com/hosting-panel/hosting-panel/internal/platform/config"
 	"github.com/hosting-panel/hosting-panel/internal/platform/httpkit"
 	"github.com/hosting-panel/hosting-panel/internal/platform/telemetry"
@@ -805,4 +806,67 @@ func TestAPIRateLimitAndBulkheadProtection(t *testing.T) {
 		}
 		assertNoStore(t, rec2.Result(), "503 bulkhead")
 	})
+}
+
+type noopKernelAgentInvoker struct{}
+
+func (noopKernelAgentInvoker) InvokeAddonOp(context.Context, string, string, string, []byte, map[string]string) (addonrpc.AgentOpResult, error) {
+	return addonrpc.AgentOpResult{}, nil
+}
+
+func (noopKernelAgentInvoker) StreamAddonOp(context.Context, string, string, string, []byte, map[string]string, func(addonrpc.AgentOpChunk) error) error {
+	return nil
+}
+
+type noopKernelNodeLister struct{}
+
+func (noopKernelNodeLister) ListBrokerNodes(context.Context) ([]addonrpc.BrokerNode, error) {
+	return nil, nil
+}
+
+func TestKernelAddonBrokerOptionsAndDefaultCipher(t *testing.T) {
+	kek := make([]byte, 32)
+	for i := range kek {
+		kek[i] = byte(i + 1)
+	}
+
+	k := New(
+		config.Config{MasterKEK: kek},
+		"inst-broker",
+		WithAddonAgentInvoker(noopKernelAgentInvoker{}),
+		WithAddonNodeLister(noopKernelNodeLister{}),
+	)
+	defer func() { _ = k.Close(context.Background()) }()
+
+	cipher := k.AddonSecretCipher()
+	if cipher == nil {
+		t.Fatal("expected default AddonSecretCipher derived from MasterKEK")
+	}
+
+	ctx := context.Background()
+	ct, err := cipher.EncryptForAddon(ctx, "docker-apps", "registry", []byte("pat-123"))
+	if err != nil {
+		t.Fatalf("EncryptForAddon: %v", err)
+	}
+	pt, err := cipher.DecryptForAddon(ctx, "docker-apps", "registry", ct)
+	if err != nil || string(pt) != "pat-123" {
+		t.Fatalf("DecryptForAddon same addon/purpose = (%q, %v), want (\"pat-123\", nil)", string(pt), err)
+	}
+	if _, err := cipher.DecryptForAddon(ctx, "other-addon", "registry", ct); err == nil {
+		t.Fatal("expected cross-addon DecryptForAddon to fail closed")
+	}
+	if _, err := cipher.DecryptForAddon(ctx, "docker-apps", "other-purpose", ct); err == nil {
+		t.Fatal("expected cross-purpose DecryptForAddon to fail closed")
+	}
+
+	// Custom cipher override via WithAddonSecretCipher is preserved.
+	k2 := New(
+		config.Config{MasterKEK: kek},
+		"inst-broker-custom",
+		WithAddonSecretCipher(cipher),
+	)
+	defer func() { _ = k2.Close(context.Background()) }()
+	if k2.AddonSecretCipher() != cipher {
+		t.Fatal("expected WithAddonSecretCipher override to be preserved")
+	}
 }

@@ -16,6 +16,7 @@ import (
 	builtinops "github.com/hosting-panel/hosting-panel/internal/addons/builtin/ops"
 	builtinruntimes "github.com/hosting-panel/hosting-panel/internal/addons/builtin/runtimes"
 	"github.com/hosting-panel/hosting-panel/internal/core/addons"
+	"github.com/hosting-panel/hosting-panel/internal/core/fleet"
 	"github.com/hosting-panel/hosting-panel/internal/core/kernel"
 	"github.com/hosting-panel/hosting-panel/internal/modules/access"
 	accesshttp "github.com/hosting-panel/hosting-panel/internal/modules/access/http"
@@ -94,11 +95,16 @@ type App struct {
 // the bootstrap admin and local node, starts background kernel services, and mounts
 // the unified HTTP API + embedded SPA handler.
 func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
+	brokerAgentInvoker := newAddonAgentOpInvokerAdapter(cfg.AgentSocketPath, nil, nil)
+	brokerNodeLister := newAddonNodeListerAdapter(cfg.AgentSocketPath, nil)
+
 	k, err := kernel.Bootstrap(
 		ctx,
 		cfg,
 		kernel.WithRegisterPermissions(tenancy.RegisterPermissions),
 		kernel.WithUnregisterPermissions(tenancy.UnregisterPermissions),
+		kernel.WithAddonAgentInvoker(brokerAgentInvoker),
+		kernel.WithAddonNodeLister(brokerNodeLister),
 	)
 	if err != nil {
 		return nil, err
@@ -159,6 +165,21 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		cleanupOnErr()
 		return nil, fmt.Errorf("panel-server: initialize nodes service: %w", err)
 	}
+	addonDirectDialer, err := fleet.NewGRPCDirectDialer(fleet.GRPCDirectDialerConfig{
+		CACertPEM:     []byte(internalCA.CertPEM()),
+		ClientCertPEM: []byte(clientCert.CertPEM),
+		ClientKeyPEM:  []byte(clientCert.KeyPEM),
+	})
+	if err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("panel-server: initialize addon agent dialer: %w", err)
+	}
+	addonFleetDialer := fleet.NewFleetDialer(fleet.FleetDialerConfig{
+		Direct:       addonDirectDialer,
+		PreferDirect: true,
+	})
+	brokerAgentInvoker.Bind(nodesSvc, addonFleetDialer)
+	brokerNodeLister.Bind(nodesSvc)
 
 	// 4. Runtimes module (PostgreSQL store + Registry + all 7 built-in providers + L1-only matrix cache).
 	runtimeRegistry := runtimes.NewRegistry()

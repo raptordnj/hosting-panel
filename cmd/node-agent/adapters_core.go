@@ -28,6 +28,7 @@ import (
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"github.com/hosting-panel/hosting-panel/internal/agent/access"
 	"github.com/hosting-panel/hosting-panel/internal/agent/cgroups"
+	agentdocker "github.com/hosting-panel/hosting-panel/internal/agent/docker"
 	agentexec "github.com/hosting-panel/hosting-panel/internal/agent/exec"
 	"github.com/hosting-panel/hosting-panel/internal/agent/files"
 	"github.com/hosting-panel/hosting-panel/internal/agent/linux"
@@ -179,8 +180,26 @@ func (c AgentRuntimeConfig) withDefaults() AgentRuntimeConfig {
 }
 
 // BuildAddonServer constructs the capability-gated AgentAddonService server.
+// If cfg.AddonGate is nil, a fresh fail-closed CapabilityPolicyGate is created
+// with the hardened built-in docker-apps provider automatically registered.
 func BuildAddonServer(cfg AgentRuntimeConfig) *server.AgentAddonServer {
-	return server.NewAgentAddonServer(cfg.AddonGate)
+	if cfg.AddonGate != nil {
+		return server.NewAgentAddonServer(cfg.AddonGate)
+	}
+	c := cfg.withDefaults()
+	gate := server.NewCapabilityPolicyGate()
+	if err := agentdocker.RegisterDockerApps(gate, agentdocker.Config{
+		AppsRoot:        c.AppsRoot,
+		NginxManagedDir: c.NginxManagedDir,
+		NginxStagingDir: c.NginxStagingDir,
+		LockDir:         c.LockDir,
+		NginxBinary:     c.NginxBinary,
+		OSReleasePath:   c.OSReleasePath,
+		DryRunOS:        c.DryRunOS,
+	}); err != nil {
+		slog.Error("failed to register built-in docker-apps provider", "error", err)
+	}
+	return server.NewAgentAddonServer(gate)
 }
 
 // BuildServerConfig converts AgentRuntimeConfig into the gRPC transport ServerConfig,

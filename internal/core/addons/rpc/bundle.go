@@ -124,6 +124,9 @@ type LoadOptions struct {
 	SafeMode          bool
 	Logger            *slog.Logger
 	Provisioner       *SchemaProvisioner
+	AgentInvoker      AgentOpInvoker
+	NodeLister        NodeLister
+	SecretCipher      SecretCipher
 	AutoRestart       *bool
 	RestartBackoff    time.Duration
 	MaxRestartBackoff time.Duration
@@ -441,6 +444,34 @@ func LoadExternalAddons(ctx context.Context, dir string, opts LoadOptions) (Load
 			dbDSN = prov.DSN
 		}
 
+		var (
+			broker         *HostBrokerServer
+			brokerSockPath string
+		)
+		if !opts.SafeMode && (opts.AgentInvoker != nil || opts.NodeLister != nil || opts.SecretCipher != nil) {
+			brokerSockPath = BrokerSocketPath(runtimeDir, verified.Manifest.ID)
+			var brokerErr error
+			broker, brokerErr = NewHostBrokerServer(HostBrokerConfig{
+				AddonID:         verified.Manifest.ID,
+				AllowedAgentOps: verified.Manifest.Capabilities.AgentOps,
+				SocketPath:      brokerSockPath,
+				AgentInvoker:    opts.AgentInvoker,
+				NodeLister:      opts.NodeLister,
+				SecretCipher:    opts.SecretCipher,
+				Logger:          logger.With("addon_id", verified.Manifest.ID, "component", "host-broker"),
+			})
+			if brokerErr != nil {
+				logger.Error("failed to initialize host broker for external addon", "addon_id", verified.Manifest.ID, "error", brokerErr)
+				res.Rejected = append(res.Rejected, BundleError{Dir: subDir, AddonID: verified.Manifest.ID, Err: brokerErr})
+				continue
+			}
+			if startErr := broker.Start(); startErr != nil {
+				logger.Error("failed to start host broker for external addon", "addon_id", verified.Manifest.ID, "error", startErr)
+				res.Rejected = append(res.Rejected, BundleError{Dir: subDir, AddonID: verified.Manifest.ID, Err: startErr})
+				continue
+			}
+		}
+
 		autoRestart := true
 		if opts.AutoRestart != nil {
 			autoRestart = *opts.AutoRestart
@@ -453,6 +484,7 @@ func LoadExternalAddons(ctx context.Context, dir string, opts LoadOptions) (Load
 			Env:               verified.Manifest.Env,
 			WorkDir:           verified.Dir,
 			SocketPath:        sockPath,
+			HostBrokerSocket:  brokerSockPath,
 			DBSchema:          verified.Manifest.Capabilities.DBSchema,
 			DBDSN:             dbDSN,
 			AutoRestart:       autoRestart,
@@ -463,15 +495,20 @@ func LoadExternalAddons(ctx context.Context, dir string, opts LoadOptions) (Load
 		})
 
 		proxy, proxyErr := NewProxyAddon(ctx, ProxyConfig{
-			Bundle:     &verified,
-			Supervisor: sup,
-			SafeMode:   opts.SafeMode,
-			DBDSN:      dbDSN,
-			RPCTimeout: opts.RPCTimeout,
-			Logger:     logger.With("addon_id", verified.Manifest.ID),
+			Bundle:           &verified,
+			Supervisor:       sup,
+			SafeMode:         opts.SafeMode,
+			DBDSN:            dbDSN,
+			HostBroker:       broker,
+			HostBrokerSocket: brokerSockPath,
+			RPCTimeout:       opts.RPCTimeout,
+			Logger:           logger.With("addon_id", verified.Manifest.ID),
 		})
 		if proxyErr != nil {
 			_ = sup.Stop(context.Background())
+			if broker != nil {
+				_ = broker.Close()
+			}
 			logger.Error("failed to initialize external addon proxy", "addon_id", verified.Manifest.ID, "error", proxyErr)
 			res.Rejected = append(res.Rejected, BundleError{Dir: subDir, AddonID: verified.Manifest.ID, Err: proxyErr})
 			continue

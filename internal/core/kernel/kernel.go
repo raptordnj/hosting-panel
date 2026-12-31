@@ -106,6 +106,9 @@ type Options struct {
 	AllowUnsignedExternalAddons bool
 	AddonBreakerConfig          addons.BreakerConfig
 	AddonConfigs                map[string]map[string]string
+	AddonAgentInvoker           addonrpc.AgentOpInvoker
+	AddonNodeLister             addonrpc.NodeLister
+	AddonSecretCipher           addonrpc.SecretCipher
 	RegisterPermissions         func(perms ...string) error
 	UnregisterPermissions       func(perms ...string)
 }
@@ -204,6 +207,28 @@ func WithAddonConfigs(cfgs map[string]map[string]string) Option {
 	}
 }
 
+// WithAddonAgentInvoker configures the HostBrokerService AgentOpInvoker used by Tier-2 external addons.
+func WithAddonAgentInvoker(invoker addonrpc.AgentOpInvoker) Option {
+	return func(o *Options) {
+		o.AddonAgentInvoker = invoker
+	}
+}
+
+// WithAddonNodeLister configures the HostBrokerService NodeLister used by Tier-2 external addons.
+func WithAddonNodeLister(lister addonrpc.NodeLister) Option {
+	return func(o *Options) {
+		o.AddonNodeLister = lister
+	}
+}
+
+// WithAddonSecretCipher overrides the HostBrokerService SecretCipher used by Tier-2 external addons
+// (defaults to the kernel's Master KEK encryptor wrapped with per-addon/purpose AAD binding).
+func WithAddonSecretCipher(cipher addonrpc.SecretCipher) Option {
+	return func(o *Options) {
+		o.AddonSecretCipher = cipher
+	}
+}
+
 // WithRegisterPermissions wires dynamic addon permission registration (e.g. tenancy.RegisterPermissions).
 func WithRegisterPermissions(fn func(perms ...string) error) Option {
 	return func(o *Options) {
@@ -254,6 +279,9 @@ type Kernel struct {
 	externalRejected   []addonrpc.BundleError
 	externalRuntimeDir string
 	ownsRuntimeDir     bool
+	addonAgentInvoker  addonrpc.AgentOpInvoker
+	addonNodeLister    addonrpc.NodeLister
+	addonSecretCipher  addonrpc.SecretCipher
 
 	coreCheck   CoreHealthCheckFunc
 	addonHealth AddonHealthProvider
@@ -296,22 +324,37 @@ func New(cfg config.Config, instanceID string, opts ...Option) *Kernel {
 		})
 	}
 
+	var enc *crypto.Encryptor
+	addonCipher := o.AddonSecretCipher
+	if len(cfg.MasterKEK) == 32 {
+		if e, err := crypto.NewEncryptor(cfg.MasterKEK); err == nil {
+			enc = e
+			if addonCipher == nil {
+				addonCipher = addonrpc.NewEncryptorSecretCipher(e)
+			}
+		}
+	}
+
 	return &Kernel{
-		cfg:           cfg,
-		opts:          o,
-		logger:        o.Logger,
-		serviceLabel:  o.ServiceLabel,
-		instanceID:    instanceID,
-		bus:           bus,
-		telemetry:     reg,
-		addonRegistry: addonReg,
-		addonVerifier: o.AddonVerifier,
-		rateLimiter:   httpkit.NewRateLimiter(resolveRateLimitConfig(o.RateLimit)),
-		bulkhead:      httpkit.NewBulkheadWithConfig(resolveBulkheadConfig(o.Bulkhead)),
-		coreCheck:     o.CoreHealthCheck,
-		addonHealth:   o.AddonHealth,
-		bgCtx:         bgCtx,
-		bgCancel:      bgCancel,
+		cfg:               cfg,
+		opts:              o,
+		logger:            o.Logger,
+		serviceLabel:      o.ServiceLabel,
+		instanceID:        instanceID,
+		encryptor:         enc,
+		bus:               bus,
+		telemetry:         reg,
+		addonRegistry:     addonReg,
+		addonVerifier:     o.AddonVerifier,
+		addonAgentInvoker: o.AddonAgentInvoker,
+		addonNodeLister:   o.AddonNodeLister,
+		addonSecretCipher: addonCipher,
+		rateLimiter:       httpkit.NewRateLimiter(resolveRateLimitConfig(o.RateLimit)),
+		bulkhead:          httpkit.NewBulkheadWithConfig(resolveBulkheadConfig(o.Bulkhead)),
+		coreCheck:         o.CoreHealthCheck,
+		addonHealth:       o.AddonHealth,
+		bgCtx:             bgCtx,
+		bgCancel:          bgCancel,
 	}
 }
 
@@ -522,34 +565,42 @@ func Bootstrap(ctx context.Context, cfg config.Config, opts ...Option) (*Kernel,
 		})
 	}
 
+	addonSecretCipher := o.AddonSecretCipher
+	if addonSecretCipher == nil && encryptor != nil {
+		addonSecretCipher = addonrpc.NewEncryptorSecretCipher(encryptor)
+	}
+
 	k := &Kernel{
-		cfg:              cfg,
-		opts:             o,
-		logger:           o.Logger,
-		serviceLabel:     o.ServiceLabel,
-		instanceID:       twoTierCache.InstanceID(),
-		encryptor:        encryptor,
-		pool:             pool,
-		cacheRedis:       cacheRedis,
-		queueRedis:       queueRedis,
-		twoTier:          twoTierCache,
-		invalidator:      invalidator,
-		bus:              bus,
-		outboxStore:      outboxStore,
-		txMgr:            txMgr,
-		streamQueue:      streamQueue,
-		elector:          elector,
-		outboxRelay:      outboxRelay,
-		telemetry:        telemetryReg,
-		addonRegistry:    addonReg,
-		addonVerifier:    addonVerifier,
-		addonProvisioner: addonProvisioner,
-		rateLimiter:      httpkit.NewRateLimiter(resolveRateLimitConfig(o.RateLimit)),
-		bulkhead:         httpkit.NewBulkheadWithConfig(resolveBulkheadConfig(o.Bulkhead)),
-		coreCheck:        o.CoreHealthCheck,
-		addonHealth:      o.AddonHealth,
-		bgCtx:            bgCtx,
-		bgCancel:         bgCancel,
+		cfg:               cfg,
+		opts:              o,
+		logger:            o.Logger,
+		serviceLabel:      o.ServiceLabel,
+		instanceID:        twoTierCache.InstanceID(),
+		encryptor:         encryptor,
+		pool:              pool,
+		cacheRedis:        cacheRedis,
+		queueRedis:        queueRedis,
+		twoTier:           twoTierCache,
+		invalidator:       invalidator,
+		bus:               bus,
+		outboxStore:       outboxStore,
+		txMgr:             txMgr,
+		streamQueue:       streamQueue,
+		elector:           elector,
+		outboxRelay:       outboxRelay,
+		telemetry:         telemetryReg,
+		addonRegistry:     addonReg,
+		addonVerifier:     addonVerifier,
+		addonProvisioner:  addonProvisioner,
+		addonAgentInvoker: o.AddonAgentInvoker,
+		addonNodeLister:   o.AddonNodeLister,
+		addonSecretCipher: addonSecretCipher,
+		rateLimiter:       httpkit.NewRateLimiter(resolveRateLimitConfig(o.RateLimit)),
+		bulkhead:          httpkit.NewBulkheadWithConfig(resolveBulkheadConfig(o.Bulkhead)),
+		coreCheck:         o.CoreHealthCheck,
+		addonHealth:       o.AddonHealth,
+		bgCtx:             bgCtx,
+		bgCancel:          bgCancel,
 	}
 	if k.coreCheck == nil {
 		k.coreCheck = k.defaultCoreHealthCheck
@@ -599,6 +650,12 @@ func (k *Kernel) LoadExternalAddons(ctx context.Context) (addonrpc.LoadResult, e
 		verifier = v
 	}
 
+	k.extMu.RLock()
+	agentInvoker := k.addonAgentInvoker
+	nodeLister := k.addonNodeLister
+	secretCipher := k.addonSecretCipher
+	k.extMu.RUnlock()
+
 	res, err := addonrpc.LoadExternalAddons(ctx, addonsDir, addonrpc.LoadOptions{
 		Verifier:         verifier,
 		AllowUnsignedDev: k.opts.AllowUnsignedExternalAddons,
@@ -606,6 +663,9 @@ func (k *Kernel) LoadExternalAddons(ctx context.Context) (addonrpc.LoadResult, e
 		SafeMode:         k.cfg.SafeMode,
 		Logger:           k.logger,
 		Provisioner:      k.addonProvisioner,
+		AgentInvoker:     agentInvoker,
+		NodeLister:       nodeLister,
+		SecretCipher:     secretCipher,
 		RestartBackoff:   k.cfg.AddonRestartBackoff,
 	})
 	if err != nil {
@@ -839,6 +899,46 @@ func (k *Kernel) AddonProvisioner() *addonrpc.SchemaProvisioner {
 		return nil
 	}
 	return k.addonProvisioner
+}
+
+// AddonSecretCipher returns the configured per-addon HostBrokerService SecretCipher.
+func (k *Kernel) AddonSecretCipher() addonrpc.SecretCipher {
+	if k == nil {
+		return nil
+	}
+	k.extMu.RLock()
+	defer k.extMu.RUnlock()
+	return k.addonSecretCipher
+}
+
+// SetAddonAgentInvoker sets or updates the HostBrokerService AgentOpInvoker prior to LoadExternalAddons.
+func (k *Kernel) SetAddonAgentInvoker(invoker addonrpc.AgentOpInvoker) {
+	if k == nil {
+		return
+	}
+	k.extMu.Lock()
+	k.addonAgentInvoker = invoker
+	k.extMu.Unlock()
+}
+
+// SetAddonNodeLister sets or updates the HostBrokerService NodeLister prior to LoadExternalAddons.
+func (k *Kernel) SetAddonNodeLister(lister addonrpc.NodeLister) {
+	if k == nil {
+		return
+	}
+	k.extMu.Lock()
+	k.addonNodeLister = lister
+	k.extMu.Unlock()
+}
+
+// SetAddonSecretCipher sets or updates the HostBrokerService SecretCipher prior to LoadExternalAddons.
+func (k *Kernel) SetAddonSecretCipher(cipher addonrpc.SecretCipher) {
+	if k == nil {
+		return
+	}
+	k.extMu.Lock()
+	k.addonSecretCipher = cipher
+	k.extMu.Unlock()
 }
 
 // ExternalAddons returns a snapshot slice of loaded Tier-2 external ProxyAddons.

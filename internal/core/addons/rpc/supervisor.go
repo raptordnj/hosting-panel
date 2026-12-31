@@ -47,6 +47,7 @@ type SupervisorConfig struct {
 	Env                 map[string]string
 	WorkDir             string
 	SocketPath          string
+	HostBrokerSocket    string
 	DBSchema            string
 	DBDSN               string
 	ReadinessTimeout    time.Duration
@@ -458,6 +459,9 @@ func (s *Supervisor) buildSanitizedEnv() []string {
 		addonrpc.EnvAddonID:      s.cfg.AddonID,
 		addonrpc.EnvSocketPath:   s.cfg.SocketPath,
 	}
+	if s.cfg.HostBrokerSocket != "" {
+		envMap[addonrpc.EnvHostBrokerSocket] = s.cfg.HostBrokerSocket
+	}
 	if s.cfg.DBSchema != "" {
 		envMap[addonrpc.EnvDBSchema] = s.cfg.DBSchema
 	}
@@ -472,8 +476,10 @@ func (s *Supervisor) buildSanitizedEnv() []string {
 		if _, blocked := forbiddenEnvKeys[upper]; blocked {
 			continue
 		}
-		// Never allow bundle env to override supervisor-controlled socket/ID/DB bindings.
-		if upper == addonrpc.EnvSocketPath || upper == addonrpc.EnvAddonID || upper == addonrpc.EnvDBSchema || upper == addonrpc.EnvDBDSN {
+		// Never allow bundle env to override supervisor-controlled socket/ID/DB/broker bindings.
+		if upper == addonrpc.EnvSocketPath || upper == addonrpc.EnvAddonID ||
+			upper == addonrpc.EnvDBSchema || upper == addonrpc.EnvDBDSN ||
+			upper == addonrpc.EnvHostBrokerSocket {
 			continue
 		}
 		envMap[k] = v

@@ -6,10 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
+	addonrpc "github.com/hosting-panel/hosting-panel/internal/core/addons/rpc"
+	"github.com/hosting-panel/hosting-panel/internal/core/fleet"
 	"github.com/hosting-panel/hosting-panel/internal/modules/applications"
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
 	"github.com/hosting-panel/hosting-panel/internal/modules/observability"
@@ -34,6 +41,8 @@ var (
 	_ observability.ActiveReleaseLookup = (*obsActiveReleaseLookupAdapter)(nil)
 	_ observability.NodeAgentPort       = (*obsNodeAgentAdapter)(nil)
 	_ observability.WorkflowReader      = (*obsWorkflowReaderAdapter)(nil)
+	_ addonrpc.AgentOpInvoker           = (*addonAgentOpInvokerAdapter)(nil)
+	_ addonrpc.NodeLister               = (*addonNodeListerAdapter)(nil)
 )
 
 // nodeAgentDialerAdapter adapts nodes.Service + nodes.AgentDialer to the narrow AgentDialer
@@ -707,4 +716,311 @@ func (a *obsWorkflowReaderAdapter) GetWorkflowProgress(ctx context.Context, work
 	}
 
 	return observability.WorkflowProgress{}, observability.ErrUnavailable
+}
+
+// --- Tier-2 external addon HostBrokerService adapters ---
+
+type addonAgentDialer interface {
+	DialAddon(ctx context.Context, endpoint fleet.NodeEndpoint) (agentv1.AgentAddonServiceClient, func() error, error)
+}
+
+type addonNodeLookup interface {
+	GetNode(ctx context.Context, nodeID string) (nodes.NodeInfo, error)
+}
+
+type addonNodeListReader interface {
+	ListNodes(ctx context.Context) ([]nodes.NodeInfo, error)
+}
+
+// addonAgentOpInvokerAdapter bridges the microkernel's per-addon HostBrokerServer
+// to local (AGENT_SOCKET_PATH) or enrolled remote node-agents' AgentAddonService.
+type addonAgentOpInvokerAdapter struct {
+	mu              sync.RWMutex
+	localSocketPath string
+	nodes           addonNodeLookup
+	dialer          addonAgentDialer
+}
+
+func newAddonAgentOpInvokerAdapter(localSocketPath string, nodesLookup addonNodeLookup, dialer addonAgentDialer) *addonAgentOpInvokerAdapter {
+	return &addonAgentOpInvokerAdapter{
+		localSocketPath: strings.TrimSpace(localSocketPath),
+		nodes:           nodesLookup,
+		dialer:          dialer,
+	}
+}
+
+// Bind completes late composition-root dependency wiring once nodesSvc and fleetDialer are constructed.
+func (a *addonAgentOpInvokerAdapter) Bind(nodesLookup addonNodeLookup, dialer addonAgentDialer) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.nodes = nodesLookup
+	a.dialer = dialer
+	a.mu.Unlock()
+}
+
+func (a *addonAgentOpInvokerAdapter) resolveEndpoint(ctx context.Context, nodeID string) (fleet.NodeEndpoint, addonAgentDialer, error) {
+	if a == nil {
+		return fleet.NodeEndpoint{}, nil, status.Error(codes.FailedPrecondition, "addon agent invoker is nil")
+	}
+	a.mu.RLock()
+	localSock := a.localSocketPath
+	nodesLookup := a.nodes
+	dialer := a.dialer
+	a.mu.RUnlock()
+
+	if dialer == nil {
+		return fleet.NodeEndpoint{}, nil, status.Error(codes.FailedPrecondition, "addon agent dialer is not configured")
+	}
+
+	targetID := strings.TrimSpace(nodeID)
+	if targetID == "" || targetID == "local" {
+		if localSock == "" {
+			return fleet.NodeEndpoint{}, nil, status.Error(codes.FailedPrecondition, "local AGENT_SOCKET_PATH is not configured")
+		}
+		cleanSock := filepath.Clean(localSock)
+		return fleet.NodeEndpoint{
+			NodeID:  "local",
+			Address: "unix://" + cleanSock,
+		}, dialer, nil
+	}
+
+	if nodesLookup == nil {
+		return fleet.NodeEndpoint{}, nil, status.Error(codes.FailedPrecondition, "nodes service is not configured")
+	}
+	nodeInfo, err := nodesLookup.GetNode(ctx, targetID)
+	if err != nil {
+		if errors.Is(err, nodes.ErrNotFound) {
+			return fleet.NodeEndpoint{}, nil, status.Errorf(codes.NotFound, "node %q not found", targetID)
+		}
+		return fleet.NodeEndpoint{}, nil, status.Errorf(codes.Internal, "lookup node %q: %v", targetID, err)
+	}
+	return fleet.NodeEndpoint{
+		NodeID:  nodeInfo.ID,
+		Address: nodeInfo.Address,
+	}, dialer, nil
+}
+
+func buildAgentAddonOpRequest(addonID, opName string, payload []byte, metadata map[string]string) *agentv1.InvokeAddonOpRequest {
+	contentType := "application/json"
+	var metaCopy map[string]string
+	if len(metadata) > 0 {
+		metaCopy = make(map[string]string, len(metadata))
+		maps.Copy(metaCopy, metadata)
+		if ct := strings.TrimSpace(metadata["content_type"]); ct != "" {
+			contentType = ct
+		}
+	}
+	// Keep TimeoutMs = 0 on the forwarded AgentAddonService request so CapabilityPolicyGate
+	// enforces op.MaxTimeout while the gRPC context deadline enforces the broker/caller bound.
+	return &agentv1.InvokeAddonOpRequest{
+		AddonId:     addonID,
+		OpName:      opName,
+		Payload:     append([]byte(nil), payload...),
+		ContentType: contentType,
+		Metadata:    metaCopy,
+	}
+}
+
+func (a *addonAgentOpInvokerAdapter) InvokeAddonOp(
+	ctx context.Context,
+	nodeID string,
+	addonID string,
+	opName string,
+	payload []byte,
+	metadata map[string]string,
+) (addonrpc.AgentOpResult, error) {
+	endpoint, dialer, err := a.resolveEndpoint(ctx, nodeID)
+	if err != nil {
+		return addonrpc.AgentOpResult{}, err
+	}
+	client, closeConn, err := dialer.DialAddon(ctx, endpoint)
+	if err != nil {
+		return addonrpc.AgentOpResult{}, err
+	}
+	defer func() { _ = closeConn() }()
+
+	resp, err := client.InvokeAddonOp(ctx, buildAgentAddonOpRequest(addonID, opName, payload, metadata))
+	if err != nil {
+		return addonrpc.AgentOpResult{}, err
+	}
+	var respMeta map[string]string
+	if len(resp.GetMetadata()) > 0 {
+		respMeta = make(map[string]string, len(resp.GetMetadata()))
+		maps.Copy(respMeta, resp.GetMetadata())
+	}
+	return addonrpc.AgentOpResult{
+		Payload:  append([]byte(nil), resp.GetPayload()...),
+		Metadata: respMeta,
+	}, nil
+}
+
+func (a *addonAgentOpInvokerAdapter) StreamAddonOp(
+	ctx context.Context,
+	nodeID string,
+	addonID string,
+	opName string,
+	payload []byte,
+	metadata map[string]string,
+	emit func(addonrpc.AgentOpChunk) error,
+) error {
+	endpoint, dialer, err := a.resolveEndpoint(ctx, nodeID)
+	if err != nil {
+		return err
+	}
+	client, closeConn, err := dialer.DialAddon(ctx, endpoint)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = closeConn() }()
+
+	stream, err := client.StreamAddonOp(ctx, buildAgentAddonOpRequest(addonID, opName, payload, metadata))
+	if err != nil {
+		return err
+	}
+	for {
+		chunk, recvErr := stream.Recv()
+		if errors.Is(recvErr, io.EOF) {
+			return nil
+		}
+		if recvErr != nil {
+			return recvErr
+		}
+		if emit == nil {
+			continue
+		}
+		streamName := strings.ToLower(strings.TrimSpace(chunk.GetMetadata()["stream"]))
+		switch streamName {
+		case "stdout", "stderr", "status":
+		default:
+			if chunk.GetErrorMessage() != "" {
+				streamName = "stderr"
+			} else if chunk.GetDone() {
+				streamName = "status"
+			} else {
+				streamName = "stdout"
+			}
+		}
+		if err := emit(addonrpc.AgentOpChunk{
+			Data:   append([]byte(nil), chunk.GetData()...),
+			Stream: streamName,
+			EOF:    chunk.GetDone(),
+			Error:  chunk.GetErrorMessage(),
+		}); err != nil {
+			return err
+		}
+	}
+}
+
+// addonNodeListerAdapter lists enrolled nodes alongside an implicit "local" node whenever
+// AGENT_SOCKET_PATH is configured and not already represented in nodes_inventory.
+type addonNodeListerAdapter struct {
+	mu              sync.RWMutex
+	localSocketPath string
+	nodes           addonNodeListReader
+}
+
+func newAddonNodeListerAdapter(localSocketPath string, nodesReader addonNodeListReader) *addonNodeListerAdapter {
+	return &addonNodeListerAdapter{
+		localSocketPath: strings.TrimSpace(localSocketPath),
+		nodes:           nodesReader,
+	}
+}
+
+// Bind completes late composition-root dependency wiring once nodesSvc is constructed.
+func (a *addonNodeListerAdapter) Bind(nodesReader addonNodeListReader) {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.nodes = nodesReader
+	a.mu.Unlock()
+}
+
+func (a *addonNodeListerAdapter) ListBrokerNodes(ctx context.Context) ([]addonrpc.BrokerNode, error) {
+	if a == nil {
+		return nil, nil
+	}
+	a.mu.RLock()
+	localSock := a.localSocketPath
+	reader := a.nodes
+	a.mu.RUnlock()
+
+	var localAddr string
+	if localSock != "" {
+		localAddr = "unix://" + filepath.Clean(localSock)
+	}
+
+	var enrolled []nodes.NodeInfo
+	if reader != nil {
+		var err error
+		enrolled, err = reader.ListNodes(ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	out := make([]addonrpc.BrokerNode, 0, len(enrolled)+1)
+	hasConfiguredLocal := false
+	for _, n := range enrolled {
+		isLocal := (localAddr != "" && n.Address == localAddr) ||
+			strings.HasPrefix(strings.ToLower(n.Address), "unix://") ||
+			n.ID == "local"
+		if (localAddr != "" && n.Address == localAddr) || n.ID == "local" {
+			hasConfiguredLocal = true
+		}
+		hostname := strings.TrimSpace(n.OSInfo.Hostname)
+		if hostname == "" {
+			hostname = n.Name
+		}
+		out = append(out, addonrpc.BrokerNode{
+			ID:       n.ID,
+			Hostname: hostname,
+			Address:  n.Address,
+			Status:   string(n.Status),
+			OSInfo:   formatBrokerNodeOSInfo(n.OSInfo),
+			IsLocal:  isLocal,
+		})
+	}
+
+	if localAddr != "" && !hasConfiguredLocal {
+		nodeStatus := string(nodes.StatusOffline)
+		if info, err := os.Stat(filepath.Clean(localSock)); err == nil && info.Mode()&os.ModeSocket != 0 {
+			nodeStatus = string(nodes.StatusOnline)
+		}
+		hostname, err := os.Hostname()
+		if err != nil || strings.TrimSpace(hostname) == "" {
+			hostname = "localhost"
+		}
+		out = append(out, addonrpc.BrokerNode{
+			ID:       "local",
+			Hostname: hostname,
+			Address:  localAddr,
+			Status:   nodeStatus,
+			OSInfo:   runtime.GOOS + "/" + runtime.GOARCH,
+			IsLocal:  true,
+		})
+	}
+
+	return out, nil
+}
+
+func formatBrokerNodeOSInfo(info nodes.OSInfo) string {
+	pretty := strings.TrimSpace(info.OSPrettyName)
+	arch := strings.TrimSpace(info.Arch)
+	if pretty != "" {
+		if arch != "" && !strings.Contains(strings.ToLower(pretty), strings.ToLower(arch)) {
+			return pretty + " (" + arch + ")"
+		}
+		return pretty
+	}
+	base := strings.TrimSpace(strings.TrimSpace(info.OSID) + " " + strings.TrimSpace(info.OSVersionID))
+	if base != "" {
+		if arch != "" {
+			return base + " (" + arch + ")"
+		}
+		return base
+	}
+	return arch
 }

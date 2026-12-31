@@ -75,6 +75,8 @@ message InitRequest {
   // Optional least-privilege PostgreSQL DSN bound strictly to addon_role_<slug>.
   string db_dsn = 4;
   map<string, string> config = 5;
+  // Optional 0600 Unix domain socket path for the per-addon HostBrokerService.
+  string host_broker_socket = 6;
 }
 
 message InitResponse {
@@ -184,4 +186,78 @@ message GetUISlotsRequest {}
 message GetUISlotsResponse {
   // JSON-encoded []pkg/sdk.UISlotContribution.
   bytes slots_json = 1;
+}
+
+// --- Host Broker Service (Per-Addon Capability-Enforced Host Callbacks) ---
+
+// HostBrokerService defines the per-addon capability-enforced callback API
+// hosted by the Hosting Panel microkernel over a dedicated 0600 Unix domain
+// socket. Addon identity is bound implicitly by the per-addon listener, and
+// every AgentOp invocation is verified fail-closed against the addon's signed
+// manifest.capabilities.agent_ops.
+service HostBrokerService {
+  rpc InvokeAgentOp(BrokerAgentOpRequest) returns (BrokerAgentOpResponse);
+  rpc StreamAgentOp(BrokerAgentOpRequest) returns (stream BrokerAgentOpChunk);
+  rpc ListNodes(BrokerListNodesRequest) returns (BrokerListNodesResponse);
+  rpc EncryptSecret(BrokerEncryptRequest) returns (BrokerEncryptResponse);
+  rpc DecryptSecret(BrokerDecryptRequest) returns (BrokerDecryptResponse);
+}
+
+message BrokerAgentOpRequest {
+  // Target node ID; empty or "local" targets the panel host's local node-agent socket.
+  string node_id = 1;
+  // Declared operation name in manifest.capabilities.agent_ops (e.g. "docker.detect").
+  string op_name = 2;
+  // Opaque request payload (typically UTF-8 JSON), bounded to 4 MiB.
+  bytes payload = 3;
+  // Optional operation timeout in milliseconds (bounded by broker policy).
+  int64 timeout_ms = 4;
+  // Optional string metadata forwarded to the node-agent operation envelope.
+  map<string, string> metadata = 5;
+}
+
+message BrokerAgentOpResponse {
+  bytes payload = 1;
+  map<string, string> metadata = 2;
+}
+
+message BrokerAgentOpChunk {
+  bytes data = 1;
+  // One of: "stdout", "stderr", "status".
+  string stream = 2;
+  bool eof = 3;
+  string error = 4;
+}
+
+message BrokerListNodesRequest {}
+
+message BrokerNodeInfo {
+  string id = 1;
+  string hostname = 2;
+  string address = 3;
+  string status = 4;
+  string os_info = 5;
+  bool is_local = 6;
+}
+
+message BrokerListNodesResponse {
+  repeated BrokerNodeInfo nodes = 1;
+}
+
+message BrokerEncryptRequest {
+  string purpose = 1;
+  bytes plaintext = 2;
+}
+
+message BrokerEncryptResponse {
+  bytes ciphertext = 1;
+}
+
+message BrokerDecryptRequest {
+  string purpose = 1;
+  bytes ciphertext = 2;
+}
+
+message BrokerDecryptResponse {
+  bytes plaintext = 1;
 }

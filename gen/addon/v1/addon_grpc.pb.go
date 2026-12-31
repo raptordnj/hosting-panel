@@ -469,3 +469,273 @@ var AddonService_ServiceDesc = grpc.ServiceDesc{
 	Streams:  []grpc.StreamDesc{},
 	Metadata: "addon/v1/addon.proto",
 }
+
+const (
+	HostBrokerService_InvokeAgentOp_FullMethodName = "/addon.v1.HostBrokerService/InvokeAgentOp"
+	HostBrokerService_StreamAgentOp_FullMethodName = "/addon.v1.HostBrokerService/StreamAgentOp"
+	HostBrokerService_ListNodes_FullMethodName     = "/addon.v1.HostBrokerService/ListNodes"
+	HostBrokerService_EncryptSecret_FullMethodName = "/addon.v1.HostBrokerService/EncryptSecret"
+	HostBrokerService_DecryptSecret_FullMethodName = "/addon.v1.HostBrokerService/DecryptSecret"
+)
+
+// HostBrokerServiceClient is the client API for HostBrokerService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// HostBrokerService defines the per-addon capability-enforced callback API
+// hosted by the Hosting Panel microkernel over a dedicated 0600 Unix domain
+// socket. Addon identity is bound implicitly by the per-addon listener, and
+// every AgentOp invocation is verified fail-closed against the addon's signed
+// manifest.capabilities.agent_ops.
+type HostBrokerServiceClient interface {
+	InvokeAgentOp(ctx context.Context, in *BrokerAgentOpRequest, opts ...grpc.CallOption) (*BrokerAgentOpResponse, error)
+	StreamAgentOp(ctx context.Context, in *BrokerAgentOpRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[BrokerAgentOpChunk], error)
+	ListNodes(ctx context.Context, in *BrokerListNodesRequest, opts ...grpc.CallOption) (*BrokerListNodesResponse, error)
+	EncryptSecret(ctx context.Context, in *BrokerEncryptRequest, opts ...grpc.CallOption) (*BrokerEncryptResponse, error)
+	DecryptSecret(ctx context.Context, in *BrokerDecryptRequest, opts ...grpc.CallOption) (*BrokerDecryptResponse, error)
+}
+
+type hostBrokerServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewHostBrokerServiceClient(cc grpc.ClientConnInterface) HostBrokerServiceClient {
+	return &hostBrokerServiceClient{cc}
+}
+
+func (c *hostBrokerServiceClient) InvokeAgentOp(ctx context.Context, in *BrokerAgentOpRequest, opts ...grpc.CallOption) (*BrokerAgentOpResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BrokerAgentOpResponse)
+	err := c.cc.Invoke(ctx, HostBrokerService_InvokeAgentOp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostBrokerServiceClient) StreamAgentOp(ctx context.Context, in *BrokerAgentOpRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[BrokerAgentOpChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostBrokerService_ServiceDesc.Streams[0], HostBrokerService_StreamAgentOp_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[BrokerAgentOpRequest, BrokerAgentOpChunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostBrokerService_StreamAgentOpClient = grpc.ServerStreamingClient[BrokerAgentOpChunk]
+
+func (c *hostBrokerServiceClient) ListNodes(ctx context.Context, in *BrokerListNodesRequest, opts ...grpc.CallOption) (*BrokerListNodesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BrokerListNodesResponse)
+	err := c.cc.Invoke(ctx, HostBrokerService_ListNodes_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostBrokerServiceClient) EncryptSecret(ctx context.Context, in *BrokerEncryptRequest, opts ...grpc.CallOption) (*BrokerEncryptResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BrokerEncryptResponse)
+	err := c.cc.Invoke(ctx, HostBrokerService_EncryptSecret_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostBrokerServiceClient) DecryptSecret(ctx context.Context, in *BrokerDecryptRequest, opts ...grpc.CallOption) (*BrokerDecryptResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(BrokerDecryptResponse)
+	err := c.cc.Invoke(ctx, HostBrokerService_DecryptSecret_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// HostBrokerServiceServer is the server API for HostBrokerService service.
+// All implementations must embed UnimplementedHostBrokerServiceServer
+// for forward compatibility.
+//
+// HostBrokerService defines the per-addon capability-enforced callback API
+// hosted by the Hosting Panel microkernel over a dedicated 0600 Unix domain
+// socket. Addon identity is bound implicitly by the per-addon listener, and
+// every AgentOp invocation is verified fail-closed against the addon's signed
+// manifest.capabilities.agent_ops.
+type HostBrokerServiceServer interface {
+	InvokeAgentOp(context.Context, *BrokerAgentOpRequest) (*BrokerAgentOpResponse, error)
+	StreamAgentOp(*BrokerAgentOpRequest, grpc.ServerStreamingServer[BrokerAgentOpChunk]) error
+	ListNodes(context.Context, *BrokerListNodesRequest) (*BrokerListNodesResponse, error)
+	EncryptSecret(context.Context, *BrokerEncryptRequest) (*BrokerEncryptResponse, error)
+	DecryptSecret(context.Context, *BrokerDecryptRequest) (*BrokerDecryptResponse, error)
+	mustEmbedUnimplementedHostBrokerServiceServer()
+}
+
+// UnimplementedHostBrokerServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedHostBrokerServiceServer struct{}
+
+func (UnimplementedHostBrokerServiceServer) InvokeAgentOp(context.Context, *BrokerAgentOpRequest) (*BrokerAgentOpResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method InvokeAgentOp not implemented")
+}
+func (UnimplementedHostBrokerServiceServer) StreamAgentOp(*BrokerAgentOpRequest, grpc.ServerStreamingServer[BrokerAgentOpChunk]) error {
+	return status.Error(codes.Unimplemented, "method StreamAgentOp not implemented")
+}
+func (UnimplementedHostBrokerServiceServer) ListNodes(context.Context, *BrokerListNodesRequest) (*BrokerListNodesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListNodes not implemented")
+}
+func (UnimplementedHostBrokerServiceServer) EncryptSecret(context.Context, *BrokerEncryptRequest) (*BrokerEncryptResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EncryptSecret not implemented")
+}
+func (UnimplementedHostBrokerServiceServer) DecryptSecret(context.Context, *BrokerDecryptRequest) (*BrokerDecryptResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DecryptSecret not implemented")
+}
+func (UnimplementedHostBrokerServiceServer) mustEmbedUnimplementedHostBrokerServiceServer() {}
+func (UnimplementedHostBrokerServiceServer) testEmbeddedByValue()                           {}
+
+// UnsafeHostBrokerServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to HostBrokerServiceServer will
+// result in compilation errors.
+type UnsafeHostBrokerServiceServer interface {
+	mustEmbedUnimplementedHostBrokerServiceServer()
+}
+
+func RegisterHostBrokerServiceServer(s grpc.ServiceRegistrar, srv HostBrokerServiceServer) {
+	// If the following call panics, it indicates UnimplementedHostBrokerServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&HostBrokerService_ServiceDesc, srv)
+}
+
+func _HostBrokerService_InvokeAgentOp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BrokerAgentOpRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostBrokerServiceServer).InvokeAgentOp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostBrokerService_InvokeAgentOp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostBrokerServiceServer).InvokeAgentOp(ctx, req.(*BrokerAgentOpRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostBrokerService_StreamAgentOp_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(BrokerAgentOpRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(HostBrokerServiceServer).StreamAgentOp(m, &grpc.GenericServerStream[BrokerAgentOpRequest, BrokerAgentOpChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostBrokerService_StreamAgentOpServer = grpc.ServerStreamingServer[BrokerAgentOpChunk]
+
+func _HostBrokerService_ListNodes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BrokerListNodesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostBrokerServiceServer).ListNodes(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostBrokerService_ListNodes_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostBrokerServiceServer).ListNodes(ctx, req.(*BrokerListNodesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostBrokerService_EncryptSecret_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BrokerEncryptRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostBrokerServiceServer).EncryptSecret(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostBrokerService_EncryptSecret_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostBrokerServiceServer).EncryptSecret(ctx, req.(*BrokerEncryptRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostBrokerService_DecryptSecret_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(BrokerDecryptRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostBrokerServiceServer).DecryptSecret(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostBrokerService_DecryptSecret_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostBrokerServiceServer).DecryptSecret(ctx, req.(*BrokerDecryptRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// HostBrokerService_ServiceDesc is the grpc.ServiceDesc for HostBrokerService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var HostBrokerService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "addon.v1.HostBrokerService",
+	HandlerType: (*HostBrokerServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "InvokeAgentOp",
+			Handler:    _HostBrokerService_InvokeAgentOp_Handler,
+		},
+		{
+			MethodName: "ListNodes",
+			Handler:    _HostBrokerService_ListNodes_Handler,
+		},
+		{
+			MethodName: "EncryptSecret",
+			Handler:    _HostBrokerService_EncryptSecret_Handler,
+		},
+		{
+			MethodName: "DecryptSecret",
+			Handler:    _HostBrokerService_DecryptSecret_Handler,
+		},
+	},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StreamAgentOp",
+			Handler:       _HostBrokerService_StreamAgentOp_Handler,
+			ServerStreams: true,
+		},
+	},
+	Metadata: "addon/v1/addon.proto",
+}

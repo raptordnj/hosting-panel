@@ -40,6 +40,10 @@ const (
 	EnvDBSchema = "PANEL_ADDON_DB_SCHEMA"
 	// EnvDBDSN is the least-privilege PostgreSQL DSN bound to addon_role_<slug> if provisioned.
 	EnvDBDSN = "PANEL_ADDON_DB_DSN"
+	// EnvHostBrokerSocket is the 0600 Unix domain socket path for the per-addon HostBrokerService.
+	EnvHostBrokerSocket = "PANEL_HOST_BROKER_SOCKET"
+	// ConfigKeyHostBrokerSocket is the HostServices.Config key populated with HostBrokerService's socket path.
+	ConfigKeyHostBrokerSocket = "host_broker_socket"
 
 	// HeaderPrincipalUserID carries the authenticated caller's user ID across HandleHTTP.
 	HeaderPrincipalUserID = "X-Panel-User-ID"
@@ -150,10 +154,17 @@ func (s *grpcAddonServer) Init(ctx context.Context, req *addonv1.InitRequest) (*
 		}
 	}
 
-	cfgValues := make(map[string]string, len(req.GetConfig())+1)
+	cfgValues := make(map[string]string, len(req.GetConfig())+2)
 	maps.Copy(cfgValues, req.GetConfig())
 	if dsn := strings.TrimSpace(req.GetDbDsn()); dsn != "" {
 		cfgValues["db_dsn"] = dsn
+	}
+	if brokerSock := strings.TrimSpace(req.GetHostBrokerSocket()); brokerSock != "" {
+		cfgValues[ConfigKeyHostBrokerSocket] = brokerSock
+	} else if strings.TrimSpace(cfgValues[ConfigKeyHostBrokerSocket]) == "" {
+		if envSock := strings.TrimSpace(os.Getenv(EnvHostBrokerSocket)); envSock != "" {
+			cfgValues[ConfigKeyHostBrokerSocket] = envSock
+		}
 	}
 
 	host := sdk.HostServices{

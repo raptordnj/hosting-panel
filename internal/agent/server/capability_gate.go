@@ -352,7 +352,7 @@ func (g *CapabilityPolicyGate) Authorize(req *agentv1.InvokeAddonOpRequest, expe
 			return AuthorizedAddonOp{}, status.Errorf(codes.PermissionDenied, "operation %s.%s does not declare streaming capability", req.GetAddonId(), req.GetOpName())
 		}
 	} else {
-		if op.caps.Streaming || op.unaryHandler == nil {
+		if op.unaryHandler == nil {
 			return AuthorizedAddonOp{}, status.Errorf(codes.PermissionDenied, "operation %s.%s does not declare unary capability", req.GetAddonId(), req.GetOpName())
 		}
 	}

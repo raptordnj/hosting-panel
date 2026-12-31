@@ -58,6 +58,12 @@ type ProxyConfig struct {
 	SafeMode bool
 	// DBDSN is the least-privilege PostgreSQL DSN bound to addon_role_<slug> forwarded during Init.
 	DBDSN string
+	// HostBroker optionally owns the per-addon 0600 Unix-socket HostBrokerServer,
+	// closed and unlinked automatically on ShutdownProcess.
+	HostBroker *HostBrokerServer
+	// HostBrokerSocket overrides the HostBrokerService socket path forwarded in InitRequest
+	// (defaults to HostBroker.SocketPath() when HostBroker is set).
+	HostBrokerSocket string
 	// RPCTimeout caps individual gRPC calls (default 5s).
 	RPCTimeout time.Duration
 	// MaxHTTPBodyBytes caps proxied HTTP request/response bodies (default 4 MiB).
@@ -165,14 +171,30 @@ func (p *ProxyAddon) SocketPath() string {
 	return p.cfg.Supervisor.SocketPath()
 }
 
-// ShutdownProcess forcefully ensures any supervised daemon and gRPC connection are closed
-// (used during Kernel.Close or when persisted state disables an external addon).
+// HostBrokerSocketPath returns the per-addon 0600 Unix domain socket path for HostBrokerService, if configured.
+func (p *ProxyAddon) HostBrokerSocketPath() string {
+	if s := strings.TrimSpace(p.cfg.HostBrokerSocket); s != "" {
+		return s
+	}
+	if p.cfg.HostBroker != nil {
+		return p.cfg.HostBroker.SocketPath()
+	}
+	return ""
+}
+
+// ShutdownProcess forcefully ensures any supervised daemon, gRPC connection, and per-addon
+// HostBrokerServer socket are closed and unlinked (used during Kernel.Close or when persisted
+// state disables an external addon).
 func (p *ProxyAddon) ShutdownProcess(ctx context.Context) error {
 	_ = p.closeConn()
+	var supErr, brokerErr error
 	if p.cfg.Supervisor != nil {
-		return p.cfg.Supervisor.Stop(ctx)
+		supErr = p.cfg.Supervisor.Stop(ctx)
 	}
-	return nil
+	if p.cfg.HostBroker != nil {
+		brokerErr = p.cfg.HostBroker.Close()
+	}
+	return errors.Join(supErr, brokerErr)
 }
 
 // Manifest returns the verified sdk.AddonManifest for registration in addons.Registry.
@@ -267,7 +289,8 @@ func (p *ProxyAddon) Start(ctx context.Context) error {
 }
 
 // Stop invokes AddonService.Stop over gRPC, closes the gRPC client connection,
-// and gracefully shuts down the supervised OS process (SIGTERM -> SIGKILL).
+// gracefully shuts down the supervised OS process (SIGTERM -> SIGKILL), and closes
+// + unlinks the per-addon HostBrokerServer socket (restarted automatically on Start).
 func (p *ProxyAddon) Stop(ctx context.Context) error {
 	p.mu.Lock()
 	p.started = false
@@ -285,7 +308,11 @@ func (p *ProxyAddon) Stop(ctx context.Context) error {
 	if p.cfg.Supervisor != nil {
 		supErr = p.cfg.Supervisor.Stop(ctx)
 	}
-	return errors.Join(rpcErr, supErr)
+	var brokerErr error
+	if p.cfg.HostBroker != nil {
+		brokerErr = p.cfg.HostBroker.Close()
+	}
+	return errors.Join(rpcErr, supErr, brokerErr)
 }
 
 // Health probes the live Tier-2 daemon via AddonService.Health and enriches admin diagnostics
@@ -554,13 +581,15 @@ func (p *ProxyAddon) proxyHTTPHandler(w http.ResponseWriter, r *http.Request, po
 	enforceNoStore := statusCode >= http.StatusBadRequest || policy.EffectiveMode() != sdk.CachePolicyTwoTier
 
 	respHeaders := addonrpc.HTTPHeadersFromProto(resp.GetHeaders())
+	isUIAsset := isAddonUIAssetPath(r.URL.Path)
 	for k, vals := range respHeaders {
 		canon := http.CanonicalHeaderKey(k)
 		if _, hop := hopByHopHeaders[canon]; hop {
 			continue
 		}
-		// Never allow external addons to mint/mutate control-plane cookies or spoof framing length.
-		if canon == "Set-Cookie" || canon == "Content-Length" {
+		// Never allow external addons to mint/mutate control-plane cookies, spoof framing
+		// length, or override same-origin security/CORS response headers.
+		if isBlockedAddonResponseHeader(canon) {
 			continue
 		}
 		if enforceNoStore && (canon == "Cache-Control" || canon == "Pragma") {
@@ -569,6 +598,11 @@ func (p *ProxyAddon) proxyHTTPHandler(w http.ResponseWriter, r *http.Request, po
 		for _, v := range vals {
 			w.Header().Add(canon, v)
 		}
+	}
+
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if isUIAsset {
+		sanitizeUIAssetResponseHeaders(w.Header(), r.URL.Path, statusCode)
 	}
 
 	if enforceNoStore {
@@ -617,11 +651,12 @@ func (p *ProxyAddon) sendInit(ctx context.Context, host sdk.HostServices) error 
 	rpcCtx, cancel := p.withTimeout(ctx)
 	defer cancel()
 	resp, err := client.Init(rpcCtx, &addonv1.InitRequest{
-		AddonId:    p.Manifest().ID,
-		DbSchema:   dbSchema,
-		DbReadOnly: dbReadOnly,
-		DbDsn:      p.cfg.DBDSN,
-		Config:     cfgMap,
+		AddonId:          p.Manifest().ID,
+		DbSchema:         dbSchema,
+		DbReadOnly:       dbReadOnly,
+		DbDsn:            p.cfg.DBDSN,
+		Config:           cfgMap,
+		HostBrokerSocket: p.HostBrokerSocketPath(),
 	})
 	if err != nil {
 		return fmt.Errorf("addonrpc: init %q: %w", p.Manifest().ID, err)
@@ -633,6 +668,11 @@ func (p *ProxyAddon) sendInit(ctx context.Context, host sdk.HostServices) error 
 }
 
 func (p *ProxyAddon) ensureConnectedAndDiscover(ctx context.Context) error {
+	if p.cfg.HostBroker != nil && !p.cfg.HostBroker.Running() {
+		if err := p.cfg.HostBroker.Start(); err != nil {
+			return err
+		}
+	}
 	if p.cfg.Supervisor != nil && !p.cfg.Supervisor.Running() {
 		if err := p.cfg.Supervisor.Start(ctx); err != nil {
 			return err
@@ -927,6 +967,60 @@ func writeProxyUnavailable(w http.ResponseWriter, detail string) {
 	w.Header().Set("Cache-Control", "no-store, max-age=0")
 	w.Header().Set("Pragma", "no-cache")
 	httpkit.WriteProblem(w, http.StatusServiceUnavailable, "Service Unavailable", detail)
+}
+
+func isAddonUIAssetPath(p string) bool {
+	return p == "/ui" || strings.HasPrefix(p, "/ui/")
+}
+
+func isBlockedAddonResponseHeader(canon string) bool {
+	switch canon {
+	case "Set-Cookie",
+		"Content-Length",
+		"X-Content-Type-Options",
+		"Content-Security-Policy",
+		"Content-Security-Policy-Report-Only",
+		"Strict-Transport-Security":
+		return true
+	}
+	return strings.HasPrefix(canon, "Access-Control-")
+}
+
+func sanitizeUIAssetResponseHeaders(hdr http.Header, path string, statusCode int) {
+	lowerPath := strings.ToLower(path)
+	cur := strings.TrimSpace(hdr.Get("Content-Type"))
+	mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(cur, ";", 2)[0]))
+
+	if statusCode >= http.StatusOK && statusCode < http.StatusBadRequest {
+		switch {
+		case strings.HasSuffix(lowerPath, ".js"), strings.HasSuffix(lowerPath, ".mjs"):
+			hdr.Set("Content-Type", "application/javascript; charset=utf-8")
+			return
+		case strings.HasSuffix(lowerPath, ".css"):
+			hdr.Set("Content-Type", "text/css; charset=utf-8")
+			return
+		case strings.HasSuffix(lowerPath, ".json"):
+			hdr.Set("Content-Type", "application/json; charset=utf-8")
+			return
+		case strings.HasSuffix(lowerPath, ".wasm"):
+			hdr.Set("Content-Type", "application/wasm")
+			return
+		case strings.HasSuffix(lowerPath, ".svg"), mediaType == "image/svg+xml":
+			hdr.Set("Content-Type", "image/svg+xml")
+			hdr.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+			return
+		}
+		if mediaType == "" || mediaType == "text/html" || mediaType == "application/xhtml+xml" ||
+			strings.HasSuffix(lowerPath, ".html") || strings.HasSuffix(lowerPath, ".htm") || strings.HasSuffix(lowerPath, ".xhtml") {
+			hdr.Set("Content-Type", "text/plain; charset=utf-8")
+		}
+		return
+	}
+
+	// Never serve active HTML/XHTML/SVG documents on /ui/* error responses either.
+	if mediaType == "text/html" || mediaType == "application/xhtml+xml" || mediaType == "image/svg+xml" {
+		hdr.Set("Content-Type", "text/plain; charset=utf-8")
+	}
 }
 
 func cloneUISlots(in []sdk.UISlotContribution) []sdk.UISlotContribution {
