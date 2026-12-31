@@ -123,15 +123,15 @@ func bindingGrantsPermission(scope ScopeType, role Role, perm Permission) bool {
 		case RoleGlobalAdmin:
 			return perm.IsValid()
 		case RoleGlobalAuditor:
-			return perm == PermAppsRead || perm == PermLogsRead
+			return perm == PermAppsRead || perm == PermLogsRead || dynamicPermAllowsRole(perm, RoleGlobalAuditor)
 		default:
 			return false
 		}
 
 	case ScopeZoneCascade, ScopeZoneOnly, ScopeSubzoneOnly:
-		// Cluster/host/zone-level admin permissions are strictly global_admin only.
+		// Cluster/host/zone/addon-lifecycle admin permissions are strictly global_admin only.
 		switch perm {
-		case PermNodesManage, PermRuntimesManage, PermZonesManage:
+		case PermNodesManage, PermRuntimesManage, PermZonesManage, PermAddonsManage:
 			return false
 		}
 
@@ -152,7 +152,7 @@ func bindingGrantsPermission(scope ScopeType, role Role, perm Permission) bool {
 				PermMembersManage:
 				return true
 			default:
-				return false
+				return dynamicPermAllowsRole(perm, RoleOwner)
 			}
 		case RoleOperator:
 			switch perm {
@@ -165,10 +165,10 @@ func bindingGrantsPermission(scope ScopeType, role Role, perm Permission) bool {
 				PermLogsRead:
 				return true
 			default:
-				return false
+				return dynamicPermAllowsRole(perm, RoleOperator)
 			}
 		case RoleViewer:
-			return perm == PermAppsRead || perm == PermLogsRead
+			return perm == PermAppsRead || perm == PermLogsRead || dynamicPermAllowsRole(perm, RoleViewer)
 		default:
 			return false
 		}

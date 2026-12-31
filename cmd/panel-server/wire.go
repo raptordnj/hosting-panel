@@ -7,16 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
+	"github.com/hosting-panel/hosting-panel/internal/core/addons"
+	"github.com/hosting-panel/hosting-panel/internal/core/kernel"
 	"github.com/hosting-panel/hosting-panel/internal/modules/access"
 	accesshttp "github.com/hosting-panel/hosting-panel/internal/modules/access/http"
 	accessrepo "github.com/hosting-panel/hosting-panel/internal/modules/access/repo"
@@ -61,27 +59,14 @@ import (
 	workflowsrepo "github.com/hosting-panel/hosting-panel/internal/modules/workflows/repo"
 	"github.com/hosting-panel/hosting-panel/internal/platform/cache"
 	"github.com/hosting-panel/hosting-panel/internal/platform/config"
-	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
-	"github.com/hosting-panel/hosting-panel/internal/platform/db"
-	"github.com/hosting-panel/hosting-panel/internal/platform/eventbus"
-	"github.com/hosting-panel/hosting-panel/internal/platform/httpkit"
-	"github.com/hosting-panel/hosting-panel/internal/platform/queue"
 	orchrepo "github.com/hosting-panel/hosting-panel/internal/services/orchestrator/repo"
 	"github.com/hosting-panel/hosting-panel/web"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 )
-
-const readyzCheckTimeout = 3 * time.Second
 
 // App is the fully wired Modular Monolith Control Plane composition root.
 type App struct {
-	pool        *pgxpool.Pool
-	cacheRedis  *redis.Client
-	queueRedis  *redis.Client
-	twoTier     *cache.TwoTierCache
+	kernel      *kernel.Kernel
 	invalidator *cache.RedisInvalidator
-	subCancel   context.CancelFunc
 
 	identitySvc     identity.Service
 	tenancySvc      *tenancy.Service
@@ -99,86 +84,33 @@ type App struct {
 	backupsSvc      *backups.Service
 	securitySvc     *security.Service
 
-	handler   http.Handler
-	closed    atomic.Bool
-	closeOnce sync.Once
-	closeErr  error
+	handler http.Handler
 }
 
-// BuildApp validates configuration, verifies Dual Valkey isolation policies, runs idempotent
-// PostgreSQL migrations, starts cross-replica L1 cache Pub/Sub invalidation, wires all 14
-// Modular Monolith modules via explicit constructor DI, optionally seeds the bootstrap admin,
-// and mounts the unified HTTP API + embedded SPA handler.
+// BuildApp delegates platform bootstrapping to internal/core/kernel, wires all 14
+// built-in Modular Monolith modules via explicit constructor DI, optionally seeds
+// the bootstrap admin and local node, starts background kernel services, and mounts
+// the unified HTTP API + embedded SPA handler.
 func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
-	if err := validateBuildConfig(cfg); err != nil {
-		return nil, err
-	}
-
-	encryptor, err := crypto.NewEncryptor(cfg.MasterKEK)
-	if err != nil {
-		return nil, fmt.Errorf("panel-server: init encryptor: %w", err)
-	}
-
-	pool, err := db.OpenPool(ctx, cfg.DatabaseURL)
-	if err != nil {
-		return nil, fmt.Errorf("panel-server: connect postgresql: %w", err)
-	}
-
-	var (
-		cacheRedis *redis.Client
-		queueRedis *redis.Client
-		subCancel  context.CancelFunc
+	k, err := kernel.Bootstrap(
+		ctx,
+		cfg,
+		kernel.WithRegisterPermissions(tenancy.RegisterPermissions),
+		kernel.WithUnregisterPermissions(tenancy.UnregisterPermissions),
 	)
+	if err != nil {
+		return nil, err
+	}
 	cleanupOnErr := func() {
-		if subCancel != nil {
-			subCancel()
-		}
-		if queueRedis != nil {
-			_ = queueRedis.Close()
-		}
-		if cacheRedis != nil {
-			_ = cacheRedis.Close()
-		}
-		if pool != nil {
-			pool.Close()
-		}
+		_ = k.Close(context.Background())
 	}
 
-	if err := db.RunMigrations(ctx, pool); err != nil {
-		cleanupOnErr()
-		return nil, fmt.Errorf("panel-server: run migrations: %w", err)
-	}
-
-	cacheRedis, err = openAndVerifyValkey(ctx, cfg.CacheRedisURL, queue.PolicyAllKeysLRU, "CACHE_REDIS_URL")
-	if err != nil {
-		cleanupOnErr()
-		return nil, err
-	}
-
-	queueRedis, err = openAndVerifyValkey(ctx, cfg.QueueRedisURL, queue.PolicyNoEviction, "QUEUE_REDIS_URL")
-	if err != nil {
-		cleanupOnErr()
-		return nil, err
-	}
-
-	twoTierCache := cache.NewTwoTierCache(cacheRedis, cache.Options{})
-	invalidator := cache.NewRedisInvalidator(twoTierCache, cacheRedis)
-
-	var subCtx context.Context
-	subCtx, subCancel = context.WithCancel(context.Background())
-	stopStartupWatch := context.AfterFunc(ctx, subCancel)
-	subErr := invalidator.StartSubscriber(subCtx)
-	if !stopStartupWatch() && subErr == nil {
-		subErr = ctx.Err()
-	}
-	if subErr != nil {
-		cleanupOnErr()
-		return nil, fmt.Errorf("panel-server: start cache invalidation subscriber: %w", subErr)
-	}
-
-	bus := eventbus.New()
-	txMgr := db.NewTxManager(pool, invalidator, bus)
-	streamQueue := queue.NewRedisStreamQueue(queueRedis)
+	pool := k.Pool()
+	twoTierCache := k.TwoTierCache()
+	invalidator := k.Invalidator()
+	txMgr := k.TxManager()
+	streamQueue := k.StreamQueue()
+	encryptor := k.Encryptor()
 
 	// 1. Tenancy module (PostgreSQL FOR UPDATE + UnitOfWork post-commit eviction + TwoTierCache).
 	tenancyRepo := tenancyrepo.NewPostgresRepository(pool)
@@ -251,11 +183,11 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 	appsCache := appsrepo.NewAppCacheAdapter(twoTierCache, invalidator, appsrepo.CacheOptions{})
 	appsTxRunner := appsrepo.NewTxRunner(txMgr)
 	appsSvc := applications.NewService(applications.Dependencies{
-		Store:      appsStore,
-		Authorizer: newAppsAuthorizerAdapter(tenancyAuthz),
-		Quota:      newAppQuotaAdapter(tenancySvc, tenancyRepo, appsStore),
-		Nodes:      newAppNodeLookupAdapter(nodesSvc, tenancyRepo),
-		Runtimes:   newAppRuntimeCatalogAdapter(runtimesSvc),
+		Store:               appsStore,
+		Authorizer:          newAppsAuthorizerAdapter(tenancyAuthz),
+		Quota:               newAppQuotaAdapter(tenancySvc, tenancyRepo, appsStore),
+		Nodes:               newAppNodeLookupAdapter(nodesSvc, tenancyRepo),
+		Runtimes:            newAppRuntimeCatalogAdapter(runtimesSvc),
 		Cache:               appsCache,
 		TxRunner:            appsTxRunner,
 		Encryptor:           encryptor,
@@ -288,16 +220,16 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 	obsMetricsCache := observabilityrepo.NewMetricsCacheAdapter(twoTierCache, invalidator, observabilityrepo.MetricsCacheOptions{})
 	obsWizardCache := observabilityrepo.NewWizardCacheAdapter(twoTierCache, observabilityrepo.WizardCacheOptions{})
 	obsSvc := observability.NewService(observability.Dependencies{
-		Store:        obsStore,
-		Authorizer:   newObsAuthorizerAdapter(tenancyAuthz),
+		Store:          obsStore,
+		Authorizer:     newObsAuthorizerAdapter(tenancyAuthz),
 		AppLookup:      newObsAppScopeLookupAdapter(appsSvc, appsStore, appsCache),
 		ActiveReleases: newObsActiveReleaseLookupAdapter(orchStore),
 		Agent:          newObsNodeAgentAdapter(nodesSvc, agentDialer),
-		Workflows:    newObsWorkflowReaderAdapter(orchStore, workflowsStore),
-		MetricsCache: obsMetricsCache,
-		WizardCache:  obsWizardCache,
-		TxRunner:     obsTxRunner,
-		Encryptor:    encryptor,
+		Workflows:      newObsWorkflowReaderAdapter(orchStore, workflowsStore),
+		MetricsCache:   obsMetricsCache,
+		WizardCache:    obsWizardCache,
+		TxRunner:       obsTxRunner,
+		Encryptor:      encryptor,
 	})
 
 	// Shared node-agent dialer adapter for Wave 2 gRPC modules.
@@ -407,13 +339,15 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 	// immediately expose the local host in Nodes & Runtimes without manual enrollment.
 	seedLocalNodeIfAvailable(ctx, cfg, nodesRepo, internalCA, agentDialer)
 
+	// Start microkernel background loops (leader-gated transactional outbox relay & addons).
+	if err := k.Start(ctx); err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("panel-server: start kernel: %w", err)
+	}
+
 	app := &App{
-		pool:            pool,
-		cacheRedis:      cacheRedis,
-		queueRedis:      queueRedis,
-		twoTier:         twoTierCache,
+		kernel:          k,
 		invalidator:     invalidator,
-		subCancel:       subCancel,
 		identitySvc:     identitySvc,
 		tenancySvc:      tenancySvc,
 		nodesSvc:        nodesSvc,
@@ -434,6 +368,17 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 	return app, nil
 }
 
+// Kernel returns the underlying microkernel instance.
+func (a *App) Kernel() *kernel.Kernel { return a.kernel }
+
+// Addons returns the wired microkernel Addon Lifecycle Registry.
+func (a *App) Addons() *addons.Registry {
+	if a == nil || a.kernel == nil {
+		return nil
+	}
+	return a.kernel.Addons()
+}
+
 // Handler returns the unified Modular Monolith HTTP handler.
 func (a *App) Handler() http.Handler {
 	return a.handler
@@ -441,10 +386,10 @@ func (a *App) Handler() http.Handler {
 
 // InstanceID returns the unique per-process cache instance identifier for Pub/Sub L1 sync.
 func (a *App) InstanceID() string {
-	if a == nil || a.twoTier == nil {
+	if a == nil || a.kernel == nil {
 		return ""
 	}
-	return a.twoTier.InstanceID()
+	return a.kernel.InstanceID()
 }
 
 // Identity returns the wired identity module Service.
@@ -464,8 +409,8 @@ func (a *App) Runtimes() *runtimes.Service { return a.runtimesSvc }
 
 // MarkShuttingDown flips readiness checks to 503 Service Unavailable during graceful drain.
 func (a *App) MarkShuttingDown() {
-	if a != nil {
-		a.closed.Store(true)
+	if a != nil && a.kernel != nil {
+		a.kernel.MarkShuttingDown()
 	}
 }
 
@@ -499,136 +444,60 @@ func (a *App) Backups() *backups.Service { return a.backupsSvc }
 // Security returns the wired security module Service.
 func (a *App) Security() *security.Service { return a.securitySvc }
 
-// Close gracefully terminates the L1 Pub/Sub subscriber and closes Valkey and PostgreSQL pools.
-func (a *App) Close(_ context.Context) error {
-	if a == nil {
+// Close gracefully terminates the microkernel (addons, outbox relay, L1 Pub/Sub subscriber)
+// and closes Valkey and PostgreSQL pools.
+func (a *App) Close(ctx context.Context) error {
+	if a == nil || a.kernel == nil {
 		return nil
 	}
-	a.closeOnce.Do(func() {
-		a.closed.Store(true)
-		if a.subCancel != nil {
-			a.subCancel()
-		}
-		var errs []error
-		if a.cacheRedis != nil {
-			if err := a.cacheRedis.Close(); err != nil {
-				errs = append(errs, fmt.Errorf("close cache valkey: %w", err))
-			}
-		}
-		if a.queueRedis != nil {
-			if err := a.queueRedis.Close(); err != nil {
-				errs = append(errs, fmt.Errorf("close queue valkey: %w", err))
-			}
-		}
-		if a.pool != nil {
-			a.pool.Close()
-		}
-		a.closeErr = errors.Join(errs...)
-	})
-	return a.closeErr
+	return a.kernel.Close(ctx)
 }
 
 func (a *App) buildHTTPHandler(cfg config.Config, tenancyAuthz tenancy.Authorizer) http.Handler {
-	rootMux := http.NewServeMux()
-
-	rootMux.Handle("/healthz", httpkit.NoStoreMiddleware(http.HandlerFunc(a.handleHealthz)))
-	rootMux.Handle("/readyz", httpkit.NoStoreMiddleware(http.HandlerFunc(a.handleReadyz)))
-
-	// Identity mounts /api/v1/auth/login (public, no-store) plus authenticated no-store
-	// /api/v1/auth/{logout,session,csrf,tokens,tokens/{id}} and /api/v1/audit.
-	// Note: /api/v1/auth/2fa/* routes are mounted on authedMux by securityhttp.RegisterRoutes
-	// and fall through /api/v1/ with session/token auth, CSRF, and strict no-store headers;
-	// unknown /api/v1/auth/* paths return 404 RFC 9457 JSON with strict no-store headers.
-	identityhttp.RegisterRoutes(
-		rootMux,
-		a.identitySvc,
-		identityhttp.WithSecureCookie(cfg.SessionCookieSecure),
-		identityhttp.WithAuditAuthorizer(newAuditAuthorizer(tenancyAuthz)),
-		identityhttp.WithTwoFactorVerifier(newIdentityTwoFactorAdapter(a.securitySvc)),
-	)
-
-	authedMux := http.NewServeMux()
-	tenancyhttp.RegisterRoutes(authedMux, a.tenancySvc)
-	nodeshttp.RegisterRoutes(authedMux, a.nodesSvc)
-	runtimeshttp.RegisterRoutes(authedMux, a.runtimesSvc)
-	appshttp.RegisterRoutes(authedMux, a.appsSvc)
-	workflowshttp.RegisterRoutes(authedMux, a.workflowsSvc)
-	observabilityhttp.RegisterRoutes(authedMux, a.obsSvc)
-	fileshttp.RegisterRoutes(authedMux, a.filesSvc)
-	accesshttp.RegisterRoutes(authedMux, a.accessSvc)
-	domainshttp.RegisterRoutes(authedMux, a.domainsSvc)
-	cronhttp.RegisterRoutes(authedMux, a.cronSvc)
-	databaseshttp.RegisterRoutes(authedMux, a.databasesSvc)
-	backupshttp.RegisterRoutes(authedMux, a.backupsSvc)
-	securityhttp.RegisterRoutes(authedMux, a.securitySvc)
-
-	authMiddleware := identityhttp.AuthMiddleware(a.identitySvc)
-	protectedAPI := authOrNodeMTLSMiddleware(authMiddleware, authedMux)
-	protectedMethodNotAllowed := authOrNodeMTLSMiddleware(authMiddleware, httpkit.NoStoreMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h, _ := authedMux.Handler(r)
-		probe := newStatusProbeWriter()
-		h.ServeHTTP(probe, r)
-		if allow := probe.Header().Get("Allow"); allow != "" {
-			w.Header().Set("Allow", allow)
-		}
-		httpkit.WriteProblem(w, http.StatusMethodNotAllowed, "Method Not Allowed", "method not allowed")
-	})))
-
-	rootMux.Handle("/api/v1/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h, pattern := authedMux.Handler(r)
-		if pattern == "" {
-			probe := newStatusProbeWriter()
-			h.ServeHTTP(probe, r)
-			if probe.status == http.StatusMethodNotAllowed {
-				protectedMethodNotAllowed.ServeHTTP(w, r)
-				return
-			}
-			setNoStoreHeaders(w)
-			httpkit.WriteProblem(w, http.StatusNotFound, "Not Found", "unknown API endpoint")
-			return
-		}
-		protectedAPI.ServeHTTP(w, r)
-	}))
-
-	apiNotFound := httpkit.NoStoreMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		httpkit.WriteProblem(w, http.StatusNotFound, "Not Found", "unknown API endpoint")
-	}))
-	rootMux.Handle("/api", apiNotFound)
-	rootMux.Handle("/api/", apiNotFound)
-
 	distFS, distErr := web.DistFS()
 	if distErr != nil {
 		distFS = nil
 	}
-	rootMux.Handle("/", NewSPAHandler(distFS))
 
-	return rejectPathTraversalMiddleware(sensitiveNoStoreMiddleware(rootMux))
-}
-
-type statusProbeWriter struct {
-	header http.Header
-	status int
-}
-
-func newStatusProbeWriter() *statusProbeWriter {
-	return &statusProbeWriter{header: make(http.Header)}
-}
-
-func (p *statusProbeWriter) Header() http.Header         { return p.header }
-func (p *statusProbeWriter) WriteHeader(code int)        { p.status = code }
-func (p *statusProbeWriter) Write(b []byte) (int, error) { return len(b), nil }
-
-// authOrNodeMTLSMiddleware wraps authenticated module routes with identityhttp.AuthMiddleware,
-// while still allowing verified mTLS peer callbacks on node heartbeat/drift endpoints when no
-// user session cookie or Bearer token is presented.
-func authOrNodeMTLSMiddleware(authMiddleware func(http.Handler) http.Handler, next http.Handler) http.Handler {
-	authed := authMiddleware(next)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isMTLSNodeCallback(r) {
-			next.ServeHTTP(w, r)
-			return
-		}
-		authed.ServeHTTP(w, r)
+	return a.kernel.BuildHTTPHandler(kernel.HTTPConfig{
+		RegisterPublicRoutes: func(rootMux *http.ServeMux) {
+			// Identity mounts /api/v1/auth/login (public, no-store) plus authenticated no-store
+			// /api/v1/auth/{logout,session,csrf,tokens,tokens/{id}} and /api/v1/audit.
+			// Note: /api/v1/auth/2fa/* routes are mounted on authedMux by securityhttp.RegisterRoutes
+			// and fall through /api/v1/ with session/token auth, CSRF, and strict no-store headers;
+			// unknown /api/v1/auth/* paths return 404 RFC 9457 JSON with strict no-store headers.
+			identityhttp.RegisterRoutes(
+				rootMux,
+				a.identitySvc,
+				identityhttp.WithSecureCookie(cfg.SessionCookieSecure),
+				identityhttp.WithAuditAuthorizer(newAuditAuthorizer(tenancyAuthz)),
+				identityhttp.WithTwoFactorVerifier(newIdentityTwoFactorAdapter(a.securitySvc)),
+			)
+		},
+		RegisterAuthedRoutes: func(authedMux *http.ServeMux) {
+			tenancyhttp.RegisterRoutes(authedMux, a.tenancySvc)
+			nodeshttp.RegisterRoutes(authedMux, a.nodesSvc)
+			runtimeshttp.RegisterRoutes(authedMux, a.runtimesSvc)
+			appshttp.RegisterRoutes(authedMux, a.appsSvc)
+			workflowshttp.RegisterRoutes(authedMux, a.workflowsSvc)
+			observabilityhttp.RegisterRoutes(authedMux, a.obsSvc)
+			fileshttp.RegisterRoutes(authedMux, a.filesSvc)
+			accesshttp.RegisterRoutes(authedMux, a.accessSvc)
+			domainshttp.RegisterRoutes(authedMux, a.domainsSvc)
+			cronhttp.RegisterRoutes(authedMux, a.cronSvc)
+			databaseshttp.RegisterRoutes(authedMux, a.databasesSvc)
+			backupshttp.RegisterRoutes(authedMux, a.backupsSvc)
+			securityhttp.RegisterRoutes(authedMux, a.securitySvc)
+		},
+		AuthMiddleware:     identityhttp.AuthMiddleware(a.identitySvc),
+		BypassAuth:         isMTLSNodeCallback,
+		FallbackHandler:    NewSPAHandler(distFS),
+		IsSensitiveNoStore: isModuleSensitiveNoStorePath,
+		AddonHTTP: addons.HTTPConfig{
+			AdminPermission:        string(tenancy.PermAddonsManage),
+			CheckPermission:        newAddonPermissionChecker(tenancyAuthz),
+			ResolveUserPermissions: newAddonUserPermissionsResolver(tenancyAuthz),
+		},
 	})
 }
 
@@ -653,26 +522,7 @@ func isMTLSNodeCallback(r *http.Request) bool {
 	return ok && (suffix == "heartbeat" || suffix == "drift")
 }
 
-// sensitiveNoStoreMiddleware guarantees strict Cache-Control: no-store, max-age=0 and
-// Pragma: no-cache on sensitive routes across all response status codes (including 401/403/404/405).
-func sensitiveNoStoreMiddleware(next http.Handler) http.Handler {
-	noStoreNext := httpkit.NoStoreMiddleware(next)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isSensitiveNoStorePath(r.URL.Path) {
-			noStoreNext.ServeHTTP(w, r)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func isSensitiveNoStorePath(p string) bool {
-	if p == "/healthz" || p == "/readyz" || p == "/api/v1/audit" {
-		return true
-	}
-	if p == "/api/v1/auth" || strings.HasPrefix(p, "/api/v1/auth/") {
-		return true
-	}
+func isModuleSensitiveNoStorePath(p string) bool {
 	if p == "/api/v1/alerts/active" || p == "/api/v1/alert-rules" || strings.HasPrefix(p, "/api/v1/alert-rules/") {
 		return true
 	}
@@ -709,160 +559,6 @@ func isSensitiveNoStorePath(p string) bool {
 		}
 	}
 	return false
-}
-
-func (a *App) handleHealthz(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		httpkit.WriteProblem(w, http.StatusMethodNotAllowed, "Method Not Allowed", "only GET and HEAD are supported")
-		return
-	}
-	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
-		"status":      "ok",
-		"service":     "panel-server",
-		"instance_id": a.InstanceID(),
-	})
-}
-
-func (a *App) handleReadyz(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		httpkit.WriteProblem(w, http.StatusMethodNotAllowed, "Method Not Allowed", "only GET and HEAD are supported")
-		return
-	}
-	if a.closed.Load() {
-		httpkit.WriteProblem(w, http.StatusServiceUnavailable, "Service Unavailable", "panel-server is shutting down")
-		return
-	}
-
-	checkCtx, cancel := context.WithTimeout(r.Context(), readyzCheckTimeout)
-	defer cancel()
-
-	if err := a.pool.Ping(checkCtx); err != nil {
-		httpkit.WriteProblem(w, http.StatusServiceUnavailable, "Service Unavailable", fmt.Sprintf("postgresql ping failed: %v", err))
-		return
-	}
-	if err := a.cacheRedis.Ping(checkCtx).Err(); err != nil {
-		httpkit.WriteProblem(w, http.StatusServiceUnavailable, "Service Unavailable", fmt.Sprintf("cache valkey ping failed: %v", err))
-		return
-	}
-	if err := queue.VerifyValkeyPolicy(checkCtx, a.cacheRedis, queue.PolicyAllKeysLRU); err != nil {
-		httpkit.WriteProblem(w, http.StatusServiceUnavailable, "Service Unavailable", fmt.Sprintf("cache valkey policy check failed: %v", err))
-		return
-	}
-	if err := a.queueRedis.Ping(checkCtx).Err(); err != nil {
-		httpkit.WriteProblem(w, http.StatusServiceUnavailable, "Service Unavailable", fmt.Sprintf("queue valkey ping failed: %v", err))
-		return
-	}
-	if err := queue.VerifyValkeyPolicy(checkCtx, a.queueRedis, queue.PolicyNoEviction); err != nil {
-		httpkit.WriteProblem(w, http.StatusServiceUnavailable, "Service Unavailable", fmt.Sprintf("queue valkey policy check failed: %v", err))
-		return
-	}
-
-	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
-		"status":      "ready",
-		"service":     "panel-server",
-		"instance_id": a.InstanceID(),
-		"checks": map[string]string{
-			"postgres":     "ok",
-			"cache_valkey": queue.PolicyAllKeysLRU,
-			"queue_valkey": queue.PolicyNoEviction,
-		},
-	})
-}
-
-func validateBuildConfig(cfg config.Config) error {
-	if strings.TrimSpace(cfg.DatabaseURL) == "" {
-		return errors.New("panel-server: DATABASE_URL is required")
-	}
-	if strings.TrimSpace(cfg.CacheRedisURL) == "" {
-		return errors.New("panel-server: CACHE_REDIS_URL is required")
-	}
-	if strings.TrimSpace(cfg.QueueRedisURL) == "" {
-		return errors.New("panel-server: QUEUE_REDIS_URL is required")
-	}
-
-	cacheEP, err := normalizeRedisServerEndpoint(cfg.CacheRedisURL)
-	if err != nil {
-		return fmt.Errorf("panel-server: invalid CACHE_REDIS_URL: %w", err)
-	}
-	queueEP, err := normalizeRedisServerEndpoint(cfg.QueueRedisURL)
-	if err != nil {
-		return fmt.Errorf("panel-server: invalid QUEUE_REDIS_URL: %w", err)
-	}
-	if cacheEP == queueEP {
-		return errors.New("panel-server: CACHE_REDIS_URL and QUEUE_REDIS_URL must point to distinct Valkey instances")
-	}
-	return nil
-}
-
-func normalizeRedisServerEndpoint(rawURL string) (string, error) {
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil {
-		return "", err
-	}
-	scheme := strings.ToLower(u.Scheme)
-	switch scheme {
-	case "unix":
-		sockPath := u.Path
-		if sockPath == "" {
-			sockPath = u.Opaque
-		}
-		if sockPath == "" {
-			return "", errors.New("unix redis URL missing socket path")
-		}
-		return "unix:" + filepath.Clean(sockPath), nil
-
-	case "redis", "rediss", "valkey", "valkeys":
-		host := strings.ToLower(strings.TrimSpace(u.Hostname()))
-		if host == "" {
-			return "", errors.New("redis URL missing host")
-		}
-		switch host {
-		case "localhost", "localhost.", "127.0.0.1", "::1", "0:0:0:0:0:0:0:1":
-			host = "127.0.0.1"
-		}
-		port := u.Port()
-		if port == "" {
-			port = "6379"
-		}
-		p, err := strconv.Atoi(port)
-		if err != nil || p < 1 || p > 65535 {
-			return "", fmt.Errorf("invalid port %q", port)
-		}
-		return fmt.Sprintf("%s:%d", host, p), nil
-
-	default:
-		return "", fmt.Errorf("unsupported scheme %q", u.Scheme)
-	}
-}
-
-func normalizeValkeyURLForGoRedis(rawURL string) string {
-	trimmed := strings.TrimSpace(rawURL)
-	lower := strings.ToLower(trimmed)
-	switch {
-	case strings.HasPrefix(lower, "valkey://"):
-		return "redis://" + trimmed[len("valkey://"):]
-	case strings.HasPrefix(lower, "valkeys://"):
-		return "rediss://" + trimmed[len("valkeys://"):]
-	default:
-		return trimmed
-	}
-}
-
-func openAndVerifyValkey(ctx context.Context, rawURL, expectedPolicy, envName string) (*redis.Client, error) {
-	opts, err := redis.ParseURL(normalizeValkeyURLForGoRedis(rawURL))
-	if err != nil {
-		return nil, fmt.Errorf("panel-server: parse %s: %w", envName, err)
-	}
-	client := redis.NewClient(opts)
-	if err := client.Ping(ctx).Err(); err != nil {
-		_ = client.Close()
-		return nil, fmt.Errorf("panel-server: ping %s: %w", envName, err)
-	}
-	if err := queue.VerifyValkeyPolicy(ctx, client, expectedPolicy); err != nil {
-		_ = client.Close()
-		return nil, fmt.Errorf("panel-server: %s policy check failed: %w", envName, err)
-	}
-	return client, nil
 }
 
 func loadOrGenerateInternalCA() (*nodes.InternalCA, error) {

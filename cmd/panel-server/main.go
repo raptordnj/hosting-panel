@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -22,6 +24,31 @@ const (
 	shutdownTimeout         = 15 * time.Second
 )
 
+type cliOptions struct {
+	safeModeSet bool
+	safeMode    bool
+}
+
+func parseCLIOptions(args []string) (cliOptions, error) {
+	var opts cliOptions
+	if len(args) == 0 {
+		return opts, nil
+	}
+	fs := flag.NewFlagSet("panel-server", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	safeMode := fs.Bool("safe-mode", false, "boot core control plane while skipping non-essential addons")
+	if err := fs.Parse(args); err != nil {
+		return cliOptions{}, fmt.Errorf("panel-server: parse flags: %w", err)
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "safe-mode" {
+			opts.safeModeSet = true
+			opts.safeMode = *safeMode
+		}
+	})
+	return opts, nil
+}
+
 func resolveListenAddr(cfg config.Config, getenv func(string) string) string {
 	if strings.TrimSpace(getenv("PANEL_LISTEN_ADDR")) != "" {
 		return strings.TrimSpace(cfg.ListenAddr)
@@ -36,14 +63,20 @@ func resolveListenAddr(cfg config.Config, getenv func(string) string) string {
 }
 
 func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) error {
+	return runWithArgs(ctx, nil, getenv, logger)
+}
+
+func runWithArgs(ctx context.Context, args []string, getenv func(string) string, logger *slog.Logger) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
-	var (
-		cfg config.Config
-		err error
-	)
+	cliOpts, err := parseCLIOptions(args)
+	if err != nil {
+		return err
+	}
+
+	var cfg config.Config
 	if getenv == nil {
 		getenv = os.Getenv
 		cfg, err = config.Load()
@@ -52,6 +85,10 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 	}
 	if err != nil {
 		return fmt.Errorf("panel-server: load config: %w", err)
+	}
+
+	if cliOpts.safeModeSet {
+		cfg.SafeMode = cliOpts.safeMode
 	}
 
 	listenAddr := resolveListenAddr(cfg, getenv)
@@ -85,6 +122,7 @@ func run(ctx context.Context, getenv func(string) string, logger *slog.Logger) e
 			"addr", bound,
 			"instance_id", app.InstanceID(),
 			"env", cfg.Environment,
+			"safe_mode", cfg.SafeMode,
 		)
 		if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 			serveErrCh <- serveErr
@@ -137,7 +175,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	if err := run(ctx, nil, logger); err != nil {
+	if err := runWithArgs(ctx, os.Args[1:], nil, logger); err != nil {
 		logger.Error("panel-server exited with error", "error", err)
 		os.Exit(1)
 	}

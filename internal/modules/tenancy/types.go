@@ -77,10 +77,11 @@ const (
 	PermNodesManage    Permission = "nodes:manage"
 	PermRuntimesManage Permission = "runtimes:manage"
 	PermZonesManage    Permission = "zones:manage"
+	PermAddonsManage   Permission = "addons:manage"
 )
 
-// IsValid reports whether p is a recognized Permission.
-func (p Permission) IsValid() bool {
+// isBuiltIn reports whether p is one of the core built-in permissions.
+func (p Permission) isBuiltIn() bool {
 	switch p {
 	case PermAppsRead,
 		PermAppsWrite,
@@ -93,11 +94,20 @@ func (p Permission) IsValid() bool {
 		PermMembersManage,
 		PermNodesManage,
 		PermRuntimesManage,
-		PermZonesManage:
+		PermZonesManage,
+		PermAddonsManage:
 		return true
 	default:
 		return false
 	}
+}
+
+// IsValid reports whether p is a recognized built-in or dynamically registered Permission.
+func (p Permission) IsValid() bool {
+	if p.isBuiltIn() {
+		return true
+	}
+	return isDynamicPermission(p)
 }
 
 // Status represents the operational lifecycle status of a Zone or Subzone.
