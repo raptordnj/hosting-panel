@@ -169,7 +169,13 @@ func ClassifyError(err error) ErrorClass {
 		errors.Is(err, ErrLeaseConflict) ||
 		errors.Is(err, ErrPanicRecovered) ||
 		errors.Is(err, ErrCircuitOpen) ||
-		errors.Is(err, ErrDuplicateIdempotencyKey) {
+		errors.Is(err, ErrDuplicateIdempotencyKey) ||
+		errors.Is(err, ErrWorkflowHandlerExists) ||
+		errors.Is(err, ErrWorkflowHandlerNotFound) ||
+		errors.Is(err, ErrWorkflowTimeout) ||
+		errors.Is(err, ErrHookAborted) ||
+		errors.Is(err, ErrHookTimeout) ||
+		errors.Is(err, ErrHookFailClosed) {
 		return ErrorClassNonRetryable
 	}
 

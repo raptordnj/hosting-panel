@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,12 +25,18 @@ type Config struct {
 	SweepBatchSize        int
 	MaxConcurrent         int
 	CleanupTimeout        time.Duration
-	DefaultMaxAttempts    int
-	DefaultRetentionCount int
-	Backoff               BackoffPolicy
-	CircuitBreaker        CircuitBreakerConfig
-	Clock                 Clock
-	LogSink               LogSink
+	DefaultMaxAttempts          int
+	DefaultRetentionCount       int
+	DefaultAddonWorkflowTimeout time.Duration
+	MaxAddonWorkflowTimeout     time.Duration
+	HookTimeout                 time.Duration
+	HookPolicies                map[string]HookFailurePolicy
+	DefaultHookPolicy           HookFailurePolicy
+	Backoff                     BackoffPolicy
+	CircuitBreaker              CircuitBreakerConfig
+	Clock                       Clock
+	LogSink                     LogSink
+	Logger                      *slog.Logger
 }
 
 func (c Config) withDefaults() Config {
@@ -64,6 +73,26 @@ func (c Config) withDefaults() Config {
 	if c.DefaultRetentionCount <= 0 {
 		c.DefaultRetentionCount = 5
 	}
+	if c.MaxAddonWorkflowTimeout <= 0 {
+		c.MaxAddonWorkflowTimeout = maxAddonWorkflowTimeout
+	}
+	if c.DefaultAddonWorkflowTimeout <= 0 {
+		c.DefaultAddonWorkflowTimeout = defaultAddonWorkflowTimeout
+	}
+	if c.DefaultAddonWorkflowTimeout > c.MaxAddonWorkflowTimeout {
+		c.DefaultAddonWorkflowTimeout = c.MaxAddonWorkflowTimeout
+	}
+	if c.HookTimeout <= 0 {
+		c.HookTimeout = defaultDeployHookTimeout
+	}
+	if len(c.HookPolicies) > 0 {
+		copied := make(map[string]HookFailurePolicy, len(c.HookPolicies))
+		maps.Copy(copied, c.HookPolicies)
+		c.HookPolicies = copied
+	}
+	if c.Logger == nil {
+		c.Logger = slog.Default()
+	}
 	c.Backoff = c.Backoff.withDefaults()
 	if c.Clock == nil {
 		c.Clock = RealClock{}
@@ -85,17 +114,23 @@ type Dependencies struct {
 	DLQ         DLQPublisher
 	AppHydrator AppHydrator
 	AuditSink   AuditSink
+	Hooks       HookDispatcher
 }
 
 // Orchestrator executes durable checkpointed deployment and rollback sagas with
 // lease heartbeats, crash-recovery sweeping, backoff retries, per-node circuit
-// breakers, panic-safe lock release, automatic rollback, and DLQ routing.
+// breakers, panic-safe lock release, automatic rollback, DLQ routing, extensible
+// addon workflow dispatch, and bounded deployment lifecycle hooks.
 type Orchestrator struct {
 	cfg      Config
 	deps     Dependencies
 	clock    Clock
+	logger   *slog.Logger
 	breakers *NodeCircuitBreakerRegistry
 	sweeper  *Sweeper
+
+	handlersMu sync.RWMutex
+	handlers   map[string]WorkflowHandler
 }
 
 // New constructs a validated Orchestrator instance.
@@ -109,13 +144,18 @@ func New(cfg Config, deps Dependencies) (*Orchestrator, error) {
 	if deps.Dialer == nil {
 		return nil, fmt.Errorf("%w: AgentDialer is required", ErrValidation)
 	}
+	if isNilHookDispatcher(deps.Hooks) {
+		deps.Hooks = nil
+	}
 
 	cfg = cfg.withDefaults()
 	o := &Orchestrator{
 		cfg:      cfg,
 		deps:     deps,
 		clock:    cfg.Clock,
+		logger:   cfg.Logger,
 		breakers: NewNodeCircuitBreakerRegistry(cfg.CircuitBreaker),
+		handlers: make(map[string]WorkflowHandler),
 	}
 	o.sweeper = newSweeper(o, cfg.SweepInterval, cfg.SweepBatchSize, cfg.MaxConcurrent)
 	return o, nil
@@ -200,8 +240,12 @@ func (o *Orchestrator) ResumeClaimedWorkflow(ctx context.Context, wf Workflow) (
 	}()
 
 	// Acquire per-app distributed lock (with backoff retry in case a crashed orchestrator's
-	// lock TTL is moments away from expiring after lease reclaim).
+	// lock TTL is moments away from expiring after lease reclaim). For app-less addon
+	// workflows, scope the lock to the workflow ID to avoid global contention.
 	lockKey := "lock:app:" + wf.AppID
+	if strings.TrimSpace(wf.AppID) == "" {
+		lockKey = "lock:workflow:" + wf.ID
+	}
 	lock, err := o.acquireAppLockWithRetry(execCtx, lockKey)
 	if err != nil {
 		return o.handleFailure(ctx, wf, deployState, currentStage, err, false, leaseLost.Load())
@@ -276,7 +320,13 @@ func (o *Orchestrator) ResumeClaimedWorkflow(ctx context.Context, wf Workflow) (
 		}
 
 	default:
-		return o.handleFailure(ctx, wf, nil, currentStage, fmt.Errorf("%w: unsupported workflow type %q", ErrValidation, wf.WorkflowType), false, leaseLost.Load())
+		if HasAddonWorkflowPrefix(wf.WorkflowType) {
+			if err := o.runAddonWorkflow(execCtx, &wf, &currentStage, &leaseLost); err != nil {
+				return o.handleFailure(ctx, wf, nil, currentStage, err, errors.Is(err, ErrPanicRecovered), leaseLost.Load())
+			}
+		} else {
+			return o.handleFailure(ctx, wf, nil, currentStage, fmt.Errorf("%w: unsupported workflow type %q", ErrValidation, wf.WorkflowType), false, leaseLost.Load())
+		}
 	}
 
 	latest, err := o.deps.Store.GetWorkflow(execCtx, wf.ID)
@@ -451,12 +501,13 @@ func (o *Orchestrator) handleFailure(
 	var rollbackErr error
 	if wf.WorkflowType == WorkflowDeployApp && state != nil {
 		pastStage5 = StageIndex(failedStage) >= StageIndex(StageProvisionStage) ||
+			state.SecretsWritten ||
 			state.StagedUnitName != "" ||
 			state.StagedNginxPath != "" ||
 			state.CutoverAttempted
 
 		// Best-effort cleanup of staged split-build blob that will not go live.
-		if !pastStage5 && state.ArtifactBlobKey != "" && o.deps.Blobs != nil {
+		if (!pastStage5 || failedStage == StageStageSecrets) && state.ArtifactBlobKey != "" && o.deps.Blobs != nil {
 			_ = o.deps.Blobs.Delete(cleanupCtx, state.ArtifactBlobKey)
 		}
 
@@ -476,6 +527,7 @@ func (o *Orchestrator) handleFailure(
 	}
 
 	exhausted := fromPanic ||
+		errors.Is(causeErr, ErrPanicRecovered) ||
 		errors.Is(causeErr, ErrWorkflowExhausted) ||
 		wf.Attempt > wf.MaxAttempts ||
 		rollbackErr != nil

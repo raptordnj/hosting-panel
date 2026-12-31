@@ -583,6 +583,58 @@ func (DatabaseEngine) EnumDescriptor() ([]byte, []int) {
 	return file_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
+type TunnelCallKind int32
+
+const (
+	TunnelCallKind_TUNNEL_CALL_KIND_UNSPECIFIED   TunnelCallKind = 0
+	TunnelCallKind_TUNNEL_CALL_KIND_UNARY         TunnelCallKind = 1
+	TunnelCallKind_TUNNEL_CALL_KIND_SERVER_STREAM TunnelCallKind = 2
+	TunnelCallKind_TUNNEL_CALL_KIND_BIDI_STREAM   TunnelCallKind = 3
+)
+
+// Enum value maps for TunnelCallKind.
+var (
+	TunnelCallKind_name = map[int32]string{
+		0: "TUNNEL_CALL_KIND_UNSPECIFIED",
+		1: "TUNNEL_CALL_KIND_UNARY",
+		2: "TUNNEL_CALL_KIND_SERVER_STREAM",
+		3: "TUNNEL_CALL_KIND_BIDI_STREAM",
+	}
+	TunnelCallKind_value = map[string]int32{
+		"TUNNEL_CALL_KIND_UNSPECIFIED":   0,
+		"TUNNEL_CALL_KIND_UNARY":         1,
+		"TUNNEL_CALL_KIND_SERVER_STREAM": 2,
+		"TUNNEL_CALL_KIND_BIDI_STREAM":   3,
+	}
+)
+
+func (x TunnelCallKind) Enum() *TunnelCallKind {
+	p := new(TunnelCallKind)
+	*p = x
+	return p
+}
+
+func (x TunnelCallKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (TunnelCallKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[10].Descriptor()
+}
+
+func (TunnelCallKind) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[10]
+}
+
+func (x TunnelCallKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use TunnelCallKind.Descriptor instead.
+func (TunnelCallKind) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+}
+
 type CgroupLimits struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// CPU quota expressed as percentage (e.g. 100 = 1 vCPU, 200 = 2 vCPUs).
@@ -9294,6 +9346,1291 @@ func (x *ManageHostServiceResponse) GetMessage() string {
 	return ""
 }
 
+type InvokeAddonOpRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	AddonId        string                 `protobuf:"bytes,1,opt,name=addon_id,json=addonId,proto3" json:"addon_id,omitempty"`
+	OpName         string                 `protobuf:"bytes,2,opt,name=op_name,json=opName,proto3" json:"op_name,omitempty"`
+	Payload        []byte                 `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+	ContentType    string                 `protobuf:"bytes,4,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
+	Metadata       map[string]string      `protobuf:"bytes,5,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	TimeoutMs      int32                  `protobuf:"varint,6,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	TargetPaths    []string               `protobuf:"bytes,7,rep,name=target_paths,json=targetPaths,proto3" json:"target_paths,omitempty"`
+	TargetUnits    []string               `protobuf:"bytes,8,rep,name=target_units,json=targetUnits,proto3" json:"target_units,omitempty"`
+	RequireNetwork bool                   `protobuf:"varint,9,opt,name=require_network,json=requireNetwork,proto3" json:"require_network,omitempty"`
+	RequireExec    bool                   `protobuf:"varint,10,opt,name=require_exec,json=requireExec,proto3" json:"require_exec,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *InvokeAddonOpRequest) Reset() {
+	*x = InvokeAddonOpRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[112]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InvokeAddonOpRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InvokeAddonOpRequest) ProtoMessage() {}
+
+func (x *InvokeAddonOpRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[112]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InvokeAddonOpRequest.ProtoReflect.Descriptor instead.
+func (*InvokeAddonOpRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{112}
+}
+
+func (x *InvokeAddonOpRequest) GetAddonId() string {
+	if x != nil {
+		return x.AddonId
+	}
+	return ""
+}
+
+func (x *InvokeAddonOpRequest) GetOpName() string {
+	if x != nil {
+		return x.OpName
+	}
+	return ""
+}
+
+func (x *InvokeAddonOpRequest) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *InvokeAddonOpRequest) GetContentType() string {
+	if x != nil {
+		return x.ContentType
+	}
+	return ""
+}
+
+func (x *InvokeAddonOpRequest) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *InvokeAddonOpRequest) GetTimeoutMs() int32 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
+}
+
+func (x *InvokeAddonOpRequest) GetTargetPaths() []string {
+	if x != nil {
+		return x.TargetPaths
+	}
+	return nil
+}
+
+func (x *InvokeAddonOpRequest) GetTargetUnits() []string {
+	if x != nil {
+		return x.TargetUnits
+	}
+	return nil
+}
+
+func (x *InvokeAddonOpRequest) GetRequireNetwork() bool {
+	if x != nil {
+		return x.RequireNetwork
+	}
+	return false
+}
+
+func (x *InvokeAddonOpRequest) GetRequireExec() bool {
+	if x != nil {
+		return x.RequireExec
+	}
+	return false
+}
+
+type InvokeAddonOpResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AddonId       string                 `protobuf:"bytes,1,opt,name=addon_id,json=addonId,proto3" json:"addon_id,omitempty"`
+	OpName        string                 `protobuf:"bytes,2,opt,name=op_name,json=opName,proto3" json:"op_name,omitempty"`
+	Payload       []byte                 `protobuf:"bytes,3,opt,name=payload,proto3" json:"payload,omitempty"`
+	ContentType   string                 `protobuf:"bytes,4,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
+	Metadata      map[string]string      `protobuf:"bytes,5,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	DurationMs    int64                  `protobuf:"varint,6,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InvokeAddonOpResponse) Reset() {
+	*x = InvokeAddonOpResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[113]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InvokeAddonOpResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InvokeAddonOpResponse) ProtoMessage() {}
+
+func (x *InvokeAddonOpResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[113]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InvokeAddonOpResponse.ProtoReflect.Descriptor instead.
+func (*InvokeAddonOpResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{113}
+}
+
+func (x *InvokeAddonOpResponse) GetAddonId() string {
+	if x != nil {
+		return x.AddonId
+	}
+	return ""
+}
+
+func (x *InvokeAddonOpResponse) GetOpName() string {
+	if x != nil {
+		return x.OpName
+	}
+	return ""
+}
+
+func (x *InvokeAddonOpResponse) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *InvokeAddonOpResponse) GetContentType() string {
+	if x != nil {
+		return x.ContentType
+	}
+	return ""
+}
+
+func (x *InvokeAddonOpResponse) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *InvokeAddonOpResponse) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
+}
+
+type StreamAddonOpChunk struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	AddonId         string                 `protobuf:"bytes,1,opt,name=addon_id,json=addonId,proto3" json:"addon_id,omitempty"`
+	OpName          string                 `protobuf:"bytes,2,opt,name=op_name,json=opName,proto3" json:"op_name,omitempty"`
+	Sequence        int64                  `protobuf:"varint,3,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	Data            []byte                 `protobuf:"bytes,4,opt,name=data,proto3" json:"data,omitempty"`
+	ContentType     string                 `protobuf:"bytes,5,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
+	Metadata        map[string]string      `protobuf:"bytes,6,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Done            bool                   `protobuf:"varint,7,opt,name=done,proto3" json:"done,omitempty"`
+	ExitCode        int32                  `protobuf:"varint,8,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	ErrorMessage    string                 `protobuf:"bytes,9,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	TimestampUnixMs int64                  `protobuf:"varint,10,opt,name=timestamp_unix_ms,json=timestampUnixMs,proto3" json:"timestamp_unix_ms,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *StreamAddonOpChunk) Reset() {
+	*x = StreamAddonOpChunk{}
+	mi := &file_agent_v1_agent_proto_msgTypes[114]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StreamAddonOpChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StreamAddonOpChunk) ProtoMessage() {}
+
+func (x *StreamAddonOpChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[114]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StreamAddonOpChunk.ProtoReflect.Descriptor instead.
+func (*StreamAddonOpChunk) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{114}
+}
+
+func (x *StreamAddonOpChunk) GetAddonId() string {
+	if x != nil {
+		return x.AddonId
+	}
+	return ""
+}
+
+func (x *StreamAddonOpChunk) GetOpName() string {
+	if x != nil {
+		return x.OpName
+	}
+	return ""
+}
+
+func (x *StreamAddonOpChunk) GetSequence() int64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *StreamAddonOpChunk) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *StreamAddonOpChunk) GetContentType() string {
+	if x != nil {
+		return x.ContentType
+	}
+	return ""
+}
+
+func (x *StreamAddonOpChunk) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *StreamAddonOpChunk) GetDone() bool {
+	if x != nil {
+		return x.Done
+	}
+	return false
+}
+
+func (x *StreamAddonOpChunk) GetExitCode() int32 {
+	if x != nil {
+		return x.ExitCode
+	}
+	return 0
+}
+
+func (x *StreamAddonOpChunk) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *StreamAddonOpChunk) GetTimestampUnixMs() int64 {
+	if x != nil {
+		return x.TimestampUnixMs
+	}
+	return 0
+}
+
+type ListAgentAddonsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AddonId       string                 `protobuf:"bytes,1,opt,name=addon_id,json=addonId,proto3" json:"addon_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAgentAddonsRequest) Reset() {
+	*x = ListAgentAddonsRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[115]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAgentAddonsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAgentAddonsRequest) ProtoMessage() {}
+
+func (x *ListAgentAddonsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[115]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAgentAddonsRequest.ProtoReflect.Descriptor instead.
+func (*ListAgentAddonsRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{115}
+}
+
+func (x *ListAgentAddonsRequest) GetAddonId() string {
+	if x != nil {
+		return x.AddonId
+	}
+	return ""
+}
+
+type AgentAddonCapabilityInfo struct {
+	state                    protoimpl.MessageState `protogen:"open.v1"`
+	OpName                   string                 `protobuf:"bytes,1,opt,name=op_name,json=opName,proto3" json:"op_name,omitempty"`
+	Streaming                bool                   `protobuf:"varint,2,opt,name=streaming,proto3" json:"streaming,omitempty"`
+	AllowedFsRoots           []string               `protobuf:"bytes,3,rep,name=allowed_fs_roots,json=allowedFsRoots,proto3" json:"allowed_fs_roots,omitempty"`
+	AllowedSystemdUnitPrefix string                 `protobuf:"bytes,4,opt,name=allowed_systemd_unit_prefix,json=allowedSystemdUnitPrefix,proto3" json:"allowed_systemd_unit_prefix,omitempty"`
+	AllowNetwork             bool                   `protobuf:"varint,5,opt,name=allow_network,json=allowNetwork,proto3" json:"allow_network,omitempty"`
+	AllowExec                bool                   `protobuf:"varint,6,opt,name=allow_exec,json=allowExec,proto3" json:"allow_exec,omitempty"`
+	MaxTimeoutMs             int64                  `protobuf:"varint,7,opt,name=max_timeout_ms,json=maxTimeoutMs,proto3" json:"max_timeout_ms,omitempty"`
+	MaxPayloadBytes          int64                  `protobuf:"varint,8,opt,name=max_payload_bytes,json=maxPayloadBytes,proto3" json:"max_payload_bytes,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
+}
+
+func (x *AgentAddonCapabilityInfo) Reset() {
+	*x = AgentAddonCapabilityInfo{}
+	mi := &file_agent_v1_agent_proto_msgTypes[116]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentAddonCapabilityInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentAddonCapabilityInfo) ProtoMessage() {}
+
+func (x *AgentAddonCapabilityInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[116]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentAddonCapabilityInfo.ProtoReflect.Descriptor instead.
+func (*AgentAddonCapabilityInfo) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{116}
+}
+
+func (x *AgentAddonCapabilityInfo) GetOpName() string {
+	if x != nil {
+		return x.OpName
+	}
+	return ""
+}
+
+func (x *AgentAddonCapabilityInfo) GetStreaming() bool {
+	if x != nil {
+		return x.Streaming
+	}
+	return false
+}
+
+func (x *AgentAddonCapabilityInfo) GetAllowedFsRoots() []string {
+	if x != nil {
+		return x.AllowedFsRoots
+	}
+	return nil
+}
+
+func (x *AgentAddonCapabilityInfo) GetAllowedSystemdUnitPrefix() string {
+	if x != nil {
+		return x.AllowedSystemdUnitPrefix
+	}
+	return ""
+}
+
+func (x *AgentAddonCapabilityInfo) GetAllowNetwork() bool {
+	if x != nil {
+		return x.AllowNetwork
+	}
+	return false
+}
+
+func (x *AgentAddonCapabilityInfo) GetAllowExec() bool {
+	if x != nil {
+		return x.AllowExec
+	}
+	return false
+}
+
+func (x *AgentAddonCapabilityInfo) GetMaxTimeoutMs() int64 {
+	if x != nil {
+		return x.MaxTimeoutMs
+	}
+	return 0
+}
+
+func (x *AgentAddonCapabilityInfo) GetMaxPayloadBytes() int64 {
+	if x != nil {
+		return x.MaxPayloadBytes
+	}
+	return 0
+}
+
+type AgentAddonInfo struct {
+	state         protoimpl.MessageState      `protogen:"open.v1"`
+	AddonId       string                      `protobuf:"bytes,1,opt,name=addon_id,json=addonId,proto3" json:"addon_id,omitempty"`
+	Version       string                      `protobuf:"bytes,2,opt,name=version,proto3" json:"version,omitempty"`
+	Description   string                      `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	Enabled       bool                        `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Operations    []*AgentAddonCapabilityInfo `protobuf:"bytes,5,rep,name=operations,proto3" json:"operations,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentAddonInfo) Reset() {
+	*x = AgentAddonInfo{}
+	mi := &file_agent_v1_agent_proto_msgTypes[117]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentAddonInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentAddonInfo) ProtoMessage() {}
+
+func (x *AgentAddonInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[117]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentAddonInfo.ProtoReflect.Descriptor instead.
+func (*AgentAddonInfo) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{117}
+}
+
+func (x *AgentAddonInfo) GetAddonId() string {
+	if x != nil {
+		return x.AddonId
+	}
+	return ""
+}
+
+func (x *AgentAddonInfo) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *AgentAddonInfo) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *AgentAddonInfo) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *AgentAddonInfo) GetOperations() []*AgentAddonCapabilityInfo {
+	if x != nil {
+		return x.Operations
+	}
+	return nil
+}
+
+type ListAgentAddonsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Addons        []*AgentAddonInfo      `protobuf:"bytes,1,rep,name=addons,proto3" json:"addons,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListAgentAddonsResponse) Reset() {
+	*x = ListAgentAddonsResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[118]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListAgentAddonsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListAgentAddonsResponse) ProtoMessage() {}
+
+func (x *ListAgentAddonsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[118]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListAgentAddonsResponse.ProtoReflect.Descriptor instead.
+func (*ListAgentAddonsResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{118}
+}
+
+func (x *ListAgentAddonsResponse) GetAddons() []*AgentAddonInfo {
+	if x != nil {
+		return x.Addons
+	}
+	return nil
+}
+
+type TunnelRegister struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	NodeId            string                 `protobuf:"bytes,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	AgentVersion      string                 `protobuf:"bytes,2,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	Hostname          string                 `protobuf:"bytes,3,opt,name=hostname,proto3" json:"hostname,omitempty"`
+	SupportedServices []string               `protobuf:"bytes,4,rep,name=supported_services,json=supportedServices,proto3" json:"supported_services,omitempty"`
+	Metadata          map[string]string      `protobuf:"bytes,5,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	ProtocolVersion   int32                  `protobuf:"varint,6,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
+	SentAtUnixMs      int64                  `protobuf:"varint,7,opt,name=sent_at_unix_ms,json=sentAtUnixMs,proto3" json:"sent_at_unix_ms,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *TunnelRegister) Reset() {
+	*x = TunnelRegister{}
+	mi := &file_agent_v1_agent_proto_msgTypes[119]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunnelRegister) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunnelRegister) ProtoMessage() {}
+
+func (x *TunnelRegister) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[119]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunnelRegister.ProtoReflect.Descriptor instead.
+func (*TunnelRegister) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{119}
+}
+
+func (x *TunnelRegister) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *TunnelRegister) GetAgentVersion() string {
+	if x != nil {
+		return x.AgentVersion
+	}
+	return ""
+}
+
+func (x *TunnelRegister) GetHostname() string {
+	if x != nil {
+		return x.Hostname
+	}
+	return ""
+}
+
+func (x *TunnelRegister) GetSupportedServices() []string {
+	if x != nil {
+		return x.SupportedServices
+	}
+	return nil
+}
+
+func (x *TunnelRegister) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *TunnelRegister) GetProtocolVersion() int32 {
+	if x != nil {
+		return x.ProtocolVersion
+	}
+	return 0
+}
+
+func (x *TunnelRegister) GetSentAtUnixMs() int64 {
+	if x != nil {
+		return x.SentAtUnixMs
+	}
+	return 0
+}
+
+type TunnelRegisterAck struct {
+	state               protoimpl.MessageState `protogen:"open.v1"`
+	Accepted            bool                   `protobuf:"varint,1,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	NodeId              string                 `protobuf:"bytes,2,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	SessionId           string                 `protobuf:"bytes,3,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	HeartbeatIntervalMs int64                  `protobuf:"varint,4,opt,name=heartbeat_interval_ms,json=heartbeatIntervalMs,proto3" json:"heartbeat_interval_ms,omitempty"`
+	ErrorMessage        string                 `protobuf:"bytes,5,opt,name=error_message,json=errorMessage,proto3" json:"error_message,omitempty"`
+	ServerTimeUnixMs    int64                  `protobuf:"varint,6,opt,name=server_time_unix_ms,json=serverTimeUnixMs,proto3" json:"server_time_unix_ms,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *TunnelRegisterAck) Reset() {
+	*x = TunnelRegisterAck{}
+	mi := &file_agent_v1_agent_proto_msgTypes[120]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunnelRegisterAck) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunnelRegisterAck) ProtoMessage() {}
+
+func (x *TunnelRegisterAck) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[120]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunnelRegisterAck.ProtoReflect.Descriptor instead.
+func (*TunnelRegisterAck) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{120}
+}
+
+func (x *TunnelRegisterAck) GetAccepted() bool {
+	if x != nil {
+		return x.Accepted
+	}
+	return false
+}
+
+func (x *TunnelRegisterAck) GetNodeId() string {
+	if x != nil {
+		return x.NodeId
+	}
+	return ""
+}
+
+func (x *TunnelRegisterAck) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *TunnelRegisterAck) GetHeartbeatIntervalMs() int64 {
+	if x != nil {
+		return x.HeartbeatIntervalMs
+	}
+	return 0
+}
+
+func (x *TunnelRegisterAck) GetErrorMessage() string {
+	if x != nil {
+		return x.ErrorMessage
+	}
+	return ""
+}
+
+func (x *TunnelRegisterAck) GetServerTimeUnixMs() int64 {
+	if x != nil {
+		return x.ServerTimeUnixMs
+	}
+	return 0
+}
+
+type TunnelHeartbeat struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Sequence        int64                  `protobuf:"varint,1,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	TimestampUnixMs int64                  `protobuf:"varint,2,opt,name=timestamp_unix_ms,json=timestampUnixMs,proto3" json:"timestamp_unix_ms,omitempty"`
+	IsAck           bool                   `protobuf:"varint,3,opt,name=is_ack,json=isAck,proto3" json:"is_ack,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *TunnelHeartbeat) Reset() {
+	*x = TunnelHeartbeat{}
+	mi := &file_agent_v1_agent_proto_msgTypes[121]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunnelHeartbeat) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunnelHeartbeat) ProtoMessage() {}
+
+func (x *TunnelHeartbeat) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[121]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunnelHeartbeat.ProtoReflect.Descriptor instead.
+func (*TunnelHeartbeat) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{121}
+}
+
+func (x *TunnelHeartbeat) GetSequence() int64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *TunnelHeartbeat) GetTimestampUnixMs() int64 {
+	if x != nil {
+		return x.TimestampUnixMs
+	}
+	return 0
+}
+
+func (x *TunnelHeartbeat) GetIsAck() bool {
+	if x != nil {
+		return x.IsAck
+	}
+	return false
+}
+
+type TunnelDispatchRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CorrelationId string                 `protobuf:"bytes,1,opt,name=correlation_id,json=correlationId,proto3" json:"correlation_id,omitempty"`
+	// Full gRPC method path (e.g. "/agent.v1.NodeAgentService/GetHostInfo"
+	// or "/agent.v1.AgentAddonService/InvokeAddonOp").
+	FullMethod    string            `protobuf:"bytes,2,opt,name=full_method,json=fullMethod,proto3" json:"full_method,omitempty"`
+	CallKind      TunnelCallKind    `protobuf:"varint,3,opt,name=call_kind,json=callKind,proto3,enum=agent.v1.TunnelCallKind" json:"call_kind,omitempty"`
+	Payload       []byte            `protobuf:"bytes,4,opt,name=payload,proto3" json:"payload,omitempty"`
+	Metadata      map[string]string `protobuf:"bytes,5,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	TimeoutMs     int64             `protobuf:"varint,6,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TunnelDispatchRequest) Reset() {
+	*x = TunnelDispatchRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[122]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunnelDispatchRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunnelDispatchRequest) ProtoMessage() {}
+
+func (x *TunnelDispatchRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[122]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunnelDispatchRequest.ProtoReflect.Descriptor instead.
+func (*TunnelDispatchRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{122}
+}
+
+func (x *TunnelDispatchRequest) GetCorrelationId() string {
+	if x != nil {
+		return x.CorrelationId
+	}
+	return ""
+}
+
+func (x *TunnelDispatchRequest) GetFullMethod() string {
+	if x != nil {
+		return x.FullMethod
+	}
+	return ""
+}
+
+func (x *TunnelDispatchRequest) GetCallKind() TunnelCallKind {
+	if x != nil {
+		return x.CallKind
+	}
+	return TunnelCallKind_TUNNEL_CALL_KIND_UNSPECIFIED
+}
+
+func (x *TunnelDispatchRequest) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *TunnelDispatchRequest) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *TunnelDispatchRequest) GetTimeoutMs() int64 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
+}
+
+type TunnelDispatchResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CorrelationId string                 `protobuf:"bytes,1,opt,name=correlation_id,json=correlationId,proto3" json:"correlation_id,omitempty"`
+	Payload       []byte                 `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
+	// Canonical gRPC status code (google.golang.org/grpc/codes.Code as int32).
+	StatusCode    int32             `protobuf:"varint,3,opt,name=status_code,json=statusCode,proto3" json:"status_code,omitempty"`
+	StatusMessage string            `protobuf:"bytes,4,opt,name=status_message,json=statusMessage,proto3" json:"status_message,omitempty"`
+	Metadata      map[string]string `protobuf:"bytes,5,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	IsStreamChunk bool              `protobuf:"varint,6,opt,name=is_stream_chunk,json=isStreamChunk,proto3" json:"is_stream_chunk,omitempty"`
+	EndOfStream   bool              `protobuf:"varint,7,opt,name=end_of_stream,json=endOfStream,proto3" json:"end_of_stream,omitempty"`
+	Sequence      int64             `protobuf:"varint,8,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TunnelDispatchResponse) Reset() {
+	*x = TunnelDispatchResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[123]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunnelDispatchResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunnelDispatchResponse) ProtoMessage() {}
+
+func (x *TunnelDispatchResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[123]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunnelDispatchResponse.ProtoReflect.Descriptor instead.
+func (*TunnelDispatchResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{123}
+}
+
+func (x *TunnelDispatchResponse) GetCorrelationId() string {
+	if x != nil {
+		return x.CorrelationId
+	}
+	return ""
+}
+
+func (x *TunnelDispatchResponse) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *TunnelDispatchResponse) GetStatusCode() int32 {
+	if x != nil {
+		return x.StatusCode
+	}
+	return 0
+}
+
+func (x *TunnelDispatchResponse) GetStatusMessage() string {
+	if x != nil {
+		return x.StatusMessage
+	}
+	return ""
+}
+
+func (x *TunnelDispatchResponse) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *TunnelDispatchResponse) GetIsStreamChunk() bool {
+	if x != nil {
+		return x.IsStreamChunk
+	}
+	return false
+}
+
+func (x *TunnelDispatchResponse) GetEndOfStream() bool {
+	if x != nil {
+		return x.EndOfStream
+	}
+	return false
+}
+
+func (x *TunnelDispatchResponse) GetSequence() int64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+type TunnelStreamData struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CorrelationId string                 `protobuf:"bytes,1,opt,name=correlation_id,json=correlationId,proto3" json:"correlation_id,omitempty"`
+	Payload       []byte                 `protobuf:"bytes,2,opt,name=payload,proto3" json:"payload,omitempty"`
+	EndOfStream   bool                   `protobuf:"varint,3,opt,name=end_of_stream,json=endOfStream,proto3" json:"end_of_stream,omitempty"`
+	Sequence      int64                  `protobuf:"varint,4,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TunnelStreamData) Reset() {
+	*x = TunnelStreamData{}
+	mi := &file_agent_v1_agent_proto_msgTypes[124]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunnelStreamData) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunnelStreamData) ProtoMessage() {}
+
+func (x *TunnelStreamData) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[124]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunnelStreamData.ProtoReflect.Descriptor instead.
+func (*TunnelStreamData) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{124}
+}
+
+func (x *TunnelStreamData) GetCorrelationId() string {
+	if x != nil {
+		return x.CorrelationId
+	}
+	return ""
+}
+
+func (x *TunnelStreamData) GetPayload() []byte {
+	if x != nil {
+		return x.Payload
+	}
+	return nil
+}
+
+func (x *TunnelStreamData) GetEndOfStream() bool {
+	if x != nil {
+		return x.EndOfStream
+	}
+	return false
+}
+
+func (x *TunnelStreamData) GetSequence() int64 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+type TunnelCancel struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CorrelationId string                 `protobuf:"bytes,1,opt,name=correlation_id,json=correlationId,proto3" json:"correlation_id,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TunnelCancel) Reset() {
+	*x = TunnelCancel{}
+	mi := &file_agent_v1_agent_proto_msgTypes[125]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunnelCancel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunnelCancel) ProtoMessage() {}
+
+func (x *TunnelCancel) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[125]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunnelCancel.ProtoReflect.Descriptor instead.
+func (*TunnelCancel) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{125}
+}
+
+func (x *TunnelCancel) GetCorrelationId() string {
+	if x != nil {
+		return x.CorrelationId
+	}
+	return ""
+}
+
+func (x *TunnelCancel) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type TunnelMessage struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Frame:
+	//
+	//	*TunnelMessage_Register
+	//	*TunnelMessage_RegisterAck
+	//	*TunnelMessage_Heartbeat
+	//	*TunnelMessage_DispatchRequest
+	//	*TunnelMessage_DispatchResponse
+	//	*TunnelMessage_StreamData
+	//	*TunnelMessage_Cancel
+	Frame         isTunnelMessage_Frame `protobuf_oneof:"frame"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TunnelMessage) Reset() {
+	*x = TunnelMessage{}
+	mi := &file_agent_v1_agent_proto_msgTypes[126]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TunnelMessage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TunnelMessage) ProtoMessage() {}
+
+func (x *TunnelMessage) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[126]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TunnelMessage.ProtoReflect.Descriptor instead.
+func (*TunnelMessage) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{126}
+}
+
+func (x *TunnelMessage) GetFrame() isTunnelMessage_Frame {
+	if x != nil {
+		return x.Frame
+	}
+	return nil
+}
+
+func (x *TunnelMessage) GetRegister() *TunnelRegister {
+	if x != nil {
+		if x, ok := x.Frame.(*TunnelMessage_Register); ok {
+			return x.Register
+		}
+	}
+	return nil
+}
+
+func (x *TunnelMessage) GetRegisterAck() *TunnelRegisterAck {
+	if x != nil {
+		if x, ok := x.Frame.(*TunnelMessage_RegisterAck); ok {
+			return x.RegisterAck
+		}
+	}
+	return nil
+}
+
+func (x *TunnelMessage) GetHeartbeat() *TunnelHeartbeat {
+	if x != nil {
+		if x, ok := x.Frame.(*TunnelMessage_Heartbeat); ok {
+			return x.Heartbeat
+		}
+	}
+	return nil
+}
+
+func (x *TunnelMessage) GetDispatchRequest() *TunnelDispatchRequest {
+	if x != nil {
+		if x, ok := x.Frame.(*TunnelMessage_DispatchRequest); ok {
+			return x.DispatchRequest
+		}
+	}
+	return nil
+}
+
+func (x *TunnelMessage) GetDispatchResponse() *TunnelDispatchResponse {
+	if x != nil {
+		if x, ok := x.Frame.(*TunnelMessage_DispatchResponse); ok {
+			return x.DispatchResponse
+		}
+	}
+	return nil
+}
+
+func (x *TunnelMessage) GetStreamData() *TunnelStreamData {
+	if x != nil {
+		if x, ok := x.Frame.(*TunnelMessage_StreamData); ok {
+			return x.StreamData
+		}
+	}
+	return nil
+}
+
+func (x *TunnelMessage) GetCancel() *TunnelCancel {
+	if x != nil {
+		if x, ok := x.Frame.(*TunnelMessage_Cancel); ok {
+			return x.Cancel
+		}
+	}
+	return nil
+}
+
+type isTunnelMessage_Frame interface {
+	isTunnelMessage_Frame()
+}
+
+type TunnelMessage_Register struct {
+	Register *TunnelRegister `protobuf:"bytes,1,opt,name=register,proto3,oneof"`
+}
+
+type TunnelMessage_RegisterAck struct {
+	RegisterAck *TunnelRegisterAck `protobuf:"bytes,2,opt,name=register_ack,json=registerAck,proto3,oneof"`
+}
+
+type TunnelMessage_Heartbeat struct {
+	Heartbeat *TunnelHeartbeat `protobuf:"bytes,3,opt,name=heartbeat,proto3,oneof"`
+}
+
+type TunnelMessage_DispatchRequest struct {
+	DispatchRequest *TunnelDispatchRequest `protobuf:"bytes,4,opt,name=dispatch_request,json=dispatchRequest,proto3,oneof"`
+}
+
+type TunnelMessage_DispatchResponse struct {
+	DispatchResponse *TunnelDispatchResponse `protobuf:"bytes,5,opt,name=dispatch_response,json=dispatchResponse,proto3,oneof"`
+}
+
+type TunnelMessage_StreamData struct {
+	StreamData *TunnelStreamData `protobuf:"bytes,6,opt,name=stream_data,json=streamData,proto3,oneof"`
+}
+
+type TunnelMessage_Cancel struct {
+	Cancel *TunnelCancel `protobuf:"bytes,7,opt,name=cancel,proto3,oneof"`
+}
+
+func (*TunnelMessage_Register) isTunnelMessage_Frame() {}
+
+func (*TunnelMessage_RegisterAck) isTunnelMessage_Frame() {}
+
+func (*TunnelMessage_Heartbeat) isTunnelMessage_Frame() {}
+
+func (*TunnelMessage_DispatchRequest) isTunnelMessage_Frame() {}
+
+func (*TunnelMessage_DispatchResponse) isTunnelMessage_Frame() {}
+
+func (*TunnelMessage_StreamData) isTunnelMessage_Frame() {}
+
+func (*TunnelMessage_Cancel) isTunnelMessage_Frame() {}
+
 var File_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_agent_v1_agent_proto_rawDesc = "" +
@@ -10109,7 +11446,137 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x06action\x18\x02 \x01(\x0e2\x17.agent.v1.ProcessActionR\x06action\"j\n" +
 	"\x19ManageHostServiceResponse\x123\n" +
 	"\aservice\x18\x01 \x01(\v2\x19.agent.v1.HostServiceInfoR\aservice\x12\x18\n" +
-	"\amessage\x18\x02 \x01(\tR\amessage*\xb7\x01\n" +
+	"\amessage\x18\x02 \x01(\tR\amessage\"\xbf\x03\n" +
+	"\x14InvokeAddonOpRequest\x12\x19\n" +
+	"\baddon_id\x18\x01 \x01(\tR\aaddonId\x12\x17\n" +
+	"\aop_name\x18\x02 \x01(\tR\x06opName\x12\x18\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\x12!\n" +
+	"\fcontent_type\x18\x04 \x01(\tR\vcontentType\x12H\n" +
+	"\bmetadata\x18\x05 \x03(\v2,.agent.v1.InvokeAddonOpRequest.MetadataEntryR\bmetadata\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\x06 \x01(\x05R\ttimeoutMs\x12!\n" +
+	"\ftarget_paths\x18\a \x03(\tR\vtargetPaths\x12!\n" +
+	"\ftarget_units\x18\b \x03(\tR\vtargetUnits\x12'\n" +
+	"\x0frequire_network\x18\t \x01(\bR\x0erequireNetwork\x12!\n" +
+	"\frequire_exec\x18\n" +
+	" \x01(\bR\vrequireExec\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb1\x02\n" +
+	"\x15InvokeAddonOpResponse\x12\x19\n" +
+	"\baddon_id\x18\x01 \x01(\tR\aaddonId\x12\x17\n" +
+	"\aop_name\x18\x02 \x01(\tR\x06opName\x12\x18\n" +
+	"\apayload\x18\x03 \x01(\fR\apayload\x12!\n" +
+	"\fcontent_type\x18\x04 \x01(\tR\vcontentType\x12I\n" +
+	"\bmetadata\x18\x05 \x03(\v2-.agent.v1.InvokeAddonOpResponse.MetadataEntryR\bmetadata\x12\x1f\n" +
+	"\vduration_ms\x18\x06 \x01(\x03R\n" +
+	"durationMs\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa2\x03\n" +
+	"\x12StreamAddonOpChunk\x12\x19\n" +
+	"\baddon_id\x18\x01 \x01(\tR\aaddonId\x12\x17\n" +
+	"\aop_name\x18\x02 \x01(\tR\x06opName\x12\x1a\n" +
+	"\bsequence\x18\x03 \x01(\x03R\bsequence\x12\x12\n" +
+	"\x04data\x18\x04 \x01(\fR\x04data\x12!\n" +
+	"\fcontent_type\x18\x05 \x01(\tR\vcontentType\x12F\n" +
+	"\bmetadata\x18\x06 \x03(\v2*.agent.v1.StreamAddonOpChunk.MetadataEntryR\bmetadata\x12\x12\n" +
+	"\x04done\x18\a \x01(\bR\x04done\x12\x1b\n" +
+	"\texit_code\x18\b \x01(\x05R\bexitCode\x12#\n" +
+	"\rerror_message\x18\t \x01(\tR\ferrorMessage\x12*\n" +
+	"\x11timestamp_unix_ms\x18\n" +
+	" \x01(\x03R\x0ftimestampUnixMs\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"3\n" +
+	"\x16ListAgentAddonsRequest\x12\x19\n" +
+	"\baddon_id\x18\x01 \x01(\tR\aaddonId\"\xd0\x02\n" +
+	"\x18AgentAddonCapabilityInfo\x12\x17\n" +
+	"\aop_name\x18\x01 \x01(\tR\x06opName\x12\x1c\n" +
+	"\tstreaming\x18\x02 \x01(\bR\tstreaming\x12(\n" +
+	"\x10allowed_fs_roots\x18\x03 \x03(\tR\x0eallowedFsRoots\x12=\n" +
+	"\x1ballowed_systemd_unit_prefix\x18\x04 \x01(\tR\x18allowedSystemdUnitPrefix\x12#\n" +
+	"\rallow_network\x18\x05 \x01(\bR\fallowNetwork\x12\x1d\n" +
+	"\n" +
+	"allow_exec\x18\x06 \x01(\bR\tallowExec\x12$\n" +
+	"\x0emax_timeout_ms\x18\a \x01(\x03R\fmaxTimeoutMs\x12*\n" +
+	"\x11max_payload_bytes\x18\b \x01(\x03R\x0fmaxPayloadBytes\"\xc5\x01\n" +
+	"\x0eAgentAddonInfo\x12\x19\n" +
+	"\baddon_id\x18\x01 \x01(\tR\aaddonId\x12\x18\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x18\n" +
+	"\aenabled\x18\x04 \x01(\bR\aenabled\x12B\n" +
+	"\n" +
+	"operations\x18\x05 \x03(\v2\".agent.v1.AgentAddonCapabilityInfoR\n" +
+	"operations\"K\n" +
+	"\x17ListAgentAddonsResponse\x120\n" +
+	"\x06addons\x18\x01 \x03(\v2\x18.agent.v1.AgentAddonInfoR\x06addons\"\xec\x02\n" +
+	"\x0eTunnelRegister\x12\x17\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12#\n" +
+	"\ragent_version\x18\x02 \x01(\tR\fagentVersion\x12\x1a\n" +
+	"\bhostname\x18\x03 \x01(\tR\bhostname\x12-\n" +
+	"\x12supported_services\x18\x04 \x03(\tR\x11supportedServices\x12B\n" +
+	"\bmetadata\x18\x05 \x03(\v2&.agent.v1.TunnelRegister.MetadataEntryR\bmetadata\x12)\n" +
+	"\x10protocol_version\x18\x06 \x01(\x05R\x0fprotocolVersion\x12%\n" +
+	"\x0fsent_at_unix_ms\x18\a \x01(\x03R\fsentAtUnixMs\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xef\x01\n" +
+	"\x11TunnelRegisterAck\x12\x1a\n" +
+	"\baccepted\x18\x01 \x01(\bR\baccepted\x12\x17\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x03 \x01(\tR\tsessionId\x122\n" +
+	"\x15heartbeat_interval_ms\x18\x04 \x01(\x03R\x13heartbeatIntervalMs\x12#\n" +
+	"\rerror_message\x18\x05 \x01(\tR\ferrorMessage\x12-\n" +
+	"\x13server_time_unix_ms\x18\x06 \x01(\x03R\x10serverTimeUnixMs\"p\n" +
+	"\x0fTunnelHeartbeat\x12\x1a\n" +
+	"\bsequence\x18\x01 \x01(\x03R\bsequence\x12*\n" +
+	"\x11timestamp_unix_ms\x18\x02 \x01(\x03R\x0ftimestampUnixMs\x12\x15\n" +
+	"\x06is_ack\x18\x03 \x01(\bR\x05isAck\"\xd7\x02\n" +
+	"\x15TunnelDispatchRequest\x12%\n" +
+	"\x0ecorrelation_id\x18\x01 \x01(\tR\rcorrelationId\x12\x1f\n" +
+	"\vfull_method\x18\x02 \x01(\tR\n" +
+	"fullMethod\x125\n" +
+	"\tcall_kind\x18\x03 \x01(\x0e2\x18.agent.v1.TunnelCallKindR\bcallKind\x12\x18\n" +
+	"\apayload\x18\x04 \x01(\fR\apayload\x12I\n" +
+	"\bmetadata\x18\x05 \x03(\v2-.agent.v1.TunnelDispatchRequest.MetadataEntryR\bmetadata\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\x06 \x01(\x03R\ttimeoutMs\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x92\x03\n" +
+	"\x16TunnelDispatchResponse\x12%\n" +
+	"\x0ecorrelation_id\x18\x01 \x01(\tR\rcorrelationId\x12\x18\n" +
+	"\apayload\x18\x02 \x01(\fR\apayload\x12\x1f\n" +
+	"\vstatus_code\x18\x03 \x01(\x05R\n" +
+	"statusCode\x12%\n" +
+	"\x0estatus_message\x18\x04 \x01(\tR\rstatusMessage\x12J\n" +
+	"\bmetadata\x18\x05 \x03(\v2..agent.v1.TunnelDispatchResponse.MetadataEntryR\bmetadata\x12&\n" +
+	"\x0fis_stream_chunk\x18\x06 \x01(\bR\risStreamChunk\x12\"\n" +
+	"\rend_of_stream\x18\a \x01(\bR\vendOfStream\x12\x1a\n" +
+	"\bsequence\x18\b \x01(\x03R\bsequence\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x93\x01\n" +
+	"\x10TunnelStreamData\x12%\n" +
+	"\x0ecorrelation_id\x18\x01 \x01(\tR\rcorrelationId\x12\x18\n" +
+	"\apayload\x18\x02 \x01(\fR\apayload\x12\"\n" +
+	"\rend_of_stream\x18\x03 \x01(\bR\vendOfStream\x12\x1a\n" +
+	"\bsequence\x18\x04 \x01(\x03R\bsequence\"M\n" +
+	"\fTunnelCancel\x12%\n" +
+	"\x0ecorrelation_id\x18\x01 \x01(\tR\rcorrelationId\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xdd\x03\n" +
+	"\rTunnelMessage\x126\n" +
+	"\bregister\x18\x01 \x01(\v2\x18.agent.v1.TunnelRegisterH\x00R\bregister\x12@\n" +
+	"\fregister_ack\x18\x02 \x01(\v2\x1b.agent.v1.TunnelRegisterAckH\x00R\vregisterAck\x129\n" +
+	"\theartbeat\x18\x03 \x01(\v2\x19.agent.v1.TunnelHeartbeatH\x00R\theartbeat\x12L\n" +
+	"\x10dispatch_request\x18\x04 \x01(\v2\x1f.agent.v1.TunnelDispatchRequestH\x00R\x0fdispatchRequest\x12O\n" +
+	"\x11dispatch_response\x18\x05 \x01(\v2 .agent.v1.TunnelDispatchResponseH\x00R\x10dispatchResponse\x12=\n" +
+	"\vstream_data\x18\x06 \x01(\v2\x1a.agent.v1.TunnelStreamDataH\x00R\n" +
+	"streamData\x120\n" +
+	"\x06cancel\x18\a \x01(\v2\x16.agent.v1.TunnelCancelH\x00R\x06cancelB\a\n" +
+	"\x05frame*\xb7\x01\n" +
 	"\fUpstreamKind\x12\x1d\n" +
 	"\x19UPSTREAM_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12UPSTREAM_KIND_HTTP\x10\x01\x12\x19\n" +
@@ -10173,7 +11640,12 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x15DATABASE_ENGINE_MYSQL\x10\x02\x12\x1b\n" +
 	"\x17DATABASE_ENGINE_MARIADB\x10\x03\x12\x1a\n" +
 	"\x16DATABASE_ENGINE_VALKEY\x10\x04\x12\x19\n" +
-	"\x15DATABASE_ENGINE_REDIS\x10\x052\xd9\x1f\n" +
+	"\x15DATABASE_ENGINE_REDIS\x10\x05*\x94\x01\n" +
+	"\x0eTunnelCallKind\x12 \n" +
+	"\x1cTUNNEL_CALL_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
+	"\x16TUNNEL_CALL_KIND_UNARY\x10\x01\x12\"\n" +
+	"\x1eTUNNEL_CALL_KIND_SERVER_STREAM\x10\x02\x12 \n" +
+	"\x1cTUNNEL_CALL_KIND_BIDI_STREAM\x10\x032\xd9\x1f\n" +
 	"\x10NodeAgentService\x12J\n" +
 	"\vGetHostInfo\x12\x1c.agent.v1.GetHostInfoRequest\x1a\x1d.agent.v1.GetHostInfoResponse\x12P\n" +
 	"\rEnsureAppUser\x12\x1e.agent.v1.EnsureAppUserRequest\x1a\x1f.agent.v1.EnsureAppUserResponse\x12M\n" +
@@ -10226,7 +11698,13 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x11ListFail2BanJails\x12\".agent.v1.ListFail2BanJailsRequest\x1a#.agent.v1.ListFail2BanJailsResponse\x12>\n" +
 	"\aUnbanIP\x12\x18.agent.v1.UnbanIPRequest\x1a\x19.agent.v1.UnbanIPResponse\x12Y\n" +
 	"\x10ListHostServices\x12!.agent.v1.ListHostServicesRequest\x1a\".agent.v1.ListHostServicesResponse\x12\\\n" +
-	"\x11ManageHostService\x12\".agent.v1.ManageHostServiceRequest\x1a#.agent.v1.ManageHostServiceResponseB=Z;github.com/hosting-panel/hosting-panel/gen/agent/v1;agentv1b\x06proto3"
+	"\x11ManageHostService\x12\".agent.v1.ManageHostServiceRequest\x1a#.agent.v1.ManageHostServiceResponse2\x8e\x02\n" +
+	"\x11AgentAddonService\x12P\n" +
+	"\rInvokeAddonOp\x12\x1e.agent.v1.InvokeAddonOpRequest\x1a\x1f.agent.v1.InvokeAddonOpResponse\x12O\n" +
+	"\rStreamAddonOp\x12\x1e.agent.v1.InvokeAddonOpRequest\x1a\x1c.agent.v1.StreamAddonOpChunk0\x01\x12V\n" +
+	"\x0fListAgentAddons\x12 .agent.v1.ListAgentAddonsRequest\x1a!.agent.v1.ListAgentAddonsResponse2Z\n" +
+	"\x12AgentTunnelService\x12D\n" +
+	"\fAgentConnect\x12\x17.agent.v1.TunnelMessage\x1a\x17.agent.v1.TunnelMessage(\x010\x01B=Z;github.com/hosting-panel/hosting-panel/gen/agent/v1;agentv1b\x06proto3"
 
 var (
 	file_agent_v1_agent_proto_rawDescOnce sync.Once
@@ -10240,8 +11718,8 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_agent_v1_agent_proto_rawDescData
 }
 
-var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 10)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 119)
+var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 140)
 var file_agent_v1_agent_proto_goTypes = []any{
 	(UpstreamKind)(0),                        // 0: agent.v1.UpstreamKind
 	(ReleaseSourceType)(0),                   // 1: agent.v1.ReleaseSourceType
@@ -10253,279 +11731,325 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(ArchiveFormat)(0),                       // 7: agent.v1.ArchiveFormat
 	(AccessProtocol)(0),                      // 8: agent.v1.AccessProtocol
 	(DatabaseEngine)(0),                      // 9: agent.v1.DatabaseEngine
-	(*CgroupLimits)(nil),                     // 10: agent.v1.CgroupLimits
-	(*HardeningOptions)(nil),                 // 11: agent.v1.HardeningOptions
-	(*UpstreamTarget)(nil),                   // 12: agent.v1.UpstreamTarget
-	(*GetHostInfoRequest)(nil),               // 13: agent.v1.GetHostInfoRequest
-	(*InstalledRuntimeInfo)(nil),             // 14: agent.v1.InstalledRuntimeInfo
-	(*GetHostInfoResponse)(nil),              // 15: agent.v1.GetHostInfoResponse
-	(*EnsureAppUserRequest)(nil),             // 16: agent.v1.EnsureAppUserRequest
-	(*EnsureAppUserResponse)(nil),            // 17: agent.v1.EnsureAppUserResponse
-	(*StageReleaseRequest)(nil),              // 18: agent.v1.StageReleaseRequest
-	(*StageReleaseResponse)(nil),             // 19: agent.v1.StageReleaseResponse
-	(*RunBuildRequest)(nil),                  // 20: agent.v1.RunBuildRequest
-	(*BuildLogChunk)(nil),                    // 21: agent.v1.BuildLogChunk
-	(*WriteSecretsFileRequest)(nil),          // 22: agent.v1.WriteSecretsFileRequest
-	(*WriteSecretsFileResponse)(nil),         // 23: agent.v1.WriteSecretsFileResponse
-	(*ApplyServiceUnitRequest)(nil),          // 24: agent.v1.ApplyServiceUnitRequest
-	(*ApplyServiceUnitResponse)(nil),         // 25: agent.v1.ApplyServiceUnitResponse
-	(*StageAndValidateNginxRequest)(nil),     // 26: agent.v1.StageAndValidateNginxRequest
-	(*StageAndValidateNginxResponse)(nil),    // 27: agent.v1.StageAndValidateNginxResponse
-	(*RemoveNginxSiteRequest)(nil),           // 28: agent.v1.RemoveNginxSiteRequest
-	(*RemoveNginxSiteResponse)(nil),          // 29: agent.v1.RemoveNginxSiteResponse
-	(*AtomicCutoverRequest)(nil),             // 30: agent.v1.AtomicCutoverRequest
-	(*AtomicCutoverResponse)(nil),            // 31: agent.v1.AtomicCutoverResponse
-	(*ManageProcessRequest)(nil),             // 32: agent.v1.ManageProcessRequest
-	(*ManageProcessResponse)(nil),            // 33: agent.v1.ManageProcessResponse
-	(*RunHealthProbeRequest)(nil),            // 34: agent.v1.RunHealthProbeRequest
-	(*RunHealthProbeResponse)(nil),           // 35: agent.v1.RunHealthProbeResponse
-	(*GetMetricsRequest)(nil),                // 36: agent.v1.GetMetricsRequest
-	(*GetMetricsResponse)(nil),               // 37: agent.v1.GetMetricsResponse
-	(*StreamLogsRequest)(nil),                // 38: agent.v1.StreamLogsRequest
-	(*LogChunk)(nil),                         // 39: agent.v1.LogChunk
-	(*ManagedAsset)(nil),                     // 40: agent.v1.ManagedAsset
-	(*DriftItem)(nil),                        // 41: agent.v1.DriftItem
-	(*CheckDriftRequest)(nil),                // 42: agent.v1.CheckDriftRequest
-	(*CheckDriftResponse)(nil),               // 43: agent.v1.CheckDriftResponse
-	(*RunHostRuntimeCommandRequest)(nil),     // 44: agent.v1.RunHostRuntimeCommandRequest
-	(*RunHostRuntimeCommandResponse)(nil),    // 45: agent.v1.RunHostRuntimeCommandResponse
-	(*FileEntry)(nil),                        // 46: agent.v1.FileEntry
-	(*ListDirectoryRequest)(nil),             // 47: agent.v1.ListDirectoryRequest
-	(*ListDirectoryResponse)(nil),            // 48: agent.v1.ListDirectoryResponse
-	(*StatEntryRequest)(nil),                 // 49: agent.v1.StatEntryRequest
-	(*StatEntryResponse)(nil),                // 50: agent.v1.StatEntryResponse
-	(*ReadFileRequest)(nil),                  // 51: agent.v1.ReadFileRequest
-	(*ReadFileResponse)(nil),                 // 52: agent.v1.ReadFileResponse
-	(*WriteFileAtomicRequest)(nil),           // 53: agent.v1.WriteFileAtomicRequest
-	(*WriteFileAtomicResponse)(nil),          // 54: agent.v1.WriteFileAtomicResponse
-	(*CreateEntryRequest)(nil),               // 55: agent.v1.CreateEntryRequest
-	(*CreateEntryResponse)(nil),              // 56: agent.v1.CreateEntryResponse
-	(*MoveEntryRequest)(nil),                 // 57: agent.v1.MoveEntryRequest
-	(*MoveEntryResponse)(nil),                // 58: agent.v1.MoveEntryResponse
-	(*CopyEntryRequest)(nil),                 // 59: agent.v1.CopyEntryRequest
-	(*CopyEntryResponse)(nil),                // 60: agent.v1.CopyEntryResponse
-	(*DeleteEntriesRequest)(nil),             // 61: agent.v1.DeleteEntriesRequest
-	(*DeleteEntriesResponse)(nil),            // 62: agent.v1.DeleteEntriesResponse
-	(*ChmodEntriesRequest)(nil),              // 63: agent.v1.ChmodEntriesRequest
-	(*ChmodEntriesResponse)(nil),             // 64: agent.v1.ChmodEntriesResponse
-	(*CompressEntriesRequest)(nil),           // 65: agent.v1.CompressEntriesRequest
-	(*CompressEntriesResponse)(nil),          // 66: agent.v1.CompressEntriesResponse
-	(*ExtractArchiveFileRequest)(nil),        // 67: agent.v1.ExtractArchiveFileRequest
-	(*ExtractArchiveFileResponse)(nil),       // 68: agent.v1.ExtractArchiveFileResponse
-	(*SearchFilesRequest)(nil),               // 69: agent.v1.SearchFilesRequest
-	(*FileSearchMatch)(nil),                  // 70: agent.v1.FileSearchMatch
-	(*SearchFilesResponse)(nil),              // 71: agent.v1.SearchFilesResponse
-	(*SyncAccessAccountRequest)(nil),         // 72: agent.v1.SyncAccessAccountRequest
-	(*SyncAccessAccountResponse)(nil),        // 73: agent.v1.SyncAccessAccountResponse
-	(*DeleteAccessAccountRequest)(nil),       // 74: agent.v1.DeleteAccessAccountRequest
-	(*DeleteAccessAccountResponse)(nil),      // 75: agent.v1.DeleteAccessAccountResponse
-	(*SSHAuthorizedKey)(nil),                 // 76: agent.v1.SSHAuthorizedKey
-	(*SyncSSHKeysRequest)(nil),               // 77: agent.v1.SyncSSHKeysRequest
-	(*SyncSSHKeysResponse)(nil),              // 78: agent.v1.SyncSSHKeysResponse
-	(*ActiveAccessSession)(nil),              // 79: agent.v1.ActiveAccessSession
-	(*ListActiveAccessSessionsRequest)(nil),  // 80: agent.v1.ListActiveAccessSessionsRequest
-	(*ListActiveAccessSessionsResponse)(nil), // 81: agent.v1.ListActiveAccessSessionsResponse
-	(*KickAccessSessionRequest)(nil),         // 82: agent.v1.KickAccessSessionRequest
-	(*KickAccessSessionResponse)(nil),        // 83: agent.v1.KickAccessSessionResponse
-	(*TerminalInit)(nil),                     // 84: agent.v1.TerminalInit
-	(*TerminalResize)(nil),                   // 85: agent.v1.TerminalResize
-	(*TerminalInput)(nil),                    // 86: agent.v1.TerminalInput
-	(*TerminalOutput)(nil),                   // 87: agent.v1.TerminalOutput
-	(*ApplyCronUnitRequest)(nil),             // 88: agent.v1.ApplyCronUnitRequest
-	(*ApplyCronUnitResponse)(nil),            // 89: agent.v1.ApplyCronUnitResponse
-	(*RemoveCronUnitRequest)(nil),            // 90: agent.v1.RemoveCronUnitRequest
-	(*RemoveCronUnitResponse)(nil),           // 91: agent.v1.RemoveCronUnitResponse
-	(*RunCronNowRequest)(nil),                // 92: agent.v1.RunCronNowRequest
-	(*RunCronNowResponse)(nil),               // 93: agent.v1.RunCronNowResponse
-	(*ProvisionDatabaseRequest)(nil),         // 94: agent.v1.ProvisionDatabaseRequest
-	(*ProvisionDatabaseResponse)(nil),        // 95: agent.v1.ProvisionDatabaseResponse
-	(*DropDatabaseRequest)(nil),              // 96: agent.v1.DropDatabaseRequest
-	(*DropDatabaseResponse)(nil),             // 97: agent.v1.DropDatabaseResponse
-	(*DumpDatabaseRequest)(nil),              // 98: agent.v1.DumpDatabaseRequest
-	(*DumpDatabaseResponse)(nil),             // 99: agent.v1.DumpDatabaseResponse
-	(*RestoreDatabaseRequest)(nil),           // 100: agent.v1.RestoreDatabaseRequest
-	(*RestoreDatabaseResponse)(nil),          // 101: agent.v1.RestoreDatabaseResponse
-	(*BackupDatabaseSpec)(nil),               // 102: agent.v1.BackupDatabaseSpec
-	(*BackupS3Target)(nil),                   // 103: agent.v1.BackupS3Target
-	(*CreateAppBackupRequest)(nil),           // 104: agent.v1.CreateAppBackupRequest
-	(*CreateAppBackupResponse)(nil),          // 105: agent.v1.CreateAppBackupResponse
-	(*RestoreAppBackupRequest)(nil),          // 106: agent.v1.RestoreAppBackupRequest
-	(*RestoreAppBackupResponse)(nil),         // 107: agent.v1.RestoreAppBackupResponse
-	(*ApplyFirewallRuleRequest)(nil),         // 108: agent.v1.ApplyFirewallRuleRequest
-	(*ApplyFirewallRuleResponse)(nil),        // 109: agent.v1.ApplyFirewallRuleResponse
-	(*DeleteFirewallRuleRequest)(nil),        // 110: agent.v1.DeleteFirewallRuleRequest
-	(*DeleteFirewallRuleResponse)(nil),       // 111: agent.v1.DeleteFirewallRuleResponse
-	(*Fail2BanJailInfo)(nil),                 // 112: agent.v1.Fail2BanJailInfo
-	(*ListFail2BanJailsRequest)(nil),         // 113: agent.v1.ListFail2BanJailsRequest
-	(*ListFail2BanJailsResponse)(nil),        // 114: agent.v1.ListFail2BanJailsResponse
-	(*UnbanIPRequest)(nil),                   // 115: agent.v1.UnbanIPRequest
-	(*UnbanIPResponse)(nil),                  // 116: agent.v1.UnbanIPResponse
-	(*HostServiceInfo)(nil),                  // 117: agent.v1.HostServiceInfo
-	(*ListHostServicesRequest)(nil),          // 118: agent.v1.ListHostServicesRequest
-	(*ListHostServicesResponse)(nil),         // 119: agent.v1.ListHostServicesResponse
-	(*ManageHostServiceRequest)(nil),         // 120: agent.v1.ManageHostServiceRequest
-	(*ManageHostServiceResponse)(nil),        // 121: agent.v1.ManageHostServiceResponse
-	nil,                                      // 122: agent.v1.RunBuildRequest.EnvEntry
-	nil,                                      // 123: agent.v1.WriteSecretsFileRequest.EnvEntry
-	nil,                                      // 124: agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
-	nil,                                      // 125: agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
-	nil,                                      // 126: agent.v1.RunHealthProbeRequest.HeadersEntry
-	nil,                                      // 127: agent.v1.RunHostRuntimeCommandRequest.EnvEntry
-	nil,                                      // 128: agent.v1.TerminalInit.EnvEntry
+	(TunnelCallKind)(0),                      // 10: agent.v1.TunnelCallKind
+	(*CgroupLimits)(nil),                     // 11: agent.v1.CgroupLimits
+	(*HardeningOptions)(nil),                 // 12: agent.v1.HardeningOptions
+	(*UpstreamTarget)(nil),                   // 13: agent.v1.UpstreamTarget
+	(*GetHostInfoRequest)(nil),               // 14: agent.v1.GetHostInfoRequest
+	(*InstalledRuntimeInfo)(nil),             // 15: agent.v1.InstalledRuntimeInfo
+	(*GetHostInfoResponse)(nil),              // 16: agent.v1.GetHostInfoResponse
+	(*EnsureAppUserRequest)(nil),             // 17: agent.v1.EnsureAppUserRequest
+	(*EnsureAppUserResponse)(nil),            // 18: agent.v1.EnsureAppUserResponse
+	(*StageReleaseRequest)(nil),              // 19: agent.v1.StageReleaseRequest
+	(*StageReleaseResponse)(nil),             // 20: agent.v1.StageReleaseResponse
+	(*RunBuildRequest)(nil),                  // 21: agent.v1.RunBuildRequest
+	(*BuildLogChunk)(nil),                    // 22: agent.v1.BuildLogChunk
+	(*WriteSecretsFileRequest)(nil),          // 23: agent.v1.WriteSecretsFileRequest
+	(*WriteSecretsFileResponse)(nil),         // 24: agent.v1.WriteSecretsFileResponse
+	(*ApplyServiceUnitRequest)(nil),          // 25: agent.v1.ApplyServiceUnitRequest
+	(*ApplyServiceUnitResponse)(nil),         // 26: agent.v1.ApplyServiceUnitResponse
+	(*StageAndValidateNginxRequest)(nil),     // 27: agent.v1.StageAndValidateNginxRequest
+	(*StageAndValidateNginxResponse)(nil),    // 28: agent.v1.StageAndValidateNginxResponse
+	(*RemoveNginxSiteRequest)(nil),           // 29: agent.v1.RemoveNginxSiteRequest
+	(*RemoveNginxSiteResponse)(nil),          // 30: agent.v1.RemoveNginxSiteResponse
+	(*AtomicCutoverRequest)(nil),             // 31: agent.v1.AtomicCutoverRequest
+	(*AtomicCutoverResponse)(nil),            // 32: agent.v1.AtomicCutoverResponse
+	(*ManageProcessRequest)(nil),             // 33: agent.v1.ManageProcessRequest
+	(*ManageProcessResponse)(nil),            // 34: agent.v1.ManageProcessResponse
+	(*RunHealthProbeRequest)(nil),            // 35: agent.v1.RunHealthProbeRequest
+	(*RunHealthProbeResponse)(nil),           // 36: agent.v1.RunHealthProbeResponse
+	(*GetMetricsRequest)(nil),                // 37: agent.v1.GetMetricsRequest
+	(*GetMetricsResponse)(nil),               // 38: agent.v1.GetMetricsResponse
+	(*StreamLogsRequest)(nil),                // 39: agent.v1.StreamLogsRequest
+	(*LogChunk)(nil),                         // 40: agent.v1.LogChunk
+	(*ManagedAsset)(nil),                     // 41: agent.v1.ManagedAsset
+	(*DriftItem)(nil),                        // 42: agent.v1.DriftItem
+	(*CheckDriftRequest)(nil),                // 43: agent.v1.CheckDriftRequest
+	(*CheckDriftResponse)(nil),               // 44: agent.v1.CheckDriftResponse
+	(*RunHostRuntimeCommandRequest)(nil),     // 45: agent.v1.RunHostRuntimeCommandRequest
+	(*RunHostRuntimeCommandResponse)(nil),    // 46: agent.v1.RunHostRuntimeCommandResponse
+	(*FileEntry)(nil),                        // 47: agent.v1.FileEntry
+	(*ListDirectoryRequest)(nil),             // 48: agent.v1.ListDirectoryRequest
+	(*ListDirectoryResponse)(nil),            // 49: agent.v1.ListDirectoryResponse
+	(*StatEntryRequest)(nil),                 // 50: agent.v1.StatEntryRequest
+	(*StatEntryResponse)(nil),                // 51: agent.v1.StatEntryResponse
+	(*ReadFileRequest)(nil),                  // 52: agent.v1.ReadFileRequest
+	(*ReadFileResponse)(nil),                 // 53: agent.v1.ReadFileResponse
+	(*WriteFileAtomicRequest)(nil),           // 54: agent.v1.WriteFileAtomicRequest
+	(*WriteFileAtomicResponse)(nil),          // 55: agent.v1.WriteFileAtomicResponse
+	(*CreateEntryRequest)(nil),               // 56: agent.v1.CreateEntryRequest
+	(*CreateEntryResponse)(nil),              // 57: agent.v1.CreateEntryResponse
+	(*MoveEntryRequest)(nil),                 // 58: agent.v1.MoveEntryRequest
+	(*MoveEntryResponse)(nil),                // 59: agent.v1.MoveEntryResponse
+	(*CopyEntryRequest)(nil),                 // 60: agent.v1.CopyEntryRequest
+	(*CopyEntryResponse)(nil),                // 61: agent.v1.CopyEntryResponse
+	(*DeleteEntriesRequest)(nil),             // 62: agent.v1.DeleteEntriesRequest
+	(*DeleteEntriesResponse)(nil),            // 63: agent.v1.DeleteEntriesResponse
+	(*ChmodEntriesRequest)(nil),              // 64: agent.v1.ChmodEntriesRequest
+	(*ChmodEntriesResponse)(nil),             // 65: agent.v1.ChmodEntriesResponse
+	(*CompressEntriesRequest)(nil),           // 66: agent.v1.CompressEntriesRequest
+	(*CompressEntriesResponse)(nil),          // 67: agent.v1.CompressEntriesResponse
+	(*ExtractArchiveFileRequest)(nil),        // 68: agent.v1.ExtractArchiveFileRequest
+	(*ExtractArchiveFileResponse)(nil),       // 69: agent.v1.ExtractArchiveFileResponse
+	(*SearchFilesRequest)(nil),               // 70: agent.v1.SearchFilesRequest
+	(*FileSearchMatch)(nil),                  // 71: agent.v1.FileSearchMatch
+	(*SearchFilesResponse)(nil),              // 72: agent.v1.SearchFilesResponse
+	(*SyncAccessAccountRequest)(nil),         // 73: agent.v1.SyncAccessAccountRequest
+	(*SyncAccessAccountResponse)(nil),        // 74: agent.v1.SyncAccessAccountResponse
+	(*DeleteAccessAccountRequest)(nil),       // 75: agent.v1.DeleteAccessAccountRequest
+	(*DeleteAccessAccountResponse)(nil),      // 76: agent.v1.DeleteAccessAccountResponse
+	(*SSHAuthorizedKey)(nil),                 // 77: agent.v1.SSHAuthorizedKey
+	(*SyncSSHKeysRequest)(nil),               // 78: agent.v1.SyncSSHKeysRequest
+	(*SyncSSHKeysResponse)(nil),              // 79: agent.v1.SyncSSHKeysResponse
+	(*ActiveAccessSession)(nil),              // 80: agent.v1.ActiveAccessSession
+	(*ListActiveAccessSessionsRequest)(nil),  // 81: agent.v1.ListActiveAccessSessionsRequest
+	(*ListActiveAccessSessionsResponse)(nil), // 82: agent.v1.ListActiveAccessSessionsResponse
+	(*KickAccessSessionRequest)(nil),         // 83: agent.v1.KickAccessSessionRequest
+	(*KickAccessSessionResponse)(nil),        // 84: agent.v1.KickAccessSessionResponse
+	(*TerminalInit)(nil),                     // 85: agent.v1.TerminalInit
+	(*TerminalResize)(nil),                   // 86: agent.v1.TerminalResize
+	(*TerminalInput)(nil),                    // 87: agent.v1.TerminalInput
+	(*TerminalOutput)(nil),                   // 88: agent.v1.TerminalOutput
+	(*ApplyCronUnitRequest)(nil),             // 89: agent.v1.ApplyCronUnitRequest
+	(*ApplyCronUnitResponse)(nil),            // 90: agent.v1.ApplyCronUnitResponse
+	(*RemoveCronUnitRequest)(nil),            // 91: agent.v1.RemoveCronUnitRequest
+	(*RemoveCronUnitResponse)(nil),           // 92: agent.v1.RemoveCronUnitResponse
+	(*RunCronNowRequest)(nil),                // 93: agent.v1.RunCronNowRequest
+	(*RunCronNowResponse)(nil),               // 94: agent.v1.RunCronNowResponse
+	(*ProvisionDatabaseRequest)(nil),         // 95: agent.v1.ProvisionDatabaseRequest
+	(*ProvisionDatabaseResponse)(nil),        // 96: agent.v1.ProvisionDatabaseResponse
+	(*DropDatabaseRequest)(nil),              // 97: agent.v1.DropDatabaseRequest
+	(*DropDatabaseResponse)(nil),             // 98: agent.v1.DropDatabaseResponse
+	(*DumpDatabaseRequest)(nil),              // 99: agent.v1.DumpDatabaseRequest
+	(*DumpDatabaseResponse)(nil),             // 100: agent.v1.DumpDatabaseResponse
+	(*RestoreDatabaseRequest)(nil),           // 101: agent.v1.RestoreDatabaseRequest
+	(*RestoreDatabaseResponse)(nil),          // 102: agent.v1.RestoreDatabaseResponse
+	(*BackupDatabaseSpec)(nil),               // 103: agent.v1.BackupDatabaseSpec
+	(*BackupS3Target)(nil),                   // 104: agent.v1.BackupS3Target
+	(*CreateAppBackupRequest)(nil),           // 105: agent.v1.CreateAppBackupRequest
+	(*CreateAppBackupResponse)(nil),          // 106: agent.v1.CreateAppBackupResponse
+	(*RestoreAppBackupRequest)(nil),          // 107: agent.v1.RestoreAppBackupRequest
+	(*RestoreAppBackupResponse)(nil),         // 108: agent.v1.RestoreAppBackupResponse
+	(*ApplyFirewallRuleRequest)(nil),         // 109: agent.v1.ApplyFirewallRuleRequest
+	(*ApplyFirewallRuleResponse)(nil),        // 110: agent.v1.ApplyFirewallRuleResponse
+	(*DeleteFirewallRuleRequest)(nil),        // 111: agent.v1.DeleteFirewallRuleRequest
+	(*DeleteFirewallRuleResponse)(nil),       // 112: agent.v1.DeleteFirewallRuleResponse
+	(*Fail2BanJailInfo)(nil),                 // 113: agent.v1.Fail2BanJailInfo
+	(*ListFail2BanJailsRequest)(nil),         // 114: agent.v1.ListFail2BanJailsRequest
+	(*ListFail2BanJailsResponse)(nil),        // 115: agent.v1.ListFail2BanJailsResponse
+	(*UnbanIPRequest)(nil),                   // 116: agent.v1.UnbanIPRequest
+	(*UnbanIPResponse)(nil),                  // 117: agent.v1.UnbanIPResponse
+	(*HostServiceInfo)(nil),                  // 118: agent.v1.HostServiceInfo
+	(*ListHostServicesRequest)(nil),          // 119: agent.v1.ListHostServicesRequest
+	(*ListHostServicesResponse)(nil),         // 120: agent.v1.ListHostServicesResponse
+	(*ManageHostServiceRequest)(nil),         // 121: agent.v1.ManageHostServiceRequest
+	(*ManageHostServiceResponse)(nil),        // 122: agent.v1.ManageHostServiceResponse
+	(*InvokeAddonOpRequest)(nil),             // 123: agent.v1.InvokeAddonOpRequest
+	(*InvokeAddonOpResponse)(nil),            // 124: agent.v1.InvokeAddonOpResponse
+	(*StreamAddonOpChunk)(nil),               // 125: agent.v1.StreamAddonOpChunk
+	(*ListAgentAddonsRequest)(nil),           // 126: agent.v1.ListAgentAddonsRequest
+	(*AgentAddonCapabilityInfo)(nil),         // 127: agent.v1.AgentAddonCapabilityInfo
+	(*AgentAddonInfo)(nil),                   // 128: agent.v1.AgentAddonInfo
+	(*ListAgentAddonsResponse)(nil),          // 129: agent.v1.ListAgentAddonsResponse
+	(*TunnelRegister)(nil),                   // 130: agent.v1.TunnelRegister
+	(*TunnelRegisterAck)(nil),                // 131: agent.v1.TunnelRegisterAck
+	(*TunnelHeartbeat)(nil),                  // 132: agent.v1.TunnelHeartbeat
+	(*TunnelDispatchRequest)(nil),            // 133: agent.v1.TunnelDispatchRequest
+	(*TunnelDispatchResponse)(nil),           // 134: agent.v1.TunnelDispatchResponse
+	(*TunnelStreamData)(nil),                 // 135: agent.v1.TunnelStreamData
+	(*TunnelCancel)(nil),                     // 136: agent.v1.TunnelCancel
+	(*TunnelMessage)(nil),                    // 137: agent.v1.TunnelMessage
+	nil,                                      // 138: agent.v1.RunBuildRequest.EnvEntry
+	nil,                                      // 139: agent.v1.WriteSecretsFileRequest.EnvEntry
+	nil,                                      // 140: agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
+	nil,                                      // 141: agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
+	nil,                                      // 142: agent.v1.RunHealthProbeRequest.HeadersEntry
+	nil,                                      // 143: agent.v1.RunHostRuntimeCommandRequest.EnvEntry
+	nil,                                      // 144: agent.v1.TerminalInit.EnvEntry
+	nil,                                      // 145: agent.v1.InvokeAddonOpRequest.MetadataEntry
+	nil,                                      // 146: agent.v1.InvokeAddonOpResponse.MetadataEntry
+	nil,                                      // 147: agent.v1.StreamAddonOpChunk.MetadataEntry
+	nil,                                      // 148: agent.v1.TunnelRegister.MetadataEntry
+	nil,                                      // 149: agent.v1.TunnelDispatchRequest.MetadataEntry
+	nil,                                      // 150: agent.v1.TunnelDispatchResponse.MetadataEntry
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	0,   // 0: agent.v1.UpstreamTarget.kind:type_name -> agent.v1.UpstreamKind
-	14,  // 1: agent.v1.GetHostInfoResponse.installed_runtimes:type_name -> agent.v1.InstalledRuntimeInfo
+	15,  // 1: agent.v1.GetHostInfoResponse.installed_runtimes:type_name -> agent.v1.InstalledRuntimeInfo
 	1,   // 2: agent.v1.StageReleaseRequest.source_type:type_name -> agent.v1.ReleaseSourceType
-	122, // 3: agent.v1.RunBuildRequest.env:type_name -> agent.v1.RunBuildRequest.EnvEntry
-	10,  // 4: agent.v1.RunBuildRequest.limits:type_name -> agent.v1.CgroupLimits
-	123, // 5: agent.v1.WriteSecretsFileRequest.env:type_name -> agent.v1.WriteSecretsFileRequest.EnvEntry
-	10,  // 6: agent.v1.ApplyServiceUnitRequest.limits:type_name -> agent.v1.CgroupLimits
-	11,  // 7: agent.v1.ApplyServiceUnitRequest.hardening:type_name -> agent.v1.HardeningOptions
-	12,  // 8: agent.v1.StageAndValidateNginxRequest.upstream:type_name -> agent.v1.UpstreamTarget
-	124, // 9: agent.v1.StageAndValidateNginxRequest.static_locations:type_name -> agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
-	125, // 10: agent.v1.StageAndValidateNginxRequest.extra_headers:type_name -> agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
+	138, // 3: agent.v1.RunBuildRequest.env:type_name -> agent.v1.RunBuildRequest.EnvEntry
+	11,  // 4: agent.v1.RunBuildRequest.limits:type_name -> agent.v1.CgroupLimits
+	139, // 5: agent.v1.WriteSecretsFileRequest.env:type_name -> agent.v1.WriteSecretsFileRequest.EnvEntry
+	11,  // 6: agent.v1.ApplyServiceUnitRequest.limits:type_name -> agent.v1.CgroupLimits
+	12,  // 7: agent.v1.ApplyServiceUnitRequest.hardening:type_name -> agent.v1.HardeningOptions
+	13,  // 8: agent.v1.StageAndValidateNginxRequest.upstream:type_name -> agent.v1.UpstreamTarget
+	140, // 9: agent.v1.StageAndValidateNginxRequest.static_locations:type_name -> agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
+	141, // 10: agent.v1.StageAndValidateNginxRequest.extra_headers:type_name -> agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
 	2,   // 11: agent.v1.ManageProcessRequest.action:type_name -> agent.v1.ProcessAction
 	3,   // 12: agent.v1.ManageProcessResponse.status:type_name -> agent.v1.ProcessStatus
 	4,   // 13: agent.v1.RunHealthProbeRequest.probe_type:type_name -> agent.v1.ProbeType
-	126, // 14: agent.v1.RunHealthProbeRequest.headers:type_name -> agent.v1.RunHealthProbeRequest.HeadersEntry
+	142, // 14: agent.v1.RunHealthProbeRequest.headers:type_name -> agent.v1.RunHealthProbeRequest.HeadersEntry
 	5,   // 15: agent.v1.StreamLogsRequest.source:type_name -> agent.v1.LogSource
 	5,   // 16: agent.v1.LogChunk.source:type_name -> agent.v1.LogSource
 	6,   // 17: agent.v1.DriftItem.drift_kind:type_name -> agent.v1.DriftKind
-	40,  // 18: agent.v1.CheckDriftRequest.assets:type_name -> agent.v1.ManagedAsset
-	41,  // 19: agent.v1.CheckDriftResponse.items:type_name -> agent.v1.DriftItem
-	127, // 20: agent.v1.RunHostRuntimeCommandRequest.env:type_name -> agent.v1.RunHostRuntimeCommandRequest.EnvEntry
-	46,  // 21: agent.v1.ListDirectoryResponse.entries:type_name -> agent.v1.FileEntry
-	46,  // 22: agent.v1.StatEntryResponse.entry:type_name -> agent.v1.FileEntry
-	46,  // 23: agent.v1.CreateEntryResponse.entry:type_name -> agent.v1.FileEntry
-	46,  // 24: agent.v1.MoveEntryResponse.entry:type_name -> agent.v1.FileEntry
-	46,  // 25: agent.v1.CopyEntryResponse.entry:type_name -> agent.v1.FileEntry
+	41,  // 18: agent.v1.CheckDriftRequest.assets:type_name -> agent.v1.ManagedAsset
+	42,  // 19: agent.v1.CheckDriftResponse.items:type_name -> agent.v1.DriftItem
+	143, // 20: agent.v1.RunHostRuntimeCommandRequest.env:type_name -> agent.v1.RunHostRuntimeCommandRequest.EnvEntry
+	47,  // 21: agent.v1.ListDirectoryResponse.entries:type_name -> agent.v1.FileEntry
+	47,  // 22: agent.v1.StatEntryResponse.entry:type_name -> agent.v1.FileEntry
+	47,  // 23: agent.v1.CreateEntryResponse.entry:type_name -> agent.v1.FileEntry
+	47,  // 24: agent.v1.MoveEntryResponse.entry:type_name -> agent.v1.FileEntry
+	47,  // 25: agent.v1.CopyEntryResponse.entry:type_name -> agent.v1.FileEntry
 	7,   // 26: agent.v1.CompressEntriesRequest.format:type_name -> agent.v1.ArchiveFormat
-	46,  // 27: agent.v1.FileSearchMatch.entry:type_name -> agent.v1.FileEntry
-	70,  // 28: agent.v1.SearchFilesResponse.matches:type_name -> agent.v1.FileSearchMatch
+	47,  // 27: agent.v1.FileSearchMatch.entry:type_name -> agent.v1.FileEntry
+	71,  // 28: agent.v1.SearchFilesResponse.matches:type_name -> agent.v1.FileSearchMatch
 	8,   // 29: agent.v1.SyncAccessAccountRequest.protocol:type_name -> agent.v1.AccessProtocol
 	8,   // 30: agent.v1.DeleteAccessAccountRequest.protocol:type_name -> agent.v1.AccessProtocol
-	76,  // 31: agent.v1.SyncSSHKeysRequest.keys:type_name -> agent.v1.SSHAuthorizedKey
+	77,  // 31: agent.v1.SyncSSHKeysRequest.keys:type_name -> agent.v1.SSHAuthorizedKey
 	8,   // 32: agent.v1.ActiveAccessSession.protocol:type_name -> agent.v1.AccessProtocol
-	79,  // 33: agent.v1.ListActiveAccessSessionsResponse.sessions:type_name -> agent.v1.ActiveAccessSession
+	80,  // 33: agent.v1.ListActiveAccessSessionsResponse.sessions:type_name -> agent.v1.ActiveAccessSession
 	8,   // 34: agent.v1.KickAccessSessionRequest.protocol:type_name -> agent.v1.AccessProtocol
-	128, // 35: agent.v1.TerminalInit.env:type_name -> agent.v1.TerminalInit.EnvEntry
-	84,  // 36: agent.v1.TerminalInput.init:type_name -> agent.v1.TerminalInit
-	85,  // 37: agent.v1.TerminalInput.resize:type_name -> agent.v1.TerminalResize
+	144, // 35: agent.v1.TerminalInit.env:type_name -> agent.v1.TerminalInit.EnvEntry
+	85,  // 36: agent.v1.TerminalInput.init:type_name -> agent.v1.TerminalInit
+	86,  // 37: agent.v1.TerminalInput.resize:type_name -> agent.v1.TerminalResize
 	9,   // 38: agent.v1.ProvisionDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 39: agent.v1.DropDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 40: agent.v1.DumpDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 41: agent.v1.RestoreDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 42: agent.v1.BackupDatabaseSpec.engine:type_name -> agent.v1.DatabaseEngine
-	102, // 43: agent.v1.CreateAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
-	103, // 44: agent.v1.CreateAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
-	103, // 45: agent.v1.RestoreAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
-	102, // 46: agent.v1.RestoreAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
-	112, // 47: agent.v1.ListFail2BanJailsResponse.jails:type_name -> agent.v1.Fail2BanJailInfo
-	117, // 48: agent.v1.ListHostServicesResponse.services:type_name -> agent.v1.HostServiceInfo
+	103, // 43: agent.v1.CreateAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	104, // 44: agent.v1.CreateAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	104, // 45: agent.v1.RestoreAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	103, // 46: agent.v1.RestoreAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	113, // 47: agent.v1.ListFail2BanJailsResponse.jails:type_name -> agent.v1.Fail2BanJailInfo
+	118, // 48: agent.v1.ListHostServicesResponse.services:type_name -> agent.v1.HostServiceInfo
 	2,   // 49: agent.v1.ManageHostServiceRequest.action:type_name -> agent.v1.ProcessAction
-	117, // 50: agent.v1.ManageHostServiceResponse.service:type_name -> agent.v1.HostServiceInfo
-	13,  // 51: agent.v1.NodeAgentService.GetHostInfo:input_type -> agent.v1.GetHostInfoRequest
-	16,  // 52: agent.v1.NodeAgentService.EnsureAppUser:input_type -> agent.v1.EnsureAppUserRequest
-	18,  // 53: agent.v1.NodeAgentService.StageRelease:input_type -> agent.v1.StageReleaseRequest
-	20,  // 54: agent.v1.NodeAgentService.RunBuild:input_type -> agent.v1.RunBuildRequest
-	22,  // 55: agent.v1.NodeAgentService.WriteSecretsFile:input_type -> agent.v1.WriteSecretsFileRequest
-	24,  // 56: agent.v1.NodeAgentService.ApplyServiceUnit:input_type -> agent.v1.ApplyServiceUnitRequest
-	26,  // 57: agent.v1.NodeAgentService.StageAndValidateNginx:input_type -> agent.v1.StageAndValidateNginxRequest
-	28,  // 58: agent.v1.NodeAgentService.RemoveNginxSite:input_type -> agent.v1.RemoveNginxSiteRequest
-	30,  // 59: agent.v1.NodeAgentService.AtomicCutover:input_type -> agent.v1.AtomicCutoverRequest
-	32,  // 60: agent.v1.NodeAgentService.ManageProcess:input_type -> agent.v1.ManageProcessRequest
-	34,  // 61: agent.v1.NodeAgentService.RunHealthProbe:input_type -> agent.v1.RunHealthProbeRequest
-	36,  // 62: agent.v1.NodeAgentService.GetMetrics:input_type -> agent.v1.GetMetricsRequest
-	38,  // 63: agent.v1.NodeAgentService.StreamLogs:input_type -> agent.v1.StreamLogsRequest
-	42,  // 64: agent.v1.NodeAgentService.CheckDrift:input_type -> agent.v1.CheckDriftRequest
-	44,  // 65: agent.v1.NodeAgentService.RunHostRuntimeCommand:input_type -> agent.v1.RunHostRuntimeCommandRequest
-	47,  // 66: agent.v1.NodeAgentService.ListDirectory:input_type -> agent.v1.ListDirectoryRequest
-	49,  // 67: agent.v1.NodeAgentService.StatEntry:input_type -> agent.v1.StatEntryRequest
-	51,  // 68: agent.v1.NodeAgentService.ReadFile:input_type -> agent.v1.ReadFileRequest
-	53,  // 69: agent.v1.NodeAgentService.WriteFileAtomic:input_type -> agent.v1.WriteFileAtomicRequest
-	55,  // 70: agent.v1.NodeAgentService.CreateEntry:input_type -> agent.v1.CreateEntryRequest
-	57,  // 71: agent.v1.NodeAgentService.MoveEntry:input_type -> agent.v1.MoveEntryRequest
-	59,  // 72: agent.v1.NodeAgentService.CopyEntry:input_type -> agent.v1.CopyEntryRequest
-	61,  // 73: agent.v1.NodeAgentService.DeleteEntries:input_type -> agent.v1.DeleteEntriesRequest
-	63,  // 74: agent.v1.NodeAgentService.ChmodEntries:input_type -> agent.v1.ChmodEntriesRequest
-	65,  // 75: agent.v1.NodeAgentService.CompressEntries:input_type -> agent.v1.CompressEntriesRequest
-	67,  // 76: agent.v1.NodeAgentService.ExtractArchiveFile:input_type -> agent.v1.ExtractArchiveFileRequest
-	69,  // 77: agent.v1.NodeAgentService.SearchFiles:input_type -> agent.v1.SearchFilesRequest
-	72,  // 78: agent.v1.NodeAgentService.SyncAccessAccount:input_type -> agent.v1.SyncAccessAccountRequest
-	74,  // 79: agent.v1.NodeAgentService.DeleteAccessAccount:input_type -> agent.v1.DeleteAccessAccountRequest
-	77,  // 80: agent.v1.NodeAgentService.SyncSSHKeys:input_type -> agent.v1.SyncSSHKeysRequest
-	80,  // 81: agent.v1.NodeAgentService.ListActiveAccessSessions:input_type -> agent.v1.ListActiveAccessSessionsRequest
-	82,  // 82: agent.v1.NodeAgentService.KickAccessSession:input_type -> agent.v1.KickAccessSessionRequest
-	86,  // 83: agent.v1.NodeAgentService.OpenTerminalStream:input_type -> agent.v1.TerminalInput
-	88,  // 84: agent.v1.NodeAgentService.ApplyCronUnit:input_type -> agent.v1.ApplyCronUnitRequest
-	90,  // 85: agent.v1.NodeAgentService.RemoveCronUnit:input_type -> agent.v1.RemoveCronUnitRequest
-	92,  // 86: agent.v1.NodeAgentService.RunCronNow:input_type -> agent.v1.RunCronNowRequest
-	94,  // 87: agent.v1.NodeAgentService.ProvisionDatabase:input_type -> agent.v1.ProvisionDatabaseRequest
-	96,  // 88: agent.v1.NodeAgentService.DropDatabase:input_type -> agent.v1.DropDatabaseRequest
-	98,  // 89: agent.v1.NodeAgentService.DumpDatabase:input_type -> agent.v1.DumpDatabaseRequest
-	100, // 90: agent.v1.NodeAgentService.RestoreDatabase:input_type -> agent.v1.RestoreDatabaseRequest
-	104, // 91: agent.v1.NodeAgentService.CreateAppBackup:input_type -> agent.v1.CreateAppBackupRequest
-	106, // 92: agent.v1.NodeAgentService.RestoreAppBackup:input_type -> agent.v1.RestoreAppBackupRequest
-	108, // 93: agent.v1.NodeAgentService.ApplyFirewallRule:input_type -> agent.v1.ApplyFirewallRuleRequest
-	110, // 94: agent.v1.NodeAgentService.DeleteFirewallRule:input_type -> agent.v1.DeleteFirewallRuleRequest
-	113, // 95: agent.v1.NodeAgentService.ListFail2BanJails:input_type -> agent.v1.ListFail2BanJailsRequest
-	115, // 96: agent.v1.NodeAgentService.UnbanIP:input_type -> agent.v1.UnbanIPRequest
-	118, // 97: agent.v1.NodeAgentService.ListHostServices:input_type -> agent.v1.ListHostServicesRequest
-	120, // 98: agent.v1.NodeAgentService.ManageHostService:input_type -> agent.v1.ManageHostServiceRequest
-	15,  // 99: agent.v1.NodeAgentService.GetHostInfo:output_type -> agent.v1.GetHostInfoResponse
-	17,  // 100: agent.v1.NodeAgentService.EnsureAppUser:output_type -> agent.v1.EnsureAppUserResponse
-	19,  // 101: agent.v1.NodeAgentService.StageRelease:output_type -> agent.v1.StageReleaseResponse
-	21,  // 102: agent.v1.NodeAgentService.RunBuild:output_type -> agent.v1.BuildLogChunk
-	23,  // 103: agent.v1.NodeAgentService.WriteSecretsFile:output_type -> agent.v1.WriteSecretsFileResponse
-	25,  // 104: agent.v1.NodeAgentService.ApplyServiceUnit:output_type -> agent.v1.ApplyServiceUnitResponse
-	27,  // 105: agent.v1.NodeAgentService.StageAndValidateNginx:output_type -> agent.v1.StageAndValidateNginxResponse
-	29,  // 106: agent.v1.NodeAgentService.RemoveNginxSite:output_type -> agent.v1.RemoveNginxSiteResponse
-	31,  // 107: agent.v1.NodeAgentService.AtomicCutover:output_type -> agent.v1.AtomicCutoverResponse
-	33,  // 108: agent.v1.NodeAgentService.ManageProcess:output_type -> agent.v1.ManageProcessResponse
-	35,  // 109: agent.v1.NodeAgentService.RunHealthProbe:output_type -> agent.v1.RunHealthProbeResponse
-	37,  // 110: agent.v1.NodeAgentService.GetMetrics:output_type -> agent.v1.GetMetricsResponse
-	39,  // 111: agent.v1.NodeAgentService.StreamLogs:output_type -> agent.v1.LogChunk
-	43,  // 112: agent.v1.NodeAgentService.CheckDrift:output_type -> agent.v1.CheckDriftResponse
-	45,  // 113: agent.v1.NodeAgentService.RunHostRuntimeCommand:output_type -> agent.v1.RunHostRuntimeCommandResponse
-	48,  // 114: agent.v1.NodeAgentService.ListDirectory:output_type -> agent.v1.ListDirectoryResponse
-	50,  // 115: agent.v1.NodeAgentService.StatEntry:output_type -> agent.v1.StatEntryResponse
-	52,  // 116: agent.v1.NodeAgentService.ReadFile:output_type -> agent.v1.ReadFileResponse
-	54,  // 117: agent.v1.NodeAgentService.WriteFileAtomic:output_type -> agent.v1.WriteFileAtomicResponse
-	56,  // 118: agent.v1.NodeAgentService.CreateEntry:output_type -> agent.v1.CreateEntryResponse
-	58,  // 119: agent.v1.NodeAgentService.MoveEntry:output_type -> agent.v1.MoveEntryResponse
-	60,  // 120: agent.v1.NodeAgentService.CopyEntry:output_type -> agent.v1.CopyEntryResponse
-	62,  // 121: agent.v1.NodeAgentService.DeleteEntries:output_type -> agent.v1.DeleteEntriesResponse
-	64,  // 122: agent.v1.NodeAgentService.ChmodEntries:output_type -> agent.v1.ChmodEntriesResponse
-	66,  // 123: agent.v1.NodeAgentService.CompressEntries:output_type -> agent.v1.CompressEntriesResponse
-	68,  // 124: agent.v1.NodeAgentService.ExtractArchiveFile:output_type -> agent.v1.ExtractArchiveFileResponse
-	71,  // 125: agent.v1.NodeAgentService.SearchFiles:output_type -> agent.v1.SearchFilesResponse
-	73,  // 126: agent.v1.NodeAgentService.SyncAccessAccount:output_type -> agent.v1.SyncAccessAccountResponse
-	75,  // 127: agent.v1.NodeAgentService.DeleteAccessAccount:output_type -> agent.v1.DeleteAccessAccountResponse
-	78,  // 128: agent.v1.NodeAgentService.SyncSSHKeys:output_type -> agent.v1.SyncSSHKeysResponse
-	81,  // 129: agent.v1.NodeAgentService.ListActiveAccessSessions:output_type -> agent.v1.ListActiveAccessSessionsResponse
-	83,  // 130: agent.v1.NodeAgentService.KickAccessSession:output_type -> agent.v1.KickAccessSessionResponse
-	87,  // 131: agent.v1.NodeAgentService.OpenTerminalStream:output_type -> agent.v1.TerminalOutput
-	89,  // 132: agent.v1.NodeAgentService.ApplyCronUnit:output_type -> agent.v1.ApplyCronUnitResponse
-	91,  // 133: agent.v1.NodeAgentService.RemoveCronUnit:output_type -> agent.v1.RemoveCronUnitResponse
-	93,  // 134: agent.v1.NodeAgentService.RunCronNow:output_type -> agent.v1.RunCronNowResponse
-	95,  // 135: agent.v1.NodeAgentService.ProvisionDatabase:output_type -> agent.v1.ProvisionDatabaseResponse
-	97,  // 136: agent.v1.NodeAgentService.DropDatabase:output_type -> agent.v1.DropDatabaseResponse
-	99,  // 137: agent.v1.NodeAgentService.DumpDatabase:output_type -> agent.v1.DumpDatabaseResponse
-	101, // 138: agent.v1.NodeAgentService.RestoreDatabase:output_type -> agent.v1.RestoreDatabaseResponse
-	105, // 139: agent.v1.NodeAgentService.CreateAppBackup:output_type -> agent.v1.CreateAppBackupResponse
-	107, // 140: agent.v1.NodeAgentService.RestoreAppBackup:output_type -> agent.v1.RestoreAppBackupResponse
-	109, // 141: agent.v1.NodeAgentService.ApplyFirewallRule:output_type -> agent.v1.ApplyFirewallRuleResponse
-	111, // 142: agent.v1.NodeAgentService.DeleteFirewallRule:output_type -> agent.v1.DeleteFirewallRuleResponse
-	114, // 143: agent.v1.NodeAgentService.ListFail2BanJails:output_type -> agent.v1.ListFail2BanJailsResponse
-	116, // 144: agent.v1.NodeAgentService.UnbanIP:output_type -> agent.v1.UnbanIPResponse
-	119, // 145: agent.v1.NodeAgentService.ListHostServices:output_type -> agent.v1.ListHostServicesResponse
-	121, // 146: agent.v1.NodeAgentService.ManageHostService:output_type -> agent.v1.ManageHostServiceResponse
-	99,  // [99:147] is the sub-list for method output_type
-	51,  // [51:99] is the sub-list for method input_type
-	51,  // [51:51] is the sub-list for extension type_name
-	51,  // [51:51] is the sub-list for extension extendee
-	0,   // [0:51] is the sub-list for field type_name
+	118, // 50: agent.v1.ManageHostServiceResponse.service:type_name -> agent.v1.HostServiceInfo
+	145, // 51: agent.v1.InvokeAddonOpRequest.metadata:type_name -> agent.v1.InvokeAddonOpRequest.MetadataEntry
+	146, // 52: agent.v1.InvokeAddonOpResponse.metadata:type_name -> agent.v1.InvokeAddonOpResponse.MetadataEntry
+	147, // 53: agent.v1.StreamAddonOpChunk.metadata:type_name -> agent.v1.StreamAddonOpChunk.MetadataEntry
+	127, // 54: agent.v1.AgentAddonInfo.operations:type_name -> agent.v1.AgentAddonCapabilityInfo
+	128, // 55: agent.v1.ListAgentAddonsResponse.addons:type_name -> agent.v1.AgentAddonInfo
+	148, // 56: agent.v1.TunnelRegister.metadata:type_name -> agent.v1.TunnelRegister.MetadataEntry
+	10,  // 57: agent.v1.TunnelDispatchRequest.call_kind:type_name -> agent.v1.TunnelCallKind
+	149, // 58: agent.v1.TunnelDispatchRequest.metadata:type_name -> agent.v1.TunnelDispatchRequest.MetadataEntry
+	150, // 59: agent.v1.TunnelDispatchResponse.metadata:type_name -> agent.v1.TunnelDispatchResponse.MetadataEntry
+	130, // 60: agent.v1.TunnelMessage.register:type_name -> agent.v1.TunnelRegister
+	131, // 61: agent.v1.TunnelMessage.register_ack:type_name -> agent.v1.TunnelRegisterAck
+	132, // 62: agent.v1.TunnelMessage.heartbeat:type_name -> agent.v1.TunnelHeartbeat
+	133, // 63: agent.v1.TunnelMessage.dispatch_request:type_name -> agent.v1.TunnelDispatchRequest
+	134, // 64: agent.v1.TunnelMessage.dispatch_response:type_name -> agent.v1.TunnelDispatchResponse
+	135, // 65: agent.v1.TunnelMessage.stream_data:type_name -> agent.v1.TunnelStreamData
+	136, // 66: agent.v1.TunnelMessage.cancel:type_name -> agent.v1.TunnelCancel
+	14,  // 67: agent.v1.NodeAgentService.GetHostInfo:input_type -> agent.v1.GetHostInfoRequest
+	17,  // 68: agent.v1.NodeAgentService.EnsureAppUser:input_type -> agent.v1.EnsureAppUserRequest
+	19,  // 69: agent.v1.NodeAgentService.StageRelease:input_type -> agent.v1.StageReleaseRequest
+	21,  // 70: agent.v1.NodeAgentService.RunBuild:input_type -> agent.v1.RunBuildRequest
+	23,  // 71: agent.v1.NodeAgentService.WriteSecretsFile:input_type -> agent.v1.WriteSecretsFileRequest
+	25,  // 72: agent.v1.NodeAgentService.ApplyServiceUnit:input_type -> agent.v1.ApplyServiceUnitRequest
+	27,  // 73: agent.v1.NodeAgentService.StageAndValidateNginx:input_type -> agent.v1.StageAndValidateNginxRequest
+	29,  // 74: agent.v1.NodeAgentService.RemoveNginxSite:input_type -> agent.v1.RemoveNginxSiteRequest
+	31,  // 75: agent.v1.NodeAgentService.AtomicCutover:input_type -> agent.v1.AtomicCutoverRequest
+	33,  // 76: agent.v1.NodeAgentService.ManageProcess:input_type -> agent.v1.ManageProcessRequest
+	35,  // 77: agent.v1.NodeAgentService.RunHealthProbe:input_type -> agent.v1.RunHealthProbeRequest
+	37,  // 78: agent.v1.NodeAgentService.GetMetrics:input_type -> agent.v1.GetMetricsRequest
+	39,  // 79: agent.v1.NodeAgentService.StreamLogs:input_type -> agent.v1.StreamLogsRequest
+	43,  // 80: agent.v1.NodeAgentService.CheckDrift:input_type -> agent.v1.CheckDriftRequest
+	45,  // 81: agent.v1.NodeAgentService.RunHostRuntimeCommand:input_type -> agent.v1.RunHostRuntimeCommandRequest
+	48,  // 82: agent.v1.NodeAgentService.ListDirectory:input_type -> agent.v1.ListDirectoryRequest
+	50,  // 83: agent.v1.NodeAgentService.StatEntry:input_type -> agent.v1.StatEntryRequest
+	52,  // 84: agent.v1.NodeAgentService.ReadFile:input_type -> agent.v1.ReadFileRequest
+	54,  // 85: agent.v1.NodeAgentService.WriteFileAtomic:input_type -> agent.v1.WriteFileAtomicRequest
+	56,  // 86: agent.v1.NodeAgentService.CreateEntry:input_type -> agent.v1.CreateEntryRequest
+	58,  // 87: agent.v1.NodeAgentService.MoveEntry:input_type -> agent.v1.MoveEntryRequest
+	60,  // 88: agent.v1.NodeAgentService.CopyEntry:input_type -> agent.v1.CopyEntryRequest
+	62,  // 89: agent.v1.NodeAgentService.DeleteEntries:input_type -> agent.v1.DeleteEntriesRequest
+	64,  // 90: agent.v1.NodeAgentService.ChmodEntries:input_type -> agent.v1.ChmodEntriesRequest
+	66,  // 91: agent.v1.NodeAgentService.CompressEntries:input_type -> agent.v1.CompressEntriesRequest
+	68,  // 92: agent.v1.NodeAgentService.ExtractArchiveFile:input_type -> agent.v1.ExtractArchiveFileRequest
+	70,  // 93: agent.v1.NodeAgentService.SearchFiles:input_type -> agent.v1.SearchFilesRequest
+	73,  // 94: agent.v1.NodeAgentService.SyncAccessAccount:input_type -> agent.v1.SyncAccessAccountRequest
+	75,  // 95: agent.v1.NodeAgentService.DeleteAccessAccount:input_type -> agent.v1.DeleteAccessAccountRequest
+	78,  // 96: agent.v1.NodeAgentService.SyncSSHKeys:input_type -> agent.v1.SyncSSHKeysRequest
+	81,  // 97: agent.v1.NodeAgentService.ListActiveAccessSessions:input_type -> agent.v1.ListActiveAccessSessionsRequest
+	83,  // 98: agent.v1.NodeAgentService.KickAccessSession:input_type -> agent.v1.KickAccessSessionRequest
+	87,  // 99: agent.v1.NodeAgentService.OpenTerminalStream:input_type -> agent.v1.TerminalInput
+	89,  // 100: agent.v1.NodeAgentService.ApplyCronUnit:input_type -> agent.v1.ApplyCronUnitRequest
+	91,  // 101: agent.v1.NodeAgentService.RemoveCronUnit:input_type -> agent.v1.RemoveCronUnitRequest
+	93,  // 102: agent.v1.NodeAgentService.RunCronNow:input_type -> agent.v1.RunCronNowRequest
+	95,  // 103: agent.v1.NodeAgentService.ProvisionDatabase:input_type -> agent.v1.ProvisionDatabaseRequest
+	97,  // 104: agent.v1.NodeAgentService.DropDatabase:input_type -> agent.v1.DropDatabaseRequest
+	99,  // 105: agent.v1.NodeAgentService.DumpDatabase:input_type -> agent.v1.DumpDatabaseRequest
+	101, // 106: agent.v1.NodeAgentService.RestoreDatabase:input_type -> agent.v1.RestoreDatabaseRequest
+	105, // 107: agent.v1.NodeAgentService.CreateAppBackup:input_type -> agent.v1.CreateAppBackupRequest
+	107, // 108: agent.v1.NodeAgentService.RestoreAppBackup:input_type -> agent.v1.RestoreAppBackupRequest
+	109, // 109: agent.v1.NodeAgentService.ApplyFirewallRule:input_type -> agent.v1.ApplyFirewallRuleRequest
+	111, // 110: agent.v1.NodeAgentService.DeleteFirewallRule:input_type -> agent.v1.DeleteFirewallRuleRequest
+	114, // 111: agent.v1.NodeAgentService.ListFail2BanJails:input_type -> agent.v1.ListFail2BanJailsRequest
+	116, // 112: agent.v1.NodeAgentService.UnbanIP:input_type -> agent.v1.UnbanIPRequest
+	119, // 113: agent.v1.NodeAgentService.ListHostServices:input_type -> agent.v1.ListHostServicesRequest
+	121, // 114: agent.v1.NodeAgentService.ManageHostService:input_type -> agent.v1.ManageHostServiceRequest
+	123, // 115: agent.v1.AgentAddonService.InvokeAddonOp:input_type -> agent.v1.InvokeAddonOpRequest
+	123, // 116: agent.v1.AgentAddonService.StreamAddonOp:input_type -> agent.v1.InvokeAddonOpRequest
+	126, // 117: agent.v1.AgentAddonService.ListAgentAddons:input_type -> agent.v1.ListAgentAddonsRequest
+	137, // 118: agent.v1.AgentTunnelService.AgentConnect:input_type -> agent.v1.TunnelMessage
+	16,  // 119: agent.v1.NodeAgentService.GetHostInfo:output_type -> agent.v1.GetHostInfoResponse
+	18,  // 120: agent.v1.NodeAgentService.EnsureAppUser:output_type -> agent.v1.EnsureAppUserResponse
+	20,  // 121: agent.v1.NodeAgentService.StageRelease:output_type -> agent.v1.StageReleaseResponse
+	22,  // 122: agent.v1.NodeAgentService.RunBuild:output_type -> agent.v1.BuildLogChunk
+	24,  // 123: agent.v1.NodeAgentService.WriteSecretsFile:output_type -> agent.v1.WriteSecretsFileResponse
+	26,  // 124: agent.v1.NodeAgentService.ApplyServiceUnit:output_type -> agent.v1.ApplyServiceUnitResponse
+	28,  // 125: agent.v1.NodeAgentService.StageAndValidateNginx:output_type -> agent.v1.StageAndValidateNginxResponse
+	30,  // 126: agent.v1.NodeAgentService.RemoveNginxSite:output_type -> agent.v1.RemoveNginxSiteResponse
+	32,  // 127: agent.v1.NodeAgentService.AtomicCutover:output_type -> agent.v1.AtomicCutoverResponse
+	34,  // 128: agent.v1.NodeAgentService.ManageProcess:output_type -> agent.v1.ManageProcessResponse
+	36,  // 129: agent.v1.NodeAgentService.RunHealthProbe:output_type -> agent.v1.RunHealthProbeResponse
+	38,  // 130: agent.v1.NodeAgentService.GetMetrics:output_type -> agent.v1.GetMetricsResponse
+	40,  // 131: agent.v1.NodeAgentService.StreamLogs:output_type -> agent.v1.LogChunk
+	44,  // 132: agent.v1.NodeAgentService.CheckDrift:output_type -> agent.v1.CheckDriftResponse
+	46,  // 133: agent.v1.NodeAgentService.RunHostRuntimeCommand:output_type -> agent.v1.RunHostRuntimeCommandResponse
+	49,  // 134: agent.v1.NodeAgentService.ListDirectory:output_type -> agent.v1.ListDirectoryResponse
+	51,  // 135: agent.v1.NodeAgentService.StatEntry:output_type -> agent.v1.StatEntryResponse
+	53,  // 136: agent.v1.NodeAgentService.ReadFile:output_type -> agent.v1.ReadFileResponse
+	55,  // 137: agent.v1.NodeAgentService.WriteFileAtomic:output_type -> agent.v1.WriteFileAtomicResponse
+	57,  // 138: agent.v1.NodeAgentService.CreateEntry:output_type -> agent.v1.CreateEntryResponse
+	59,  // 139: agent.v1.NodeAgentService.MoveEntry:output_type -> agent.v1.MoveEntryResponse
+	61,  // 140: agent.v1.NodeAgentService.CopyEntry:output_type -> agent.v1.CopyEntryResponse
+	63,  // 141: agent.v1.NodeAgentService.DeleteEntries:output_type -> agent.v1.DeleteEntriesResponse
+	65,  // 142: agent.v1.NodeAgentService.ChmodEntries:output_type -> agent.v1.ChmodEntriesResponse
+	67,  // 143: agent.v1.NodeAgentService.CompressEntries:output_type -> agent.v1.CompressEntriesResponse
+	69,  // 144: agent.v1.NodeAgentService.ExtractArchiveFile:output_type -> agent.v1.ExtractArchiveFileResponse
+	72,  // 145: agent.v1.NodeAgentService.SearchFiles:output_type -> agent.v1.SearchFilesResponse
+	74,  // 146: agent.v1.NodeAgentService.SyncAccessAccount:output_type -> agent.v1.SyncAccessAccountResponse
+	76,  // 147: agent.v1.NodeAgentService.DeleteAccessAccount:output_type -> agent.v1.DeleteAccessAccountResponse
+	79,  // 148: agent.v1.NodeAgentService.SyncSSHKeys:output_type -> agent.v1.SyncSSHKeysResponse
+	82,  // 149: agent.v1.NodeAgentService.ListActiveAccessSessions:output_type -> agent.v1.ListActiveAccessSessionsResponse
+	84,  // 150: agent.v1.NodeAgentService.KickAccessSession:output_type -> agent.v1.KickAccessSessionResponse
+	88,  // 151: agent.v1.NodeAgentService.OpenTerminalStream:output_type -> agent.v1.TerminalOutput
+	90,  // 152: agent.v1.NodeAgentService.ApplyCronUnit:output_type -> agent.v1.ApplyCronUnitResponse
+	92,  // 153: agent.v1.NodeAgentService.RemoveCronUnit:output_type -> agent.v1.RemoveCronUnitResponse
+	94,  // 154: agent.v1.NodeAgentService.RunCronNow:output_type -> agent.v1.RunCronNowResponse
+	96,  // 155: agent.v1.NodeAgentService.ProvisionDatabase:output_type -> agent.v1.ProvisionDatabaseResponse
+	98,  // 156: agent.v1.NodeAgentService.DropDatabase:output_type -> agent.v1.DropDatabaseResponse
+	100, // 157: agent.v1.NodeAgentService.DumpDatabase:output_type -> agent.v1.DumpDatabaseResponse
+	102, // 158: agent.v1.NodeAgentService.RestoreDatabase:output_type -> agent.v1.RestoreDatabaseResponse
+	106, // 159: agent.v1.NodeAgentService.CreateAppBackup:output_type -> agent.v1.CreateAppBackupResponse
+	108, // 160: agent.v1.NodeAgentService.RestoreAppBackup:output_type -> agent.v1.RestoreAppBackupResponse
+	110, // 161: agent.v1.NodeAgentService.ApplyFirewallRule:output_type -> agent.v1.ApplyFirewallRuleResponse
+	112, // 162: agent.v1.NodeAgentService.DeleteFirewallRule:output_type -> agent.v1.DeleteFirewallRuleResponse
+	115, // 163: agent.v1.NodeAgentService.ListFail2BanJails:output_type -> agent.v1.ListFail2BanJailsResponse
+	117, // 164: agent.v1.NodeAgentService.UnbanIP:output_type -> agent.v1.UnbanIPResponse
+	120, // 165: agent.v1.NodeAgentService.ListHostServices:output_type -> agent.v1.ListHostServicesResponse
+	122, // 166: agent.v1.NodeAgentService.ManageHostService:output_type -> agent.v1.ManageHostServiceResponse
+	124, // 167: agent.v1.AgentAddonService.InvokeAddonOp:output_type -> agent.v1.InvokeAddonOpResponse
+	125, // 168: agent.v1.AgentAddonService.StreamAddonOp:output_type -> agent.v1.StreamAddonOpChunk
+	129, // 169: agent.v1.AgentAddonService.ListAgentAddons:output_type -> agent.v1.ListAgentAddonsResponse
+	137, // 170: agent.v1.AgentTunnelService.AgentConnect:output_type -> agent.v1.TunnelMessage
+	119, // [119:171] is the sub-list for method output_type
+	67,  // [67:119] is the sub-list for method input_type
+	67,  // [67:67] is the sub-list for extension type_name
+	67,  // [67:67] is the sub-list for extension extendee
+	0,   // [0:67] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -10539,15 +12063,24 @@ func file_agent_v1_agent_proto_init() {
 		(*TerminalInput_Resize)(nil),
 		(*TerminalInput_Close)(nil),
 	}
+	file_agent_v1_agent_proto_msgTypes[126].OneofWrappers = []any{
+		(*TunnelMessage_Register)(nil),
+		(*TunnelMessage_RegisterAck)(nil),
+		(*TunnelMessage_Heartbeat)(nil),
+		(*TunnelMessage_DispatchRequest)(nil),
+		(*TunnelMessage_DispatchResponse)(nil),
+		(*TunnelMessage_StreamData)(nil),
+		(*TunnelMessage_Cancel)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
-			NumEnums:      10,
-			NumMessages:   119,
+			NumEnums:      11,
+			NumMessages:   140,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   3,
 		},
 		GoTypes:           file_agent_v1_agent_proto_goTypes,
 		DependencyIndexes: file_agent_v1_agent_proto_depIdxs,

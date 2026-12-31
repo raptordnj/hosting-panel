@@ -19,6 +19,7 @@ import (
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
 	nodesrepo "github.com/hosting-panel/hosting-panel/internal/modules/nodes/repo"
 	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
+	"github.com/hosting-panel/hosting-panel/internal/platform/db"
 	"github.com/hosting-panel/hosting-panel/internal/services/orchestrator"
 	orchrepo "github.com/hosting-panel/hosting-panel/internal/services/orchestrator/repo"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -101,37 +102,92 @@ func ParseConfig(args []string, getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	defaultDBMaxConns, err := parseEnvInt(getenv("DB_MAX_CONNS"), int(db.DefaultMaxConns), "DB_MAX_CONNS")
+	if err != nil {
+		return Config{}, err
+	}
+	defaultDBMinConns, err := parseEnvInt(getenv("DB_MIN_CONNS"), int(db.DefaultMinConns), "DB_MIN_CONNS")
+	if err != nil {
+		return Config{}, err
+	}
+	if strings.TrimSpace(getenv("DB_MIN_CONNS")) == "" && defaultDBMinConns > defaultDBMaxConns && defaultDBMaxConns > 0 {
+		defaultDBMinConns = defaultDBMaxConns
+	}
+	defaultDBMaxConnLifetimeSec, err := parseEnvInt(getenv("DB_MAX_CONN_LIFETIME_SECONDS"), int(db.DefaultMaxConnLifetime/time.Second), "DB_MAX_CONN_LIFETIME_SECONDS")
+	if err != nil {
+		return Config{}, err
+	}
+	defaultDBMaxConnIdleSec, err := parseEnvInt(getenv("DB_MAX_CONN_IDLE_SECONDS"), int(db.DefaultMaxConnIdleTime/time.Second), "DB_MAX_CONN_IDLE_SECONDS")
+	if err != nil {
+		return Config{}, err
+	}
+	defaultDBStatementTimeoutMS, err := parseEnvInt(getenv("DB_STATEMENT_TIMEOUT_MS"), int(db.DefaultStatementTimeout/time.Millisecond), "DB_STATEMENT_TIMEOUT_MS")
+	if err != nil {
+		return Config{}, err
+	}
+	defaultMetricsEnabled, err := parseEnvBool(getenv("METRICS_ENABLED"), true, "METRICS_ENABLED")
+	if err != nil {
+		return Config{}, err
+	}
+	defaultServiceName := firstNonEmpty(getenv("OTEL_SERVICE_NAME"), "orchestrator")
+	defaultHookTimeout, err := parseEnvDuration(getenv("HOOK_TIMEOUT"), 0, "HOOK_TIMEOUT")
+	if err != nil {
+		return Config{}, err
+	}
+	defaultAddonWorkflowTimeout, err := parseEnvDuration(getenv("ADDON_WORKFLOW_TIMEOUT"), 0, "ADDON_WORKFLOW_TIMEOUT")
+	if err != nil {
+		return Config{}, err
+	}
 
 	fs := flag.NewFlagSet("orchestrator", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
 	var (
-		dbURL          = fs.String("database-url", strings.TrimSpace(getenv("DATABASE_URL")), "PostgreSQL connection URL")
-		cacheRedisURL  = fs.String("cache-redis-url", strings.TrimSpace(getenv("CACHE_REDIS_URL")), "Cache Valkey URL (allkeys-lru)")
-		queueRedisURL  = fs.String("queue-redis-url", strings.TrimSpace(getenv("QUEUE_REDIS_URL")), "Queue Valkey URL (noeviction)")
-		blobDir        = fs.String("blob-dir", defaultBlobDir, "Local blob store directory for build artifacts")
-		instanceID     = fs.String("instance-id", strings.TrimSpace(getenv("INSTANCE_ID")), "Unique orchestrator instance ID")
-		healthAddr     = fs.String("health-addr", defaultHealthAddr, "HTTP listen address for /healthz and /readyz")
-		leaseTTL       = fs.Duration("lease-ttl", defaultLeaseTTL, "Workflow lease TTL duration")
-		lockTTL        = fs.Duration("lock-ttl", defaultLockTTL, "Distributed per-app lock TTL duration")
-		hbInterval     = fs.Duration("heartbeat-interval", defaultHBInterval, "Lease/lock heartbeat renewal interval")
-		sweepInterval  = fs.Duration("sweep-interval", defaultSweepInterval, "Crash-recovery sweeper poll interval")
-		claimMinIdle   = fs.Duration("claim-min-idle", defaultClaimMinIdle, "Minimum pending idle time before XAUTOCLAIM recovery")
-		workflowStream = fs.String("workflow-stream", defaultStream, "Valkey stream for incoming workflow commands")
-		dlqStream      = fs.String("workflow-dlq-stream", defaultDLQStream, "Valkey stream for dead-lettered workflows")
-		consumerGroup  = fs.String("consumer-group", defaultGroup, "Valkey Streams consumer group name")
-		maxConcurrent  = fs.Int("max-concurrent", defaultMaxConcurrent, "Maximum concurrent workflows executed per replica")
-		agentSocket    = fs.String("agent-socket-path", defaultAgentSocket, "Default local node-agent Unix socket path")
-		nodeAddrsRaw   = fs.String("node-addrs", strings.TrimSpace(getenv("NODE_ADDRS")), "Comma-separated nodeID=address overrides")
-		caCertFile     = fs.String("mtls-ca-cert", strings.TrimSpace(getenv("MTLS_CA_CERT_FILE")), "Path to platform CA cert PEM for remote mTLS nodes")
-		clientCertFile = fs.String("mtls-client-cert", strings.TrimSpace(getenv("MTLS_CLIENT_CERT_FILE")), "Path to client cert PEM for remote mTLS nodes")
-		clientKeyFile  = fs.String("mtls-client-key", strings.TrimSpace(getenv("MTLS_CLIENT_KEY_FILE")), "Path to client key PEM for remote mTLS nodes")
-		masterKEK      = fs.String("master-kek", defaultKEK, "Base64-encoded 32-byte AES-256-GCM master KEK")
-		runMigrations  = fs.Bool("run-migrations", defaultRunMigrations, "Apply embedded PostgreSQL migrations at startup")
+		dbURL                = fs.String("database-url", strings.TrimSpace(getenv("DATABASE_URL")), "PostgreSQL connection URL")
+		cacheRedisURL        = fs.String("cache-redis-url", strings.TrimSpace(getenv("CACHE_REDIS_URL")), "Cache Valkey URL (allkeys-lru)")
+		queueRedisURL        = fs.String("queue-redis-url", strings.TrimSpace(getenv("QUEUE_REDIS_URL")), "Queue Valkey URL (noeviction)")
+		blobDir              = fs.String("blob-dir", defaultBlobDir, "Local blob store directory for build artifacts")
+		instanceID           = fs.String("instance-id", strings.TrimSpace(getenv("INSTANCE_ID")), "Unique orchestrator instance ID")
+		healthAddr           = fs.String("health-addr", defaultHealthAddr, "HTTP listen address for /healthz, /readyz, and /metrics")
+		leaseTTL             = fs.Duration("lease-ttl", defaultLeaseTTL, "Workflow lease TTL duration")
+		lockTTL              = fs.Duration("lock-ttl", defaultLockTTL, "Distributed per-app lock TTL duration")
+		hbInterval           = fs.Duration("heartbeat-interval", defaultHBInterval, "Lease/lock heartbeat renewal interval")
+		sweepInterval        = fs.Duration("sweep-interval", defaultSweepInterval, "Crash-recovery sweeper poll interval")
+		claimMinIdle         = fs.Duration("claim-min-idle", defaultClaimMinIdle, "Minimum pending idle time before XAUTOCLAIM recovery")
+		workflowStream       = fs.String("workflow-stream", defaultStream, "Valkey stream for incoming workflow commands")
+		dlqStream            = fs.String("workflow-dlq-stream", defaultDLQStream, "Valkey stream for dead-lettered workflows")
+		consumerGroup        = fs.String("consumer-group", defaultGroup, "Valkey Streams consumer group name")
+		maxConcurrent        = fs.Int("max-concurrent", defaultMaxConcurrent, "Maximum concurrent workflows executed per replica")
+		agentSocket          = fs.String("agent-socket-path", defaultAgentSocket, "Default local node-agent Unix socket path")
+		nodeAddrsRaw         = fs.String("node-addrs", strings.TrimSpace(getenv("NODE_ADDRS")), "Comma-separated nodeID=address overrides")
+		caCertFile           = fs.String("mtls-ca-cert", strings.TrimSpace(getenv("MTLS_CA_CERT_FILE")), "Path to platform CA cert PEM for remote mTLS nodes")
+		clientCertFile       = fs.String("mtls-client-cert", strings.TrimSpace(getenv("MTLS_CLIENT_CERT_FILE")), "Path to client cert PEM for remote mTLS nodes")
+		clientKeyFile        = fs.String("mtls-client-key", strings.TrimSpace(getenv("MTLS_CLIENT_KEY_FILE")), "Path to client key PEM for remote mTLS nodes")
+		masterKEK            = fs.String("master-kek", defaultKEK, "Base64-encoded 32-byte AES-256-GCM master KEK")
+		runMigrations        = fs.Bool("run-migrations", defaultRunMigrations, "Apply embedded PostgreSQL migrations at startup")
+		dbMaxConns           = fs.Int("db-max-conns", defaultDBMaxConns, "Maximum PostgreSQL pool connections")
+		dbMinConns           = fs.Int("db-min-conns", defaultDBMinConns, "Minimum warm idle PostgreSQL pool connections")
+		dbMaxConnLifetimeSec = fs.Int("db-max-conn-lifetime-seconds", defaultDBMaxConnLifetimeSec, "Maximum lifetime of a PostgreSQL connection in seconds")
+		dbMaxConnIdleSec     = fs.Int("db-max-conn-idle-seconds", defaultDBMaxConnIdleSec, "Maximum idle time of a PostgreSQL connection in seconds")
+		dbStatementTimeoutMS = fs.Int("db-statement-timeout-ms", defaultDBStatementTimeoutMS, "PostgreSQL statement_timeout in milliseconds")
+		metricsEnabled       = fs.Bool("metrics-enabled", defaultMetricsEnabled, "Expose Prometheus /metrics endpoint on health HTTP server")
+		serviceName          = fs.String("service-name", defaultServiceName, "Telemetry service name label")
+		hookTimeout          = fs.Duration("hook-timeout", defaultHookTimeout, "Per-invocation timeout for bounded deployment lifecycle hooks")
+		addonWorkflowTimeout = fs.Duration("addon-workflow-timeout", defaultAddonWorkflowTimeout, "Default per-workflow timeout for extensible addon workflows")
 	)
 
 	if err := fs.Parse(args); err != nil {
 		return Config{}, fmt.Errorf("parse flags: %w", err)
+	}
+
+	explicitDBMinConns := strings.TrimSpace(getenv("DB_MIN_CONNS")) != ""
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "db-min-conns" {
+			explicitDBMinConns = true
+		}
+	})
+	if !explicitDBMinConns && *dbMaxConns > 0 && *dbMinConns > *dbMaxConns {
+		*dbMinConns = *dbMaxConns
 	}
 
 	if *leaseTTL <= 0 {
@@ -142,6 +198,24 @@ func ParseConfig(args []string, getenv func(string) string) (Config, error) {
 	}
 	if *maxConcurrent <= 0 {
 		return Config{}, errors.New("MAX_CONCURRENT must be a positive integer")
+	}
+	if *dbMaxConns <= 0 {
+		return Config{}, errors.New("DB_MAX_CONNS must be a positive integer")
+	}
+	if *dbMinConns < 0 {
+		return Config{}, errors.New("DB_MIN_CONNS must be a non-negative integer")
+	}
+	if *dbMinConns > *dbMaxConns {
+		return Config{}, errors.New("DB_MIN_CONNS must not exceed DB_MAX_CONNS")
+	}
+	if *dbMaxConnLifetimeSec <= 0 {
+		return Config{}, errors.New("DB_MAX_CONN_LIFETIME_SECONDS must be a positive integer")
+	}
+	if *dbMaxConnIdleSec <= 0 {
+		return Config{}, errors.New("DB_MAX_CONN_IDLE_SECONDS must be a positive integer")
+	}
+	if *dbStatementTimeoutMS <= 0 {
+		return Config{}, errors.New("DB_STATEMENT_TIMEOUT_MS must be a positive integer")
 	}
 
 	nodeAddrs, err := parseNodeAddrs(*nodeAddrsRaw)
@@ -155,26 +229,37 @@ func ParseConfig(args []string, getenv func(string) string) (Config, error) {
 	}
 
 	cfg := Config{
-		DatabaseURL:       strings.TrimSpace(*dbURL),
-		CacheRedisURL:     strings.TrimSpace(*cacheRedisURL),
-		QueueRedisURL:     strings.TrimSpace(*queueRedisURL),
-		BlobDir:           strings.TrimSpace(*blobDir),
-		InstanceID:        strings.TrimSpace(*instanceID),
-		HealthAddr:        strings.TrimSpace(*healthAddr),
-		LeaseTTL:          *leaseTTL,
-		LockTTL:           *lockTTL,
-		HeartbeatInterval: *hbInterval,
-		SweepInterval:     *sweepInterval,
-		ClaimMinIdle:      *claimMinIdle,
-		WorkflowStream:    strings.TrimSpace(*workflowStream),
-		WorkflowDLQStream: strings.TrimSpace(*dlqStream),
-		ConsumerGroup:     strings.TrimSpace(*consumerGroup),
-		MaxConcurrent:     *maxConcurrent,
-		RunMigrations:     *runMigrations,
-		MasterKEKB64:      strings.TrimSpace(*masterKEK),
-		AgentSocketPath:   strings.TrimSpace(*agentSocket),
-		NodeAddrs:         nodeAddrs,
-		MTLSConfig:        mtlsCfg,
+		DatabaseURL:                 strings.TrimSpace(*dbURL),
+		CacheRedisURL:               strings.TrimSpace(*cacheRedisURL),
+		QueueRedisURL:               strings.TrimSpace(*queueRedisURL),
+		BlobDir:                     strings.TrimSpace(*blobDir),
+		InstanceID:                  strings.TrimSpace(*instanceID),
+		HealthAddr:                  strings.TrimSpace(*healthAddr),
+		LeaseTTL:                    *leaseTTL,
+		LockTTL:                     *lockTTL,
+		HeartbeatInterval:           *hbInterval,
+		SweepInterval:               *sweepInterval,
+		ClaimMinIdle:                *claimMinIdle,
+		WorkflowStream:              strings.TrimSpace(*workflowStream),
+		WorkflowDLQStream:           strings.TrimSpace(*dlqStream),
+		ConsumerGroup:               strings.TrimSpace(*consumerGroup),
+		MaxConcurrent:               *maxConcurrent,
+		RunMigrations:               *runMigrations,
+		DBPool: db.PoolOptions{
+			MaxConns:         int32(*dbMaxConns),
+			MinConns:         int32(*dbMinConns),
+			MaxConnLifetime:  time.Duration(*dbMaxConnLifetimeSec) * time.Second,
+			MaxConnIdleTime:  time.Duration(*dbMaxConnIdleSec) * time.Second,
+			StatementTimeout: time.Duration(*dbStatementTimeoutMS) * time.Millisecond,
+		},
+		DisableMetrics:              !*metricsEnabled,
+		ServiceName:                 strings.TrimSpace(*serviceName),
+		HookTimeout:                 *hookTimeout,
+		DefaultAddonWorkflowTimeout: *addonWorkflowTimeout,
+		MasterKEKB64:                strings.TrimSpace(*masterKEK),
+		AgentSocketPath:             strings.TrimSpace(*agentSocket),
+		NodeAddrs:                   nodeAddrs,
+		MTLSConfig:                  mtlsCfg,
 	}
 
 	if err := cfg.Validate(); err != nil {

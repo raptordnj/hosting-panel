@@ -1181,3 +1181,168 @@ message ManageHostServiceResponse {
   HostServiceInfo service = 1;
   string message = 2;
 }
+
+// =============================================================================
+// ADDITIVE PHASE 3A: AGENT ADDON SERVICE & REVERSE-TUNNEL SERVICE
+// =============================================================================
+
+// AgentAddonService exposes capability-gated addon operations hosted by the
+// node-agent. Every invocation passes through the fail-closed Core Capability
+// Policy Gate before reaching any registered addon handler.
+service AgentAddonService {
+  rpc InvokeAddonOp(InvokeAddonOpRequest) returns (InvokeAddonOpResponse);
+  rpc StreamAddonOp(InvokeAddonOpRequest) returns (stream StreamAddonOpChunk);
+  rpc ListAgentAddons(ListAgentAddonsRequest) returns (ListAgentAddonsResponse);
+}
+
+// AgentTunnelService accepts outbound bidirectional reverse-tunnel streams from
+// NAT/firewalled node-agents so the control plane can dispatch core and addon
+// RPC envelopes without requiring inbound TCP connectivity to the managed node.
+service AgentTunnelService {
+  rpc AgentConnect(stream TunnelMessage) returns (stream TunnelMessage);
+}
+
+// --- AgentAddonService Messages ---
+
+message InvokeAddonOpRequest {
+  string addon_id = 1;
+  string op_name = 2;
+  bytes payload = 3;
+  string content_type = 4;
+  map<string, string> metadata = 5;
+  int32 timeout_ms = 6;
+  repeated string target_paths = 7;
+  repeated string target_units = 8;
+  bool require_network = 9;
+  bool require_exec = 10;
+}
+
+message InvokeAddonOpResponse {
+  string addon_id = 1;
+  string op_name = 2;
+  bytes payload = 3;
+  string content_type = 4;
+  map<string, string> metadata = 5;
+  int64 duration_ms = 6;
+}
+
+message StreamAddonOpChunk {
+  string addon_id = 1;
+  string op_name = 2;
+  int64 sequence = 3;
+  bytes data = 4;
+  string content_type = 5;
+  map<string, string> metadata = 6;
+  bool done = 7;
+  int32 exit_code = 8;
+  string error_message = 9;
+  int64 timestamp_unix_ms = 10;
+}
+
+message ListAgentAddonsRequest {
+  string addon_id = 1;
+}
+
+message AgentAddonCapabilityInfo {
+  string op_name = 1;
+  bool streaming = 2;
+  repeated string allowed_fs_roots = 3;
+  string allowed_systemd_unit_prefix = 4;
+  bool allow_network = 5;
+  bool allow_exec = 6;
+  int64 max_timeout_ms = 7;
+  int64 max_payload_bytes = 8;
+}
+
+message AgentAddonInfo {
+  string addon_id = 1;
+  string version = 2;
+  string description = 3;
+  bool enabled = 4;
+  repeated AgentAddonCapabilityInfo operations = 5;
+}
+
+message ListAgentAddonsResponse {
+  repeated AgentAddonInfo addons = 1;
+}
+
+// --- AgentTunnelService Messages ---
+
+enum TunnelCallKind {
+  TUNNEL_CALL_KIND_UNSPECIFIED = 0;
+  TUNNEL_CALL_KIND_UNARY = 1;
+  TUNNEL_CALL_KIND_SERVER_STREAM = 2;
+  TUNNEL_CALL_KIND_BIDI_STREAM = 3;
+}
+
+message TunnelRegister {
+  string node_id = 1;
+  string agent_version = 2;
+  string hostname = 3;
+  repeated string supported_services = 4;
+  map<string, string> metadata = 5;
+  int32 protocol_version = 6;
+  int64 sent_at_unix_ms = 7;
+}
+
+message TunnelRegisterAck {
+  bool accepted = 1;
+  string node_id = 2;
+  string session_id = 3;
+  int64 heartbeat_interval_ms = 4;
+  string error_message = 5;
+  int64 server_time_unix_ms = 6;
+}
+
+message TunnelHeartbeat {
+  int64 sequence = 1;
+  int64 timestamp_unix_ms = 2;
+  bool is_ack = 3;
+}
+
+message TunnelDispatchRequest {
+  string correlation_id = 1;
+  // Full gRPC method path (e.g. "/agent.v1.NodeAgentService/GetHostInfo"
+  // or "/agent.v1.AgentAddonService/InvokeAddonOp").
+  string full_method = 2;
+  TunnelCallKind call_kind = 3;
+  bytes payload = 4;
+  map<string, string> metadata = 5;
+  int64 timeout_ms = 6;
+}
+
+message TunnelDispatchResponse {
+  string correlation_id = 1;
+  bytes payload = 2;
+  // Canonical gRPC status code (google.golang.org/grpc/codes.Code as int32).
+  int32 status_code = 3;
+  string status_message = 4;
+  map<string, string> metadata = 5;
+  bool is_stream_chunk = 6;
+  bool end_of_stream = 7;
+  int64 sequence = 8;
+}
+
+message TunnelStreamData {
+  string correlation_id = 1;
+  bytes payload = 2;
+  bool end_of_stream = 3;
+  int64 sequence = 4;
+}
+
+message TunnelCancel {
+  string correlation_id = 1;
+  string reason = 2;
+}
+
+message TunnelMessage {
+  oneof frame {
+    TunnelRegister register = 1;
+    TunnelRegisterAck register_ack = 2;
+    TunnelHeartbeat heartbeat = 3;
+    TunnelDispatchRequest dispatch_request = 4;
+    TunnelDispatchResponse dispatch_response = 5;
+    TunnelStreamData stream_data = 6;
+    TunnelCancel cancel = 7;
+  }
+}

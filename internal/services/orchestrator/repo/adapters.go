@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
+	"github.com/hosting-panel/hosting-panel/internal/core/addons"
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
 	"github.com/hosting-panel/hosting-panel/internal/platform/cache"
 	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
@@ -26,6 +28,7 @@ import (
 	"github.com/hosting-panel/hosting-panel/internal/platform/httpkit"
 	"github.com/hosting-panel/hosting-panel/internal/platform/queue"
 	"github.com/hosting-panel/hosting-panel/internal/platform/storage"
+	"github.com/hosting-panel/hosting-panel/internal/platform/telemetry"
 	"github.com/hosting-panel/hosting-panel/internal/services/orchestrator"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
@@ -611,6 +614,25 @@ type RunnerConfig struct {
 	CleanupTimeout    time.Duration
 	RunMigrations     bool
 
+	// Explicit Phase 1 PostgreSQL pool budgets & statement timeout (zero values use db.DefaultPoolOptions).
+	DBPool db.PoolOptions
+
+	// Phase 1 telemetry & /metrics settings (enabled by default; DisableMetrics returns 404 no-store).
+	Telemetry      *telemetry.Registry
+	DisableMetrics bool
+	ServiceName    string
+
+	// Phase 2/3 extensible addon workflow handlers and bounded deployment lifecycle hooks.
+	HookBus                     *addons.HookBus
+	Hooks                       orchestrator.HookDispatcher
+	HookTimeout                 time.Duration
+	HookPolicies                map[string]orchestrator.HookFailurePolicy
+	DefaultHookPolicy           orchestrator.HookFailurePolicy
+	DefaultAddonWorkflowTimeout time.Duration
+	MaxAddonWorkflowTimeout     time.Duration
+	WorkflowHandlers            map[string]orchestrator.WorkflowHandler
+	OnConfigureOrchestrator     func(ctx context.Context, orch *orchestrator.Orchestrator) error
+
 	// Optional AES-256-GCM master KEK (base64 32 bytes) for encrypting release env snapshots.
 	MasterKEKB64 string
 
@@ -671,6 +693,41 @@ func (c RunnerConfig) Validate() error {
 	}
 	if c.SweepInterval < 0 {
 		return errors.New("SWEEP_INTERVAL must be positive")
+	}
+	if c.DBPool.MaxConns < 0 {
+		return errors.New("DB_MAX_CONNS must not be negative")
+	}
+	if c.DBPool.MinConns < 0 {
+		return errors.New("DB_MIN_CONNS must not be negative")
+	}
+	if c.DBPool.MaxConns > 0 && c.DBPool.MinConns > c.DBPool.MaxConns {
+		return errors.New("DB_MIN_CONNS must not exceed DB_MAX_CONNS")
+	}
+	if c.DBPool.MaxConnLifetime < 0 {
+		return errors.New("DB_MAX_CONN_LIFETIME must not be negative")
+	}
+	if c.DBPool.MaxConnIdleTime < 0 {
+		return errors.New("DB_MAX_CONN_IDLE must not be negative")
+	}
+	if c.DBPool.StatementTimeout < 0 {
+		return errors.New("DB_STATEMENT_TIMEOUT must not be negative")
+	}
+	if c.HookTimeout < 0 {
+		return errors.New("HOOK_TIMEOUT must not be negative")
+	}
+	if c.DefaultAddonWorkflowTimeout < 0 {
+		return errors.New("ADDON_WORKFLOW_TIMEOUT must not be negative")
+	}
+	if c.MaxAddonWorkflowTimeout < 0 {
+		return errors.New("MAX_ADDON_WORKFLOW_TIMEOUT must not be negative")
+	}
+	for kind, h := range c.WorkflowHandlers {
+		if err := orchestrator.ValidateAddonWorkflowKind(kind); err != nil {
+			return fmt.Errorf("invalid workflow handler kind %q: %w", kind, err)
+		}
+		if h == nil {
+			return fmt.Errorf("workflow handler for %q must not be nil", kind)
+		}
 	}
 	for nodeID, addr := range c.NodeAddrs {
 		if strings.TrimSpace(nodeID) == "" {
@@ -745,12 +802,15 @@ func (c RunnerConfig) withDefaults() RunnerConfig {
 	if c.Logger == nil {
 		c.Logger = slog.Default()
 	}
+	if strings.TrimSpace(c.ServiceName) == "" {
+		c.ServiceName = "orchestrator"
+	}
 	return c
 }
 
 // Runner manages the full lifecycle of a live cmd/orchestrator replica:
 // PostgreSQL pool, Cache Valkey (allkeys-lru), Queue Valkey (noeviction),
-// Sweeper, Valkey Streams consumer, and /healthz + /readyz HTTP server.
+// Sweeper, Valkey Streams consumer, telemetry metrics, and /healthz + /readyz + /metrics HTTP server.
 type Runner struct {
 	cfg         RunnerConfig
 	pool        *pgxpool.Pool
@@ -759,6 +819,8 @@ type Runner struct {
 	store       *PostgresWorkflowStore
 	orch        *orchestrator.Orchestrator
 	consumer    *WorkflowStreamConsumer
+	telemetry   *telemetry.Registry
+	hookBus     *addons.HookBus
 	httpServer  *http.Server
 	healthAddr  string
 
@@ -770,9 +832,10 @@ type Runner struct {
 	shutdownErr  error
 }
 
-// StartRunner validates configuration, connects to PostgreSQL and both Valkey instances,
-// enforces Valkey maxmemory-policy invariants, starts the Sweeper, Valkey Streams consumer,
-// and /healthz + /readyz HTTP server, and returns a running Runner.
+// StartRunner validates configuration, connects to PostgreSQL (with explicit pool budgets)
+// and both Valkey instances, enforces Valkey maxmemory-policy invariants, wires telemetry,
+// optional addon HookBus/workflow handlers, starts the Sweeper, Valkey Streams consumer,
+// and /healthz + /readyz + /metrics HTTP server, and returns a running Runner.
 //
 // ctx governs the lifetime of the Runner: canceling ctx triggers graceful shutdown, or
 // callers may invoke Runner.Shutdown explicitly.
@@ -794,7 +857,7 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 		}
 	}
 
-	pool, err := db.OpenPool(ctx, cfg.DatabaseURL)
+	pool, err := db.OpenPoolWithOptions(ctx, cfg.DatabaseURL, cfg.DBPool)
 	if err != nil {
 		return nil, fmt.Errorf("open postgres pool: %w", err)
 	}
@@ -909,19 +972,30 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 		auditSink = cfg.AuditSinkFactory(pool)
 	}
 
+	hooks := cfg.Hooks
+	if hooks == nil && cfg.HookBus != nil {
+		hooks = orchestrator.NewAddonsHookBusAdapter(cfg.HookBus)
+	}
+
 	orch, err := orchestrator.New(orchestrator.Config{
-		InstanceID:        cfg.InstanceID,
-		LeaseTTL:          cfg.LeaseTTL,
-		LockTTL:           cfg.LockTTL,
-		HeartbeatInterval: cfg.HeartbeatInterval,
-		SweepInterval:     cfg.SweepInterval,
-		SweepBatchSize:    cfg.SweepBatchSize,
-		MaxConcurrent:     cfg.MaxConcurrent,
-		CleanupTimeout:    cfg.CleanupTimeout,
-		Backoff:           cfg.Backoff,
-		CircuitBreaker:    cfg.CircuitBreaker,
-		Clock:             cfg.Clock,
-		LogSink:           cfg.LogSink,
+		InstanceID:                  cfg.InstanceID,
+		LeaseTTL:                    cfg.LeaseTTL,
+		LockTTL:                     cfg.LockTTL,
+		HeartbeatInterval:           cfg.HeartbeatInterval,
+		SweepInterval:               cfg.SweepInterval,
+		SweepBatchSize:              cfg.SweepBatchSize,
+		MaxConcurrent:               cfg.MaxConcurrent,
+		CleanupTimeout:              cfg.CleanupTimeout,
+		DefaultAddonWorkflowTimeout: cfg.DefaultAddonWorkflowTimeout,
+		MaxAddonWorkflowTimeout:     cfg.MaxAddonWorkflowTimeout,
+		HookTimeout:                 cfg.HookTimeout,
+		HookPolicies:                cfg.HookPolicies,
+		DefaultHookPolicy:           cfg.DefaultHookPolicy,
+		Backoff:                     cfg.Backoff,
+		CircuitBreaker:              cfg.CircuitBreaker,
+		Clock:                       cfg.Clock,
+		LogSink:                     cfg.LogSink,
+		Logger:                      cfg.Logger,
 	}, orchestrator.Dependencies{
 		Store:       store,
 		Locker:      lockerAdapter,
@@ -931,10 +1005,51 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 		DLQ:         dlqAdapter,
 		AppHydrator: appHydrator,
 		AuditSink:   auditSink,
+		Hooks:       hooks,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("init orchestrator: %w", err)
 	}
+
+	if len(cfg.WorkflowHandlers) > 0 {
+		kinds := make([]string, 0, len(cfg.WorkflowHandlers))
+		for kind := range cfg.WorkflowHandlers {
+			kinds = append(kinds, kind)
+		}
+		sort.Strings(kinds)
+		for _, kind := range kinds {
+			if err := orch.RegisterWorkflowHandler(kind, cfg.WorkflowHandlers[kind]); err != nil {
+				return nil, fmt.Errorf("register workflow handler %q: %w", kind, err)
+			}
+		}
+	}
+	if cfg.OnConfigureOrchestrator != nil {
+		if err := cfg.OnConfigureOrchestrator(ctx, orch); err != nil {
+			return nil, fmt.Errorf("configure orchestrator: %w", err)
+		}
+	}
+
+	telemetryReg := cfg.Telemetry
+	if telemetryReg == nil {
+		telemetryReg = telemetry.NewRegistryWithService(cfg.ServiceName)
+	}
+	registeredHandlersGauge := telemetryReg.NewGauge(
+		"panel_orchestrator_registered_workflow_handlers",
+		"Current number of registered extensible addon workflow handlers.",
+	)
+	telemetryReg.RegisterCollector(func(reg *telemetry.Registry) {
+		stats := twoTier.Stats()
+		reg.CacheL1HitsTotal.SetAtLeast(float64(stats.L1Hits))
+		reg.CacheL1MissesTotal.SetAtLeast(float64(stats.L1Misses))
+
+		pstat := pool.Stat()
+		reg.DBPoolConns.Set(float64(pstat.AcquiredConns()), "acquired")
+		reg.DBPoolConns.Set(float64(pstat.IdleConns()), "idle")
+		reg.DBPoolConns.Set(float64(pstat.TotalConns()), "total")
+		reg.DBPoolConns.Set(float64(pstat.MaxConns()), "max")
+
+		registeredHandlersGauge.Set(float64(len(orch.RegisteredWorkflowKinds())))
+	})
 
 	consumer, err := NewWorkflowStreamConsumer(streamQueue, orch, store, WorkflowStreamConsumerConfig{
 		Stream:        cfg.WorkflowStream,
@@ -971,6 +1086,8 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 		store:       store,
 		orch:        orch,
 		consumer:    consumer,
+		telemetry:   telemetryReg,
+		hookBus:     cfg.HookBus,
 		healthAddr:  ln.Addr().String(),
 		runCancel:   runCancel,
 		doneCh:      make(chan struct{}),
@@ -979,6 +1096,13 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", r.handleHealthz)
 	mux.HandleFunc("GET /readyz", r.handleReadyz)
+	if !cfg.DisableMetrics {
+		mux.Handle("GET /metrics", r.telemetry.Handler())
+	} else {
+		mux.HandleFunc("GET /metrics", func(w http.ResponseWriter, _ *http.Request) {
+			httpkit.WriteProblem(w, http.StatusNotFound, "Not Found", "metrics endpoint is disabled")
+		})
+	}
 
 	r.httpServer = &http.Server{
 		Handler:           httpkit.NoStoreMiddleware(mux),
@@ -1043,6 +1167,30 @@ func (r *Runner) Store() *PostgresWorkflowStore { return r.store }
 
 // Consumer returns the Valkey Streams workflow consumer owned by this runner.
 func (r *Runner) Consumer() *WorkflowStreamConsumer { return r.consumer }
+
+// Telemetry returns the Prometheus-compatible telemetry registry owned by this runner.
+func (r *Runner) Telemetry() *telemetry.Registry { return r.telemetry }
+
+// HookBus returns the optional addons.HookBus configured on this runner (nil if unset).
+func (r *Runner) HookBus() *addons.HookBus { return r.hookBus }
+
+// Pool returns the PostgreSQL connection pool opened with DB pool budgets.
+func (r *Runner) Pool() *pgxpool.Pool { return r.pool }
+
+// RegisterWorkflowHandler registers an extensible addon workflow handler on the runner's orchestrator.
+func (r *Runner) RegisterWorkflowHandler(kind string, handler orchestrator.WorkflowHandler) error {
+	return r.orch.RegisterWorkflowHandler(kind, handler)
+}
+
+// UnregisterWorkflowHandler removes an addon workflow handler from the runner's orchestrator.
+func (r *Runner) UnregisterWorkflowHandler(kind string) {
+	r.orch.UnregisterWorkflowHandler(kind)
+}
+
+// RegisteredWorkflowKinds returns a sorted snapshot of registered addon workflow kinds.
+func (r *Runner) RegisteredWorkflowKinds() []string {
+	return r.orch.RegisteredWorkflowKinds()
+}
 
 // Done returns a channel closed once all background loops have stopped.
 func (r *Runner) Done() <-chan struct{} { return r.doneCh }

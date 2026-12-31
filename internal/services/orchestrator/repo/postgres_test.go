@@ -1411,3 +1411,80 @@ func TestPostgresIrreversibleMigrationPersistenceAndRollbackWarning(t *testing.T
 		t.Fatalf("reloaded warning mismatch: got %q want %q", reloaded.IrreversibleMigrationWarning, rbRes.IrreversibleMigrationWarning)
 	}
 }
+
+func TestPostgresAddonWorkflowPersistenceAndMetadataHydration(t *testing.T) {
+	pool, _ := startEphemeralPostgres(t)
+	store, err := repo.NewPostgresWorkflowStore(pool)
+	if err != nil {
+		t.Fatalf("NewPostgresWorkflowStore: %v", err)
+	}
+
+	locker := orchestrator.NewMemoryDistributedLocker(nil)
+	dialer := orchestrator.NewMemoryAgentDialer()
+
+	orch, err := orchestrator.New(orchestrator.Config{
+		InstanceID:         "orch-pg-addon",
+		LeaseTTL:           2 * time.Second,
+		LockTTL:            2 * time.Second,
+		HeartbeatInterval:  50 * time.Millisecond,
+		DefaultMaxAttempts: 3,
+	}, orchestrator.Dependencies{
+		Store:  store,
+		Locker: locker,
+		Dialer: dialer,
+	})
+	if err != nil {
+		t.Fatalf("orchestrator.New: %v", err)
+	}
+
+	if err := orch.RegisterWorkflowHandler("addon.backup-s3.snapshot", orchestrator.WorkflowHandlerFunc(
+		func(_ context.Context, wf orchestrator.Workflow) (orchestrator.WorkflowHandlerResult, error) {
+			return orchestrator.WorkflowHandlerResult{
+				OutputJSON: json.RawMessage(`{"snapshot_id":"pg-snap-1"}`),
+				Metadata: map[string]any{
+					"storage_class": "glacier",
+				},
+			}, nil
+		},
+	)); err != nil {
+		t.Fatalf("RegisterWorkflowHandler: %v", err)
+	}
+
+	ctx := context.Background()
+	res, err := orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID:             "wf-pg-addon-1",
+		WorkflowType:   "addon.backup-s3.snapshot",
+		AppID:          "app-pg-addon",
+		IdempotencyKey: "idem-pg-addon-1",
+		PayloadJSON:    []byte(`{"bucket":"b1"}`),
+	})
+	if err != nil || res.Status != orchestrator.StatusSucceeded {
+		t.Fatalf("addon workflow failed: status=%s err=%v lastErr=%s", res.Status, err, res.LastError)
+	}
+
+	reloaded, err := store.GetWorkflow(ctx, "wf-pg-addon-1")
+	if err != nil {
+		t.Fatalf("GetWorkflow: %v", err)
+	}
+	if reloaded.Status != orchestrator.StatusSucceeded || reloaded.CurrentStage != orchestrator.StageAddonExecute {
+		t.Fatalf("unexpected reloaded workflow: status=%s stage=%s", reloaded.Status, reloaded.CurrentStage)
+	}
+	if reloaded.ResultMetadata["storage_class"] != "glacier" {
+		t.Fatalf("expected hydrated PostgreSQL ResultMetadata[storage_class]=glacier, got %+v", reloaded.ResultMetadata)
+	}
+
+	// Unregistered addon kind fails cleanly in Postgres without wedging.
+	resUnreg, err := orch.SubmitAndRun(ctx, orchestrator.Workflow{
+		ID:             "wf-pg-addon-unreg",
+		WorkflowType:   "addon.disabled-ext.noop",
+		AppID:          "app-pg-addon",
+		IdempotencyKey: "idem-pg-addon-unreg",
+		PayloadJSON:    []byte(`{}`),
+	})
+	if !errors.Is(err, orchestrator.ErrWorkflowHandlerNotFound) {
+		t.Fatalf("expected ErrWorkflowHandlerNotFound, got %v", err)
+	}
+	if resUnreg.Status != orchestrator.StatusFailed {
+		t.Fatalf("expected StatusFailed for unregistered kind, got %s", resUnreg.Status)
+	}
+}

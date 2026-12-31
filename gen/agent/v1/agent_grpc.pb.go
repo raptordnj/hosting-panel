@@ -1920,3 +1920,297 @@ var NodeAgentService_ServiceDesc = grpc.ServiceDesc{
 	},
 	Metadata: "agent/v1/agent.proto",
 }
+
+const (
+	AgentAddonService_InvokeAddonOp_FullMethodName   = "/agent.v1.AgentAddonService/InvokeAddonOp"
+	AgentAddonService_StreamAddonOp_FullMethodName   = "/agent.v1.AgentAddonService/StreamAddonOp"
+	AgentAddonService_ListAgentAddons_FullMethodName = "/agent.v1.AgentAddonService/ListAgentAddons"
+)
+
+// AgentAddonServiceClient is the client API for AgentAddonService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// AgentAddonService exposes capability-gated addon operations hosted by the
+// node-agent. Every invocation passes through the fail-closed Core Capability
+// Policy Gate before reaching any registered addon handler.
+type AgentAddonServiceClient interface {
+	InvokeAddonOp(ctx context.Context, in *InvokeAddonOpRequest, opts ...grpc.CallOption) (*InvokeAddonOpResponse, error)
+	StreamAddonOp(ctx context.Context, in *InvokeAddonOpRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamAddonOpChunk], error)
+	ListAgentAddons(ctx context.Context, in *ListAgentAddonsRequest, opts ...grpc.CallOption) (*ListAgentAddonsResponse, error)
+}
+
+type agentAddonServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewAgentAddonServiceClient(cc grpc.ClientConnInterface) AgentAddonServiceClient {
+	return &agentAddonServiceClient{cc}
+}
+
+func (c *agentAddonServiceClient) InvokeAddonOp(ctx context.Context, in *InvokeAddonOpRequest, opts ...grpc.CallOption) (*InvokeAddonOpResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(InvokeAddonOpResponse)
+	err := c.cc.Invoke(ctx, AgentAddonService_InvokeAddonOp_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *agentAddonServiceClient) StreamAddonOp(ctx context.Context, in *InvokeAddonOpRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamAddonOpChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &AgentAddonService_ServiceDesc.Streams[0], AgentAddonService_StreamAddonOp_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[InvokeAddonOpRequest, StreamAddonOpChunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AgentAddonService_StreamAddonOpClient = grpc.ServerStreamingClient[StreamAddonOpChunk]
+
+func (c *agentAddonServiceClient) ListAgentAddons(ctx context.Context, in *ListAgentAddonsRequest, opts ...grpc.CallOption) (*ListAgentAddonsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAgentAddonsResponse)
+	err := c.cc.Invoke(ctx, AgentAddonService_ListAgentAddons_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AgentAddonServiceServer is the server API for AgentAddonService service.
+// All implementations must embed UnimplementedAgentAddonServiceServer
+// for forward compatibility.
+//
+// AgentAddonService exposes capability-gated addon operations hosted by the
+// node-agent. Every invocation passes through the fail-closed Core Capability
+// Policy Gate before reaching any registered addon handler.
+type AgentAddonServiceServer interface {
+	InvokeAddonOp(context.Context, *InvokeAddonOpRequest) (*InvokeAddonOpResponse, error)
+	StreamAddonOp(*InvokeAddonOpRequest, grpc.ServerStreamingServer[StreamAddonOpChunk]) error
+	ListAgentAddons(context.Context, *ListAgentAddonsRequest) (*ListAgentAddonsResponse, error)
+	mustEmbedUnimplementedAgentAddonServiceServer()
+}
+
+// UnimplementedAgentAddonServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedAgentAddonServiceServer struct{}
+
+func (UnimplementedAgentAddonServiceServer) InvokeAddonOp(context.Context, *InvokeAddonOpRequest) (*InvokeAddonOpResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method InvokeAddonOp not implemented")
+}
+func (UnimplementedAgentAddonServiceServer) StreamAddonOp(*InvokeAddonOpRequest, grpc.ServerStreamingServer[StreamAddonOpChunk]) error {
+	return status.Error(codes.Unimplemented, "method StreamAddonOp not implemented")
+}
+func (UnimplementedAgentAddonServiceServer) ListAgentAddons(context.Context, *ListAgentAddonsRequest) (*ListAgentAddonsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListAgentAddons not implemented")
+}
+func (UnimplementedAgentAddonServiceServer) mustEmbedUnimplementedAgentAddonServiceServer() {}
+func (UnimplementedAgentAddonServiceServer) testEmbeddedByValue()                           {}
+
+// UnsafeAgentAddonServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to AgentAddonServiceServer will
+// result in compilation errors.
+type UnsafeAgentAddonServiceServer interface {
+	mustEmbedUnimplementedAgentAddonServiceServer()
+}
+
+func RegisterAgentAddonServiceServer(s grpc.ServiceRegistrar, srv AgentAddonServiceServer) {
+	// If the following call panics, it indicates UnimplementedAgentAddonServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&AgentAddonService_ServiceDesc, srv)
+}
+
+func _AgentAddonService_InvokeAddonOp_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(InvokeAddonOpRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentAddonServiceServer).InvokeAddonOp(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentAddonService_InvokeAddonOp_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentAddonServiceServer).InvokeAddonOp(ctx, req.(*InvokeAddonOpRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _AgentAddonService_StreamAddonOp_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(InvokeAddonOpRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(AgentAddonServiceServer).StreamAddonOp(m, &grpc.GenericServerStream[InvokeAddonOpRequest, StreamAddonOpChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AgentAddonService_StreamAddonOpServer = grpc.ServerStreamingServer[StreamAddonOpChunk]
+
+func _AgentAddonService_ListAgentAddons_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAgentAddonsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentAddonServiceServer).ListAgentAddons(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentAddonService_ListAgentAddons_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentAddonServiceServer).ListAgentAddons(ctx, req.(*ListAgentAddonsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// AgentAddonService_ServiceDesc is the grpc.ServiceDesc for AgentAddonService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var AgentAddonService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "agent.v1.AgentAddonService",
+	HandlerType: (*AgentAddonServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "InvokeAddonOp",
+			Handler:    _AgentAddonService_InvokeAddonOp_Handler,
+		},
+		{
+			MethodName: "ListAgentAddons",
+			Handler:    _AgentAddonService_ListAgentAddons_Handler,
+		},
+	},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StreamAddonOp",
+			Handler:       _AgentAddonService_StreamAddonOp_Handler,
+			ServerStreams: true,
+		},
+	},
+	Metadata: "agent/v1/agent.proto",
+}
+
+const (
+	AgentTunnelService_AgentConnect_FullMethodName = "/agent.v1.AgentTunnelService/AgentConnect"
+)
+
+// AgentTunnelServiceClient is the client API for AgentTunnelService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// AgentTunnelService accepts outbound bidirectional reverse-tunnel streams from
+// NAT/firewalled node-agents so the control plane can dispatch core and addon
+// RPC envelopes without requiring inbound TCP connectivity to the managed node.
+type AgentTunnelServiceClient interface {
+	AgentConnect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[TunnelMessage, TunnelMessage], error)
+}
+
+type agentTunnelServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewAgentTunnelServiceClient(cc grpc.ClientConnInterface) AgentTunnelServiceClient {
+	return &agentTunnelServiceClient{cc}
+}
+
+func (c *agentTunnelServiceClient) AgentConnect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[TunnelMessage, TunnelMessage], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &AgentTunnelService_ServiceDesc.Streams[0], AgentTunnelService_AgentConnect_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[TunnelMessage, TunnelMessage]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AgentTunnelService_AgentConnectClient = grpc.BidiStreamingClient[TunnelMessage, TunnelMessage]
+
+// AgentTunnelServiceServer is the server API for AgentTunnelService service.
+// All implementations must embed UnimplementedAgentTunnelServiceServer
+// for forward compatibility.
+//
+// AgentTunnelService accepts outbound bidirectional reverse-tunnel streams from
+// NAT/firewalled node-agents so the control plane can dispatch core and addon
+// RPC envelopes without requiring inbound TCP connectivity to the managed node.
+type AgentTunnelServiceServer interface {
+	AgentConnect(grpc.BidiStreamingServer[TunnelMessage, TunnelMessage]) error
+	mustEmbedUnimplementedAgentTunnelServiceServer()
+}
+
+// UnimplementedAgentTunnelServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedAgentTunnelServiceServer struct{}
+
+func (UnimplementedAgentTunnelServiceServer) AgentConnect(grpc.BidiStreamingServer[TunnelMessage, TunnelMessage]) error {
+	return status.Error(codes.Unimplemented, "method AgentConnect not implemented")
+}
+func (UnimplementedAgentTunnelServiceServer) mustEmbedUnimplementedAgentTunnelServiceServer() {}
+func (UnimplementedAgentTunnelServiceServer) testEmbeddedByValue()                            {}
+
+// UnsafeAgentTunnelServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to AgentTunnelServiceServer will
+// result in compilation errors.
+type UnsafeAgentTunnelServiceServer interface {
+	mustEmbedUnimplementedAgentTunnelServiceServer()
+}
+
+func RegisterAgentTunnelServiceServer(s grpc.ServiceRegistrar, srv AgentTunnelServiceServer) {
+	// If the following call panics, it indicates UnimplementedAgentTunnelServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&AgentTunnelService_ServiceDesc, srv)
+}
+
+func _AgentTunnelService_AgentConnect_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(AgentTunnelServiceServer).AgentConnect(&grpc.GenericServerStream[TunnelMessage, TunnelMessage]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AgentTunnelService_AgentConnectServer = grpc.BidiStreamingServer[TunnelMessage, TunnelMessage]
+
+// AgentTunnelService_ServiceDesc is the grpc.ServiceDesc for AgentTunnelService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var AgentTunnelService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "agent.v1.AgentTunnelService",
+	HandlerType: (*AgentTunnelServiceServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "AgentConnect",
+			Handler:       _AgentTunnelService_AgentConnect_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+	},
+	Metadata: "agent/v1/agent.proto",
+}

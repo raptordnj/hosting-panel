@@ -70,6 +70,9 @@ const (
 	StageRollbackProvision StageName = "ROLLBACK_PROVISION"
 	StageRollbackCutover   StageName = "ROLLBACK_CUTOVER"
 	StageRollbackFinalize  StageName = "ROLLBACK_FINALIZE"
+
+	// Extensible addon workflow execution stage.
+	StageAddonExecute StageName = "ADDON_EXECUTE"
 )
 
 // DeploymentStages defines the canonical execution order of the 9-stage deployment saga.
@@ -126,6 +129,12 @@ var (
 	ErrWorkflowExhausted       = errors.New("orchestrator: workflow attempts exhausted")
 	ErrPanicRecovered          = errors.New("orchestrator: panic recovered during workflow execution")
 	ErrDuplicateIdempotencyKey = errors.New("orchestrator: duplicate idempotency key")
+	ErrWorkflowHandlerExists   = errors.New("orchestrator: workflow handler already registered")
+	ErrWorkflowHandlerNotFound = errors.New("orchestrator: workflow handler not registered")
+	ErrWorkflowTimeout         = errors.New("orchestrator: addon workflow timed out")
+	ErrHookAborted             = errors.New("orchestrator: deployment aborted by lifecycle hook")
+	ErrHookTimeout             = errors.New("orchestrator: deployment lifecycle hook timed out")
+	ErrHookFailClosed          = errors.New("orchestrator: fail-closed lifecycle hook failed")
 )
 
 // MigrationPolicy controls whether pending DB migrations execute during Stage 4.
@@ -374,6 +383,32 @@ func HydrateWorkflowResultMetadata(wf *Workflow, steps []WorkflowStep) {
 				}
 				if ran, ok := out["irreversible_migration_ran"].(bool); ok && ran {
 					m["irreversible_migration_ran"] = true
+				}
+			}
+		case StageProvisionStage:
+			var out map[string]any
+			if json.Unmarshal(st.OutputJSON, &out) != nil {
+				continue
+			}
+			if anns, ok := out["hook_annotations"].(map[string]any); ok && len(anns) > 0 {
+				ensureMeta()["nginx_hook_annotations"] = anns
+			}
+		case StageAddonExecute:
+			var out map[string]any
+			if json.Unmarshal(st.OutputJSON, &out) != nil {
+				continue
+			}
+			if md, ok := out["metadata"].(map[string]any); ok && len(md) > 0 {
+				m := ensureMeta()
+				for k, v := range md {
+					m[k] = v
+				}
+			}
+			if rawOut, ok := out["output"]; ok {
+				ensureMeta()["addon_output"] = rawOut
+			} else if len(out) > 0 {
+				if _, onlyMeta := out["metadata"]; !onlyMeta || len(out) > 1 {
+					ensureMeta()["addon_output"] = out
 				}
 			}
 		}

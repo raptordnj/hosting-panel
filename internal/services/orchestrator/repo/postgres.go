@@ -190,7 +190,9 @@ func (s *PostgresWorkflowStore) hydrateWorkflowMetadata(ctx context.Context, wf 
 	if wf == nil || wf.ID == "" {
 		return nil
 	}
-	if wf.WorkflowType != orchestrator.WorkflowRollbackApp && wf.WorkflowType != orchestrator.WorkflowDeployApp {
+	if wf.WorkflowType != orchestrator.WorkflowRollbackApp &&
+		wf.WorkflowType != orchestrator.WorkflowDeployApp &&
+		!orchestrator.IsAddonWorkflowKind(wf.WorkflowType) {
 		return nil
 	}
 	const q = `
@@ -205,7 +207,7 @@ func (s *PostgresWorkflowStore) hydrateWorkflowMetadata(ctx context.Context, wf 
 			FROM orchestrator_workflow_steps
 			WHERE workflow_id = $1
 			  AND status = 'succeeded'
-			  AND stage_name IN ('ROLLBACK_VALIDATE', 'ROLLBACK_FINALIZE', 'BUILD')
+			  AND stage_name IN ('ROLLBACK_VALIDATE', 'ROLLBACK_FINALIZE', 'BUILD', 'PROVISION_STAGE', 'ADDON_EXECUTE')
 		)
 		SELECT stage_name, output_json
 		FROM ranked

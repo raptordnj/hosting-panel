@@ -50,6 +50,10 @@ type ServerConfig struct {
 	// ServerOptions appends optional grpc.ServerOption entries to each gRPC server instance.
 	ServerOptions []grpc.ServerOption
 
+	// AddonServer optionally registers a custom capability-gated AgentAddonServiceServer.
+	// When nil, a default empty fail-closed AgentAddonServer is registered automatically.
+	AddonServer agentv1.AgentAddonServiceServer
+
 	// OnReady is invoked once all configured listeners are bound and ready to accept connections.
 	OnReady func(BoundAddresses)
 }
@@ -92,6 +96,11 @@ func ListenAndServe(ctx context.Context, cfg ServerConfig, srv *AgentServer) err
 		}
 	}
 
+	addonSrv := cfg.AddonServer
+	if addonSrv == nil {
+		addonSrv = NewAgentAddonServer(nil)
+	}
+
 	if sockPath != "" {
 		mode := cfg.SocketMode
 		if mode == 0 {
@@ -107,6 +116,7 @@ func ListenAndServe(ctx context.Context, cfg ServerConfig, srv *AgentServer) err
 		opts = append(opts, cfg.ServerOptions...)
 		grpcSrv := grpc.NewServer(opts...)
 		agentv1.RegisterNodeAgentServiceServer(grpcSrv, srv)
+		agentv1.RegisterAgentAddonServiceServer(grpcSrv, addonSrv)
 
 		addrs.UnixSocketPath = sockPath
 		listeners = append(listeners, activeListener{
@@ -135,6 +145,7 @@ func ListenAndServe(ctx context.Context, cfg ServerConfig, srv *AgentServer) err
 		opts = append(opts, grpc.Creds(credentials.NewTLS(tlsCfg)))
 		grpcSrv := grpc.NewServer(opts...)
 		agentv1.RegisterNodeAgentServiceServer(grpcSrv, srv)
+		agentv1.RegisterAgentAddonServiceServer(grpcSrv, addonSrv)
 
 		addrs.TCPAddr = tcpLn.Addr().String()
 		listeners = append(listeners, activeListener{

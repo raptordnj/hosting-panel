@@ -70,10 +70,11 @@ type stage5Output struct {
 }
 
 type stage6Output struct {
-	UnitName        string `json:"unit_name"`
-	UnitPath        string `json:"unit_path"`
-	StagedNginxPath string `json:"staged_nginx_path"`
-	NginxSHA256     string `json:"nginx_sha256"`
+	UnitName        string            `json:"unit_name"`
+	UnitPath        string            `json:"unit_path"`
+	StagedNginxPath string            `json:"staged_nginx_path"`
+	NginxSHA256     string            `json:"nginx_sha256"`
+	HookAnnotations map[string]string `json:"hook_annotations,omitempty"`
 }
 
 type stage7Output struct {
@@ -121,12 +122,14 @@ type deploySagaState struct {
 	IrreversibleMigrationRan bool
 	SecretsPath              string
 	SecretsWritten      bool
-	StagedUnitName      string
-	StagedUnitPath      string
-	StagedNginxPath     string
-	LiveNginxConfigPath string
-	CutoverAttempted    bool
-	PreviousRelease     *ReleaseRecord
+	StagedUnitName       string
+	StagedUnitPath       string
+	StagedNginxPath      string
+	LiveNginxConfigPath  string
+	NginxAnnotations     map[string]string
+	CutoverAttempted     bool
+	CutoverBlockedByHook bool
+	PreviousRelease      *ReleaseRecord
 }
 
 func unitNameForRelease(appID, releaseID string) string {
@@ -227,6 +230,9 @@ func hydrateDeployState(payload DeployPayload, steps []WorkflowStep) (*deploySag
 				st.StagedUnitName = out.UnitName
 				st.StagedUnitPath = out.UnitPath
 				st.StagedNginxPath = out.StagedNginxPath
+				if len(out.HookAnnotations) > 0 {
+					st.NginxAnnotations = cloneStringMap(out.HookAnnotations)
+				}
 			}
 		case StageAtomicCutover:
 			var out stage8Output
@@ -342,13 +348,13 @@ func (o *Orchestrator) executeDeployStage(
 	case StageBuild:
 		return o.stage4Build(ctx, wf, state, maxAttempts)
 	case StageStageSecrets:
-		return o.stage5StageSecrets(ctx, state, maxAttempts)
+		return o.stage5StageSecrets(ctx, wf, state, maxAttempts)
 	case StageProvisionStage:
-		return o.stage6ProvisionStage(ctx, state, maxAttempts)
+		return o.stage6ProvisionStage(ctx, wf, state, maxAttempts)
 	case StageBootProbe:
 		return o.stage7BootProbe(ctx, state, maxAttempts)
 	case StageAtomicCutover:
-		return o.stage8AtomicCutover(ctx, state, maxAttempts)
+		return o.stage8AtomicCutover(ctx, wf, state, maxAttempts)
 	case StagePostDeployPrune:
 		return o.stage9PostDeployPrune(ctx, state)
 	default:
@@ -572,6 +578,28 @@ func (o *Orchestrator) stage3AcquireArtifact(ctx context.Context, state *deployS
 
 func (o *Orchestrator) stage4Build(ctx context.Context, wf *Workflow, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
 	p := state.Payload
+
+	// Bounded lifecycle hook: deploy.before_build (fires prior to build/migration step).
+	if _, hookErr := o.dispatchDeployHook(ctx, wf, HookPayload{
+		HookName:     HookDeployBeforeBuild,
+		AppID:        p.AppID,
+		ReleaseID:    p.ReleaseID,
+		Stage:        StageBuild,
+		TargetNodeID: state.TargetNodeID,
+		BuildNodeID:  state.BuildNodeID,
+		Domains:      append([]string(nil), p.Domains...),
+		TargetPort:   state.TargetPort,
+		ReleaseDir:   state.BuildReleaseDir,
+		Extra: map[string]any{
+			"provider_id":     p.ProviderID,
+			"runtime_version": p.RuntimeVersion,
+			"split_build":     state.SplitBuild,
+			"skip_build":      p.SkipBuild || len(p.BuildCommand) == 0,
+			"commit_sha":      state.ResolvedCommitSHA,
+		},
+	}); hookErr != nil {
+		return nil, 1, hookErr
+	}
 
 	nodeID := state.BuildNodeID
 	uid, gid := state.BuildUID, state.BuildGID
@@ -802,7 +830,7 @@ func envWithoutManagedPort(env map[string]string, targetPort int32) map[string]s
 	return out
 }
 
-func (o *Orchestrator) stage5StageSecrets(ctx context.Context, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
+func (o *Orchestrator) stage5StageSecrets(ctx context.Context, wf *Workflow, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
 	p := state.Payload
 	attempts := 1
 
@@ -882,6 +910,27 @@ func (o *Orchestrator) stage5StageSecrets(ctx context.Context, state *deploySaga
 	state.SecretsPath = secResp.GetPath()
 	state.SecretsWritten = true
 
+	// Bounded lifecycle hook: deploy.after_stage_secrets (fires after staging env/secrets;
+	// never includes plaintext secret values).
+	if _, hookErr := o.dispatchDeployHook(ctx, wf, HookPayload{
+		HookName:     HookDeployAfterStageSecrets,
+		AppID:        p.AppID,
+		ReleaseID:    p.ReleaseID,
+		Stage:        StageStageSecrets,
+		TargetNodeID: state.TargetNodeID,
+		BuildNodeID:  state.BuildNodeID,
+		Domains:      append([]string(nil), p.Domains...),
+		TargetPort:   state.TargetPort,
+		ReleaseDir:   state.TargetReleaseDir,
+		SecretsPath:  state.SecretsPath,
+		Extra: map[string]any{
+			"secrets_sha256": secResp.GetSha256(),
+			"key_count":      secResp.GetKeyCount(),
+		},
+	}); hookErr != nil {
+		return nil, attempts, hookErr
+	}
+
 	out, err := json.Marshal(stage5Output{
 		SecretsPath:      secResp.GetPath(),
 		SecretsSHA256:    secResp.GetSha256(),
@@ -890,7 +939,7 @@ func (o *Orchestrator) stage5StageSecrets(ctx context.Context, state *deploySaga
 	return out, attempts, err
 }
 
-func (o *Orchestrator) stage6ProvisionStage(ctx context.Context, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
+func (o *Orchestrator) stage6ProvisionStage(ctx context.Context, wf *Workflow, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
 	p := state.Payload
 	unitName := unitNameForRelease(p.AppID, p.ReleaseID)
 	serviceType := p.ServiceType
@@ -947,6 +996,42 @@ func (o *Orchestrator) stage6ProvisionStage(ctx context.Context, state *deploySa
 	}
 	state.StagedUnitPath = unitResp.GetUnitPath()
 
+	// Bounded lifecycle hook: nginx.before_render (fires prior to rendering/staging nginx config;
+	// allows non-destructive metadata/annotations or fail-closed abort).
+	nginxHookOutcome, hookErr := o.dispatchDeployHook(ctx, wf, HookPayload{
+		HookName:     HookNginxBeforeRender,
+		AppID:        p.AppID,
+		ReleaseID:    p.ReleaseID,
+		Stage:        StageProvisionStage,
+		TargetNodeID: state.TargetNodeID,
+		Domains:      append([]string(nil), p.Domains...),
+		TargetPort:   state.TargetPort,
+		ReleaseDir:   state.TargetReleaseDir,
+		SecretsPath:  state.SecretsPath,
+		StagedUnit:   state.StagedUnitName,
+		Annotations:  cloneStringMap(state.NginxAnnotations),
+		Extra: map[string]any{
+			"upstream_kind":     upstreamKind.String(),
+			"tls_enabled":       p.TLSEnabled,
+			"force_https":       p.ForceHTTPS,
+			"hsts_enabled":      p.HSTSEnabled,
+			"websocket_enabled": p.WebSocketEnabled,
+			"grpc_enabled":      p.GRPCEnabled,
+			"spa_fallback":      p.SPAFallback,
+		},
+	})
+	if hookErr != nil {
+		return nil, attempts, hookErr
+	}
+	if len(nginxHookOutcome.Annotations) > 0 {
+		if state.NginxAnnotations == nil {
+			state.NginxAnnotations = make(map[string]string, len(nginxHookOutcome.Annotations))
+		}
+		for k, v := range nginxHookOutcome.Annotations {
+			state.NginxAnnotations[k] = v
+		}
+	}
+
 	var nginxResp *agentv1.StageAndValidateNginxResponse
 	nginxAttempts, err := o.callNodeWithRetry(ctx, state.TargetNodeID, maxAttempts, func(rpcCtx context.Context, client agentv1.NodeAgentServiceClient) error {
 		r, err := client.StageAndValidateNginx(rpcCtx, &agentv1.StageAndValidateNginxRequest{
@@ -986,6 +1071,7 @@ func (o *Orchestrator) stage6ProvisionStage(ctx context.Context, state *deploySa
 		UnitPath:        state.StagedUnitPath,
 		StagedNginxPath: state.StagedNginxPath,
 		NginxSHA256:     nginxResp.GetConfigSha256(),
+		HookAnnotations: cloneStringMap(state.NginxAnnotations),
 	})
 	return out, attempts, err
 }
@@ -1125,15 +1211,42 @@ func (o *Orchestrator) stage7BootProbe(ctx context.Context, state *deploySagaSta
 	return out, attempts, err
 }
 
-func (o *Orchestrator) stage8AtomicCutover(ctx context.Context, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
+func (o *Orchestrator) stage8AtomicCutover(ctx context.Context, wf *Workflow, state *deploySagaState, maxAttempts int) ([]byte, int, error) {
 	p := state.Payload
 	prevUnit := ""
+	prevReleaseID := ""
 	if state.PreviousRelease != nil {
 		prevUnit = state.PreviousRelease.UnitName
+		prevReleaseID = state.PreviousRelease.ReleaseID
 	}
 	drainSec := p.DrainTimeoutSec
 	if drainSec <= 0 {
 		drainSec = 15
+	}
+
+	// Bounded lifecycle hook: deploy.before_cutover (fires right before atomic traffic cutover;
+	// a fail-closed abort leaves live traffic and live Nginx config completely untouched).
+	if _, hookErr := o.dispatchDeployHook(ctx, wf, HookPayload{
+		HookName:     HookDeployBeforeCutover,
+		AppID:        p.AppID,
+		ReleaseID:    p.ReleaseID,
+		Stage:        StageAtomicCutover,
+		TargetNodeID: state.TargetNodeID,
+		Domains:      append([]string(nil), p.Domains...),
+		TargetPort:   state.TargetPort,
+		ReleaseDir:   state.TargetReleaseDir,
+		SecretsPath:  state.SecretsPath,
+		StagedUnit:   state.StagedUnitName,
+		StagedNginx:  state.StagedNginxPath,
+		Annotations:  cloneStringMap(state.NginxAnnotations),
+		Extra: map[string]any{
+			"previous_unit":       prevUnit,
+			"previous_release_id": prevReleaseID,
+			"drain_timeout_sec":   drainSec,
+		},
+	}); hookErr != nil {
+		state.CutoverBlockedByHook = true
+		return nil, 1, hookErr
 	}
 
 	state.CutoverAttempted = true
@@ -1278,7 +1391,7 @@ func (o *Orchestrator) rollbackDeploy(cleanupCtx context.Context, wf Workflow, s
 	}
 
 	// 1. Stop any staged systemd unit that may have been provisioned or started.
-	if stagedUnit != "" {
+	if stagedUnit != "" && (state.StagedUnitName != "" || StageIndex(failedStage) >= StageIndex(StageProvisionStage)) {
 		if _, err := client.ManageProcess(cleanupCtx, &agentv1.ManageProcessRequest{
 			AppId:    wf.AppID,
 			UnitName: stagedUnit,
@@ -1302,7 +1415,8 @@ func (o *Orchestrator) rollbackDeploy(cleanupCtx context.Context, wf Workflow, s
 	}
 
 	// 3. If Stage 8 cutover was attempted, atomically restore previous symlink, config, and unit.
-	if prev != nil && (failedStage == StageAtomicCutover || state.CutoverAttempted) {
+	cutoverMayHaveRun := state.CutoverAttempted || (failedStage == StageAtomicCutover && !state.CutoverBlockedByHook)
+	if prev != nil && cutoverMayHaveRun {
 		drainSec := state.Payload.DrainTimeoutSec
 		if drainSec <= 0 {
 			drainSec = 15

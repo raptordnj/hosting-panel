@@ -10,18 +10,23 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
+	"github.com/hosting-panel/hosting-panel/internal/core/addons"
 	"github.com/hosting-panel/hosting-panel/internal/platform/cache"
 	"github.com/hosting-panel/hosting-panel/internal/platform/db"
 	"github.com/hosting-panel/hosting-panel/internal/platform/queue"
+	"github.com/hosting-panel/hosting-panel/internal/platform/telemetry"
 	"github.com/hosting-panel/hosting-panel/internal/services/orchestrator"
 	orchrepo "github.com/hosting-panel/hosting-panel/internal/services/orchestrator/repo"
+	"github.com/hosting-panel/hosting-panel/pkg/sdk"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 )
@@ -615,5 +620,293 @@ func TestTwoOrchestratorRunnersLiveFailover(t *testing.T) {
 	}
 	if err := r2.Shutdown(ctx); err != nil && !errors.Is(err, context.Canceled) {
 		t.Fatalf("Runner #2 Shutdown: %v", err)
+	}
+}
+
+func TestParseConfigDBPoolBudgetsAndTelemetryFlags(t *testing.T) {
+	baseEnv := map[string]string{
+		"DATABASE_URL":                 "postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable",
+		"CACHE_REDIS_URL":              "redis://127.0.0.1:6379/0",
+		"QUEUE_REDIS_URL":              "redis://127.0.0.1:6380/0",
+		"BLOB_DIR":                     "/tmp/blobs",
+		"DB_MAX_CONNS":                 "12",
+		"DB_MIN_CONNS":                 "3",
+		"DB_MAX_CONN_LIFETIME_SECONDS": "600",
+		"DB_MAX_CONN_IDLE_SECONDS":     "120",
+		"DB_STATEMENT_TIMEOUT_MS":      "15000",
+		"METRICS_ENABLED":              "false",
+		"OTEL_SERVICE_NAME":            "orch-prod",
+		"HOOK_TIMEOUT":                 "3s",
+		"ADDON_WORKFLOW_TIMEOUT":       "2m",
+	}
+	getenv := func(m map[string]string) func(string) string {
+		return func(k string) string { return m[k] }
+	}
+
+	cfg, err := ParseConfig(nil, getenv(baseEnv))
+	if err != nil {
+		t.Fatalf("ParseConfig env budgets failed: %v", err)
+	}
+	if cfg.DBPool.MaxConns != 12 || cfg.DBPool.MinConns != 3 ||
+		cfg.DBPool.MaxConnLifetime != 600*time.Second ||
+		cfg.DBPool.MaxConnIdleTime != 120*time.Second ||
+		cfg.DBPool.StatementTimeout != 15*time.Second {
+		t.Fatalf("unexpected DBPool options: %+v", cfg.DBPool)
+	}
+	if !cfg.DisableMetrics || cfg.ServiceName != "orch-prod" {
+		t.Fatalf("unexpected telemetry config: DisableMetrics=%v ServiceName=%q", cfg.DisableMetrics, cfg.ServiceName)
+	}
+	if cfg.HookTimeout != 3*time.Second || cfg.DefaultAddonWorkflowTimeout != 2*time.Minute {
+		t.Fatalf("unexpected hook/addon timeouts: hook=%s addon=%s", cfg.HookTimeout, cfg.DefaultAddonWorkflowTimeout)
+	}
+
+	// CLI flags override env vars; setting only -db-max-conns=1 clamps default min conns cleanly.
+	minimalEnv := map[string]string{
+		"DATABASE_URL":    baseEnv["DATABASE_URL"],
+		"CACHE_REDIS_URL": baseEnv["CACHE_REDIS_URL"],
+		"QUEUE_REDIS_URL": baseEnv["QUEUE_REDIS_URL"],
+		"BLOB_DIR":        "/tmp/blobs",
+	}
+	cfgClamp, err := ParseConfig([]string{"-db-max-conns=1", "-metrics-enabled=true"}, getenv(minimalEnv))
+	if err != nil {
+		t.Fatalf("ParseConfig -db-max-conns=1 failed: %v", err)
+	}
+	if cfgClamp.DBPool.MaxConns != 1 || cfgClamp.DBPool.MinConns != 1 || cfgClamp.DisableMetrics {
+		t.Fatalf("unexpected clamped config: %+v", cfgClamp)
+	}
+
+	// Explicit DB_MIN_CONNS > DB_MAX_CONNS must be rejected.
+	if _, err := ParseConfig([]string{"-db-max-conns=4", "-db-min-conns=8"}, getenv(minimalEnv)); err == nil {
+		t.Fatal("expected error when DB_MIN_CONNS > DB_MAX_CONNS")
+	}
+}
+
+func TestStartDBPoolBudgetsMetricsAndExtensibleHooksEndToEnd(t *testing.T) {
+	_, dsn := startTestPostgres(t)
+	queueVK := startTestValkey(t, queue.PolicyNoEviction, true)
+	cacheVK := startTestValkey(t, queue.PolicyAllKeysLRU, false)
+
+	dialer := orchestrator.NewMemoryAgentDialer()
+	dialer.RegisterNode("node-1")
+
+	bus := addons.NewHookBus(addons.HookBusConfig{
+		DefaultTimeout:       250 * time.Millisecond,
+		MaxTimeout:           500 * time.Millisecond,
+		DefaultFailurePolicy: sdk.HookFailOpen,
+	})
+
+	var hooksMu sync.Mutex
+	var firedHooks []string
+	for _, hookPoint := range []string{
+		orchestrator.HookDeployBeforeBuild,
+		orchestrator.HookDeployAfterStageSecrets,
+		orchestrator.HookNginxBeforeRender,
+		orchestrator.HookDeployBeforeCutover,
+	} {
+		hp := hookPoint
+		if err := bus.Register("obs-hook-addon", sdk.SyncHookSpec{
+			Name:          hp,
+			Priority:      10,
+			FailurePolicy: sdk.HookFailOpen,
+			Handler: func(_ context.Context, evt sdk.HookEvent) (sdk.HookResult, error) {
+				hooksMu.Lock()
+				firedHooks = append(firedHooks, evt.Name)
+				hooksMu.Unlock()
+				if evt.Name == orchestrator.HookNginxBeforeRender {
+					return sdk.HookResult{Metadata: map[string]string{"wired.by": "cmd-orchestrator"}}, nil
+				}
+				return sdk.HookResult{}, nil
+			},
+		}, nil); err != nil {
+			t.Fatalf("bus.Register %s: %v", hp, err)
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	runner, err := Start(ctx, Config{
+		DatabaseURL:       dsn,
+		CacheRedisURL:     cacheVK.url,
+		QueueRedisURL:     queueVK.url,
+		BlobDir:           t.TempDir(),
+		InstanceID:        "orch-ext-e2e",
+		HealthAddr:        "127.0.0.1:0",
+		LeaseTTL:          1 * time.Second,
+		SweepInterval:     100 * time.Millisecond,
+		StreamBlock:       40 * time.Millisecond,
+		ClaimMinIdle:      200 * time.Millisecond,
+		ClaimInterval:     100 * time.Millisecond,
+		HeartbeatInterval: 100 * time.Millisecond,
+		AgentDialer:       dialer,
+		DBPool: db.PoolOptions{
+			MaxConns:         7,
+			MinConns:         1,
+			StatementTimeout: 12 * time.Second,
+		},
+		ServiceName: "orchestrator-e2e",
+		HookBus:     bus,
+		OnConfigureOrchestrator: func(_ context.Context, orch *orchestrator.Orchestrator) error {
+			return orch.RegisterWorkflowHandler("addon.backup-s3.verify", orchestrator.WorkflowHandlerFunc(
+				func(_ context.Context, wf orchestrator.Workflow) (orchestrator.WorkflowHandlerResult, error) {
+					return orchestrator.WorkflowHandlerResult{
+						OutputJSON: json.RawMessage(`{"verified":true}`),
+						Metadata:   map[string]any{"workflow_id": wf.ID},
+					}, nil
+				},
+			))
+		},
+	})
+	if err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	defer func() {
+		sdCtx, sdCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer sdCancel()
+		_ = runner.Shutdown(sdCtx)
+	}()
+
+	// 1. Verify Phase 1 DB pool budgets & statement_timeout applied on the live pool.
+	if runner.Pool().Config().MaxConns != 7 || runner.Pool().Config().MinConns != 1 {
+		t.Fatalf("unexpected pool conns: max=%d min=%d", runner.Pool().Config().MaxConns, runner.Pool().Config().MinConns)
+	}
+	var stmtTimeout string
+	if err := runner.Pool().QueryRow(ctx, `SHOW statement_timeout`).Scan(&stmtTimeout); err != nil {
+		t.Fatalf("SHOW statement_timeout: %v", err)
+	}
+	if stmtTimeout != "12s" {
+		t.Fatalf("statement_timeout = %q, want 12s", stmtTimeout)
+	}
+
+	// 2. Verify /metrics serves Prometheus exposition with strict Cache-Control: no-store, max-age=0.
+	resp, err := http.Get("http://" + runner.HealthAddr() + "/metrics")
+	if err != nil {
+		t.Fatalf("GET /metrics: %v", err)
+	}
+	metricsBody, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /metrics status = %d, want 200", resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != telemetry.PrometheusTextContentType {
+		t.Fatalf("GET /metrics Content-Type = %q, want %q", ct, telemetry.PrometheusTextContentType)
+	}
+	if cc := resp.Header.Get("Cache-Control"); cc != "no-store, max-age=0" {
+		t.Fatalf("GET /metrics Cache-Control = %q, want %q", cc, "no-store, max-age=0")
+	}
+	if pragma := resp.Header.Get("Pragma"); pragma != "no-cache" {
+		t.Fatalf("GET /metrics Pragma = %q, want no-cache", pragma)
+	}
+	text := string(metricsBody)
+	for _, wantMetric := range []string{
+		`panel_db_pool_conns{state="max"} 7`,
+		`panel_cache_l1_hits_total`,
+		`panel_orchestrator_registered_workflow_handlers 1`,
+	} {
+		if !strings.Contains(text, wantMetric) {
+			t.Fatalf("GET /metrics missing %q;\nbody:\n%s", wantMetric, text)
+		}
+	}
+
+	// 3. Dispatch an extensible addon workflow via real PostgreSQL + Valkey Streams.
+	q := queue.NewRedisStreamQueue(queueVK.client)
+	addonWF := orchestrator.Workflow{
+		ID:             "wf-cmd-addon-1",
+		WorkflowType:   "addon.backup-s3.verify",
+		AppID:          "app-cmd-ext",
+		IdempotencyKey: "idem-cmd-addon-1",
+		PayloadJSON:    []byte(`{"archive":"a1"}`),
+	}
+	if err := runner.Store().CreateWorkflow(ctx, addonWF); err != nil {
+		t.Fatalf("CreateWorkflow addon: %v", err)
+	}
+	if _, err := q.Enqueue(ctx, orchrepo.DefaultWorkflowStream, []byte(`{"workflow_id":"wf-cmd-addon-1"}`)); err != nil {
+		t.Fatalf("Enqueue addon workflow: %v", err)
+	}
+
+	waitStatus := func(wfID string, want orchestrator.WorkflowStatus) orchestrator.Workflow {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			cur, err := runner.Store().GetWorkflow(ctx, wfID)
+			if err == nil && cur.Status == want {
+				return cur
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		cur, _ := runner.Store().GetWorkflow(ctx, wfID)
+		t.Fatalf("workflow %s did not reach %s: got status=%s err=%s", wfID, want, cur.Status, cur.LastError)
+		return orchestrator.Workflow{}
+	}
+
+	doneAddon := waitStatus("wf-cmd-addon-1", orchestrator.StatusSucceeded)
+	if doneAddon.ResultMetadata["workflow_id"] != "wf-cmd-addon-1" {
+		t.Fatalf("expected hydrated addon metadata, got %+v", doneAddon.ResultMetadata)
+	}
+
+	// 4. Dispatch a DEPLOY_APP workflow via Valkey Streams and confirm all 4 HookBus lifecycle hooks fire in order.
+	deployWF := orchestrator.Workflow{
+		ID:             "wf-cmd-deploy-hooks-1",
+		WorkflowType:   orchestrator.WorkflowDeployApp,
+		AppID:          "app-cmd-hooks",
+		NodeID:         "node-1",
+		BuildNodeID:    "node-1",
+		IdempotencyKey: "idem-cmd-deploy-hooks-1",
+		PayloadJSON:    makeTestDeployPayload(t, "app-cmd-hooks", "rel-hooks-1", "node-1"),
+	}
+	if err := runner.Store().CreateWorkflow(ctx, deployWF); err != nil {
+		t.Fatalf("CreateWorkflow deploy: %v", err)
+	}
+	if _, err := q.Enqueue(ctx, orchrepo.DefaultWorkflowStream, []byte(`{"workflow_id":"wf-cmd-deploy-hooks-1"}`)); err != nil {
+		t.Fatalf("Enqueue deploy workflow: %v", err)
+	}
+	doneDeploy := waitStatus("wf-cmd-deploy-hooks-1", orchestrator.StatusSucceeded)
+	if anns, _ := doneDeploy.ResultMetadata["nginx_hook_annotations"].(map[string]any); anns["wired.by"] != "cmd-orchestrator" {
+		t.Fatalf("expected wired nginx_hook_annotations from HookBus, got %+v", doneDeploy.ResultMetadata)
+	}
+
+	hooksMu.Lock()
+	gotHooks := append([]string(nil), firedHooks...)
+	hooksMu.Unlock()
+	wantHooks := []string{
+		orchestrator.HookDeployBeforeBuild,
+		orchestrator.HookDeployAfterStageSecrets,
+		orchestrator.HookNginxBeforeRender,
+		orchestrator.HookDeployBeforeCutover,
+	}
+	if !slices.Equal(gotHooks, wantHooks) {
+		t.Fatalf("HookBus deploy hooks = %v, want %v", gotHooks, wantHooks)
+	}
+
+	// 5. Verify DisableMetrics returns 404 with Cache-Control: no-store, max-age=0.
+	runnerNoMetrics, err := Start(ctx, Config{
+		DatabaseURL:    dsn,
+		CacheRedisURL:  cacheVK.url,
+		QueueRedisURL:  queueVK.url,
+		BlobDir:        t.TempDir(),
+		InstanceID:     "orch-no-metrics",
+		HealthAddr:     "127.0.0.1:0",
+		AgentDialer:    dialer,
+		DisableMetrics: true,
+	})
+	if err != nil {
+		t.Fatalf("Start DisableMetrics failed: %v", err)
+	}
+	defer func() {
+		sdCtx, sdCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer sdCancel()
+		_ = runnerNoMetrics.Shutdown(sdCtx)
+	}()
+
+	resp404, err := http.Get("http://" + runnerNoMetrics.HealthAddr() + "/metrics")
+	if err != nil {
+		t.Fatalf("GET /metrics (disabled): %v", err)
+	}
+	_ = resp404.Body.Close()
+	if resp404.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404 when DisableMetrics=true, got %d", resp404.StatusCode)
+	}
+	if cc := resp404.Header.Get("Cache-Control"); cc != "no-store, max-age=0" {
+		t.Fatalf("expected Cache-Control no-store on disabled /metrics 404, got %q", cc)
 	}
 }
