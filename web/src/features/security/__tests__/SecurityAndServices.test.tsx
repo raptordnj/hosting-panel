@@ -420,6 +420,23 @@ describe('Security & Services Views', () => {
         description: 'Fail2Ban Service',
       },
       {
+        name: 'valkey-server',
+        unit_name: 'valkey-server.service',
+        load_state: 'loaded',
+        unit_file_state: 'disabled',
+        active_state: 'failed',
+        sub_state: 'failed',
+        main_pid: 0,
+        memory_current_bytes: 0,
+        uptime_seconds: 0,
+        enabled: false,
+        installed: true,
+        can_reload: true,
+        can_stop: true,
+        protection_tier: 'workload',
+        description: 'Valkey Key-Value Store',
+      },
+      {
         name: 'php8.2-fpm',
         unit_name: 'php8.2-fpm.service',
         load_state: 'not-found',
@@ -496,18 +513,27 @@ describe('Security & Services Views', () => {
     expect(screen.getByText('1d 1h 1m')).toBeInTheDocument();
     expect(screen.getByText('fail2ban')).toBeInTheDocument();
 
-    // Uninstalled php8.2-fpm is hidden in default Installed view and must NOT inflate Stopped / Attention (0).
+    // Uninstalled php8.2-fpm is hidden in default Installed view; failed valkey-server counts as 1 Stopped / Attention.
     expect(screen.queryByText('php8.2-fpm')).not.toBeInTheDocument();
-    expect(screen.getByText('Allowlisted Services').parentElement).toHaveTextContent('3');
-    expect(screen.getByText('Stopped / Attention').parentElement).toHaveTextContent('0');
+    expect(screen.getByText('valkey-server')).toBeInTheDocument();
+    expect(screen.getByText('Allowlisted Services').parentElement).toHaveTextContent('4');
+    expect(screen.getByText('Stopped / Attention').parentElement).toHaveTextContent('1');
 
     // Capability guards: nginx Stop is disabled (protected control_plane) & Start is disabled (active).
     expect(screen.getByRole('button', { name: /^stop nginx$/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^start nginx$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^restart nginx$/i })).toBeEnabled();
     expect(screen.getByRole('button', { name: /^reload nginx$/i })).toBeEnabled();
-    // fail2ban Reload is disabled (can_reload=false) while Stop is enabled (workload).
-    expect(screen.getByRole('button', { name: /^reload fail2ban$/i })).toBeDisabled();
+    // fail2ban is active: Start disabled, Stop & Restart enabled, Reload disabled (can_reload=false).
+    expect(screen.getByRole('button', { name: /^start fail2ban$/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^stop fail2ban$/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^restart fail2ban$/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^reload fail2ban$/i })).toBeDisabled();
+    // valkey-server is failed/stopped: Start enabled, Stop/Restart/Reload disabled.
+    expect(screen.getByRole('button', { name: /^start valkey-server$/i })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^stop valkey-server$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^restart valkey-server$/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^reload valkey-server$/i })).toBeDisabled();
 
     // Concurrent mutations on nginx + fail2ban must keep BOTH cards locked independently (zero clobbering).
     await user.click(screen.getByRole('button', { name: /^reload nginx$/i }));
@@ -527,14 +553,28 @@ describe('Security & Services Views', () => {
       expect(screen.getByRole('button', { name: /^stop fail2ban$/i })).toBeEnabled();
     });
 
-    // Stopping workload service fail2ban succeeds cleanly.
+    // Stopping workload service fail2ban disables Stop, Restart & Reload and enables Start.
     await user.click(screen.getByRole('button', { name: /^stop fail2ban$/i }));
     await waitFor(() => {
       expect(calls).toEqual(['nginx:reload', 'fail2ban:restart', 'fail2ban:stop']);
+      expect(screen.getByRole('button', { name: /^start fail2ban$/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /^stop fail2ban$/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^restart fail2ban$/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^reload fail2ban$/i })).toBeDisabled();
     });
 
-    // Switching view filter to All (3) reveals uninstalled php8.2-fpm with all action buttons disabled.
-    await user.click(screen.getByRole('button', { name: /^all \(3\)$/i }));
+    // Starting fail2ban returns it to active: Start disabled again, Stop & Restart enabled again.
+    await user.click(screen.getByRole('button', { name: /^start fail2ban$/i }));
+    await waitFor(() => {
+      expect(calls).toEqual(['nginx:reload', 'fail2ban:restart', 'fail2ban:stop', 'fail2ban:start']);
+      expect(screen.getByRole('button', { name: /^start fail2ban$/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /^stop fail2ban$/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /^restart fail2ban$/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /^reload fail2ban$/i })).toBeDisabled();
+    });
+
+    // Switching view filter to All (4) reveals uninstalled php8.2-fpm with all action buttons disabled.
+    await user.click(screen.getByRole('button', { name: /^all \(4\)$/i }));
     expect(await screen.findByText('php8.2-fpm')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^start php8\.2-fpm$/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^stop php8\.2-fpm$/i })).toBeDisabled();

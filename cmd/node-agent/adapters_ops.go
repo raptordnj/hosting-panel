@@ -782,7 +782,7 @@ func (dryRunOpsRunner) Run(ctx context.Context, spec ops.CommandSpec) (ops.Comma
 				if i > 0 {
 					b.WriteByte('\n')
 				}
-				fmt.Fprintf(&b, "Id=%s.service\nLoadState=loaded\nUnitFileState=enabled\nActiveState=inactive\nSubState=dead\nCanReload=yes\nMemoryCurrent=0\nMainPID=0\nNRestarts=0\nResult=success\nDescription=%s service\n", svc, svc)
+				fmt.Fprintf(&b, "Id=%s.service\nLoadState=loaded\nUnitFileState=enabled\nActiveState=active\nSubState=running\nCanReload=yes\nMemoryCurrent=0\nMainPID=1000\nNRestarts=0\nResult=success\nDescription=%s service\n", svc, svc)
 			}
 			return ops.CommandResult{Stdout: b.String(), ExitCode: 0}, nil
 		}

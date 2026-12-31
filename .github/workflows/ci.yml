@@ -46,13 +46,11 @@ jobs:
       - name: Build embedded web SPA bundle
         run: pnpm --dir web build
 
-      - name: Upload web dist bundle
-        uses: actions/upload-artifact@v4
+      - name: Save built web dist bundle to Actions cache
+        uses: actions/cache/save@v4
         with:
-          name: web-dist
+          key: web-dist-${{ github.sha }}
           path: web/dist
-          if-no-files-found: error
-          retention-days: 1
 
   go-unit-arch-race:
     name: Tier 1 — Go Unit, Arch, Golden & Migrations (-race)
@@ -130,11 +128,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Download built web dist bundle
-        uses: actions/download-artifact@v4
+      - name: Restore built web dist bundle from Actions cache
+        uses: actions/cache/restore@v4
         with:
-          name: web-dist
+          key: web-dist-${{ github.sha }}
           path: web/dist
+          fail-on-cache-miss: true
 
       - name: Install PostgreSQL 18, Valkey (dual allkeys-lru + noeviction), and Nginx
         run: |
@@ -183,11 +182,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Download built web dist bundle
-        uses: actions/download-artifact@v4
+      - name: Restore built web dist bundle from Actions cache
+        uses: actions/cache/restore@v4
         with:
-          name: web-dist
+          key: web-dist-${{ github.sha }}
           path: web/dist
+          fail-on-cache-miss: true
 
       - name: Install PostgreSQL 18, Valkey (dual allkeys-lru + noeviction), and Nginx
         run: |
@@ -248,11 +248,12 @@ jobs:
           cache: pnpm
           cache-dependency-path: tests/e2e/pnpm-lock.yaml
 
-      - name: Download built web dist bundle
-        uses: actions/download-artifact@v4
+      - name: Restore built web dist bundle from Actions cache
+        uses: actions/cache/restore@v4
         with:
-          name: web-dist
+          key: web-dist-${{ github.sha }}
           path: web/dist
+          fail-on-cache-miss: true
 
       - name: Install PostgreSQL 18, Valkey (dual allkeys-lru + noeviction), and Nginx
         run: |
@@ -303,6 +304,7 @@ jobs:
 
       - name: Upload Playwright failure diagnostics
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: playwright-e2e-diagnostics
@@ -327,11 +329,12 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Download built web dist bundle
-        uses: actions/download-artifact@v4
+      - name: Restore built web dist bundle from Actions cache
+        uses: actions/cache/restore@v4
         with:
-          name: web-dist
+          key: web-dist-${{ github.sha }}
           path: web/dist
+          fail-on-cache-miss: true
 
       - name: Build all 9 binaries
         run: |

@@ -69,6 +69,18 @@ function isServiceProtectedStop(svc: HostService): boolean {
   );
 }
 
+function isServiceStarted(svc: HostService): boolean {
+  return (
+    svc.active_state === 'active' ||
+    svc.active_state === 'activating' ||
+    svc.active_state === 'reloading'
+  );
+}
+
+function isServiceRunning(svc: HostService): boolean {
+  return svc.active_state === 'active' || svc.active_state === 'reloading';
+}
+
 export function ServicesPage() {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -318,10 +330,12 @@ export function ServicesPage() {
             const isMutatingThis = pendingAction !== null;
             const installed = isServiceInstalled(svc);
             const protectedStop = isServiceProtectedStop(svc);
-            const canReload = svc.can_reload ?? installed;
-            const canStart = installed && svc.active_state !== 'active';
-            const canStop = installed && !protectedStop && svc.active_state !== 'inactive';
-            const canRestart = installed;
+            const started = isServiceStarted(svc);
+            const running = isServiceRunning(svc);
+            const canStart = installed && !started && svc.active_state !== 'deactivating';
+            const canStop = installed && !protectedStop && running;
+            const canRestart = installed && running;
+            const canReload = installed && svc.active_state === 'active' && (svc.can_reload ?? true);
 
             return (
               <Card key={svc.name} interactive className="flex flex-col justify-between">
@@ -402,15 +416,32 @@ export function ServicesPage() {
                       size="xs"
                       loading={pendingAction === 'start'}
                       disabled={isMutatingThis || !canStart}
-                      title={!installed ? 'Service is not installed' : svc.active_state === 'active' ? 'Service is already running' : undefined}
-                      leftIcon={<Play className="h-3 w-3 text-emerald-500" aria-hidden="true" />}
+                      title={
+                        !installed
+                          ? 'Service is not installed'
+                          : started
+                            ? 'Service is already running'
+                            : svc.active_state === 'deactivating'
+                              ? 'Service is stopping'
+                              : 'Start service'
+                      }
+                      leftIcon={
+                        <Play
+                          className={`h-3 w-3 ${
+                            canStart && !isMutatingThis
+                              ? 'text-emerald-500'
+                              : 'text-[var(--hp-text-muted)]'
+                          }`}
+                          aria-hidden="true"
+                        />
+                      }
                       aria-label={`Start ${svc.name}`}
                       onClick={() => void triggerServiceAction(svc.name, 'start')}
                     >
                       Start
                     </Button>
                     <Button
-                      variant="danger"
+                      variant={canStop ? 'danger' : 'secondary'}
                       size="xs"
                       loading={pendingAction === 'stop'}
                       disabled={isMutatingThis || !canStop}
@@ -419,9 +450,9 @@ export function ServicesPage() {
                           ? 'Service is not installed'
                           : protectedStop
                             ? 'Protected by anti-lockout policy; use Restart or console'
-                            : svc.active_state === 'inactive'
+                            : !running
                               ? 'Service is already stopped'
-                              : undefined
+                              : 'Stop service'
                       }
                       leftIcon={<Square className="h-3 w-3" aria-hidden="true" />}
                       aria-label={`Stop ${svc.name}`}
@@ -434,7 +465,13 @@ export function ServicesPage() {
                       size="xs"
                       loading={pendingAction === 'restart'}
                       disabled={isMutatingThis || !canRestart}
-                      title={!installed ? 'Service is not installed' : undefined}
+                      title={
+                        !installed
+                          ? 'Service is not installed'
+                          : !running
+                            ? 'Service is stopped; use Start'
+                            : 'Restart service'
+                      }
                       leftIcon={<RotateCw className="h-3 w-3" aria-hidden="true" />}
                       aria-label={`Restart ${svc.name}`}
                       onClick={() => void triggerServiceAction(svc.name, 'restart')}
@@ -449,9 +486,11 @@ export function ServicesPage() {
                       title={
                         !installed
                           ? 'Service is not installed'
-                          : !canReload
-                            ? 'Unit does not support live reload; use Restart'
-                            : undefined
+                          : !running
+                            ? 'Service is stopped; use Start'
+                            : !(svc.can_reload ?? true)
+                              ? 'Unit does not support live reload; use Restart'
+                              : 'Reload service configuration'
                       }
                       leftIcon={<Zap className="h-3 w-3" aria-hidden="true" />}
                       aria-label={`Reload ${svc.name}`}
