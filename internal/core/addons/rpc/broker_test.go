@@ -22,6 +22,7 @@ import (
 	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
 	"github.com/hosting-panel/hosting-panel/pkg/sdk"
 	"github.com/hosting-panel/hosting-panel/pkg/sdk/addonrpc"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -978,5 +979,107 @@ func TestLoadExternalAddonsAutoStartsAndCleansUpHostBroker(t *testing.T) {
 	}
 	if _, statErr := os.Lstat(brokerSock); !os.IsNotExist(statErr) {
 		t.Fatalf("expected broker socket to be removed after ShutdownProcess, statErr=%v", statErr)
+	}
+}
+
+type slowHTTPAgentClient struct {
+	addonv1.AddonServiceClient
+	manifestJSON []byte
+	httpDelay    time.Duration
+	healthDelay  time.Duration
+}
+
+func (c *slowHTTPAgentClient) GetManifest(_ context.Context, _ *addonv1.GetManifestRequest, _ ...grpc.CallOption) (*addonv1.GetManifestResponse, error) {
+	return &addonv1.GetManifestResponse{
+		ManifestJson: c.manifestJSON,
+		Routes: []*addonv1.RouteDescriptor{
+			{Method: http.MethodPost, Path: "/slow-op", RequiredPermission: "apps:write"},
+		},
+	}, nil
+}
+
+func (c *slowHTTPAgentClient) GetUISlots(_ context.Context, _ *addonv1.GetUISlotsRequest, _ ...grpc.CallOption) (*addonv1.GetUISlotsResponse, error) {
+	return &addonv1.GetUISlotsResponse{}, nil
+}
+
+func (c *slowHTTPAgentClient) Health(ctx context.Context, _ *addonv1.HealthRequest, _ ...grpc.CallOption) (*addonv1.HealthResponse, error) {
+	select {
+	case <-time.After(c.healthDelay):
+		return &addonv1.HealthResponse{State: string(sdk.HealthHealthy), Message: "ok"}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func (c *slowHTTPAgentClient) HandleHTTP(ctx context.Context, _ *addonv1.HTTPRequest, _ ...grpc.CallOption) (*addonv1.HTTPResponse, error) {
+	select {
+	case <-time.After(c.httpDelay):
+		return &addonv1.HTTPResponse{
+			StatusCode: http.StatusOK,
+			Body:       []byte(`{"ok":true}`),
+		}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestProxyAddonHTTPRPCTimeoutIndependentFromControlRPCTimeout(t *testing.T) {
+	manifest := sdk.AddonManifest{
+		ID:             "slow-http-addon",
+		Name:           "Slow HTTP Addon",
+		Version:        "1.0.0",
+		Tier:           sdk.TierOutOfProcess,
+		MinCoreVersion: "1.0.0",
+		Capabilities: sdk.CapabilitySpec{
+			Permissions: []string{"apps:write"},
+			Routes:      []string{"POST /slow-op"},
+		},
+	}
+	rawManifest, err := json.Marshal(manifest)
+	if err != nil {
+		t.Fatalf("marshal manifest: %v", err)
+	}
+
+	client := &slowHTTPAgentClient{
+		manifestJSON: rawManifest,
+		httpDelay:    120 * time.Millisecond,
+		healthDelay:  120 * time.Millisecond,
+	}
+
+	proxy, err := rpc.NewProxyAddon(context.Background(), rpc.ProxyConfig{
+		Client:         client,
+		RPCTimeout:     50 * time.Millisecond,
+		HTTPRPCTimeout: 500 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewProxyAddon: %v", err)
+	}
+
+	// Control RPC (Health) must still respect the fast RPCTimeout (50ms < 120ms delay).
+	h := proxy.Health(context.Background())
+	if h.State != sdk.HealthDegraded {
+		t.Fatalf("Health state = %q, want degraded after fast RPCTimeout", h.State)
+	}
+
+	// Proxied HandleHTTP must respect the longer HTTPRPCTimeout (500ms > 120ms delay).
+	routes := proxy.Routes()
+	if len(routes) != 1 {
+		t.Fatalf("len(routes) = %d, want 1", len(routes))
+	}
+	rec := httptest.NewRecorder()
+	routes[0].Handler(rec, httptest.NewRequest(http.MethodPost, "/slow-op", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /slow-op code = %d body = %s, want 200", rec.Code, rec.Body.String())
+	}
+
+	// Default config (both unset) must allow HTTP calls well beyond short test delays.
+	defaultProxy, err := rpc.NewProxyAddon(context.Background(), rpc.ProxyConfig{Client: client})
+	if err != nil {
+		t.Fatalf("NewProxyAddon defaults: %v", err)
+	}
+	defRec := httptest.NewRecorder()
+	defaultProxy.Routes()[0].Handler(defRec, httptest.NewRequest(http.MethodPost, "/slow-op", nil))
+	if defRec.Code != http.StatusOK {
+		t.Fatalf("default POST /slow-op code = %d body = %s, want 200", defRec.Code, defRec.Body.String())
 	}
 }

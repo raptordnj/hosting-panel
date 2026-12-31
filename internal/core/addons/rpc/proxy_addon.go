@@ -27,6 +27,7 @@ import (
 
 const (
 	defaultRPCTimeout       = 5 * time.Second
+	defaultHTTPRPCTimeout   = 5 * time.Minute
 	defaultUISlotsTimeout   = 1500 * time.Millisecond
 	defaultMaxHTTPBodyBytes = addonrpc.DefaultMaxMessageBytes
 )
@@ -64,8 +65,12 @@ type ProxyConfig struct {
 	// HostBrokerSocket overrides the HostBrokerService socket path forwarded in InitRequest
 	// (defaults to HostBroker.SocketPath() when HostBroker is set).
 	HostBrokerSocket string
-	// RPCTimeout caps individual gRPC calls (default 5s).
+	// RPCTimeout caps fast control/lifecycle gRPC calls (default 5s).
 	RPCTimeout time.Duration
+	// HTTPRPCTimeout caps proxied HandleHTTP gRPC calls (default 5m, allowing
+	// long-running engine installs and container pulls/builds without aborting at 5s).
+	// When unset and RPCTimeout is explicitly configured, falls back to RPCTimeout.
+	HTTPRPCTimeout time.Duration
 	// MaxHTTPBodyBytes caps proxied HTTP request/response bodies (default 4 MiB).
 	MaxHTTPBodyBytes int64
 	Logger           *slog.Logger
@@ -106,8 +111,16 @@ func NewProxyAddon(ctx context.Context, cfg ProxyConfig) (*ProxyAddon, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	explicitRPCTimeout := cfg.RPCTimeout > 0
 	if cfg.RPCTimeout <= 0 {
 		cfg.RPCTimeout = defaultRPCTimeout
+	}
+	if cfg.HTTPRPCTimeout <= 0 {
+		if explicitRPCTimeout {
+			cfg.HTTPRPCTimeout = cfg.RPCTimeout
+		} else {
+			cfg.HTTPRPCTimeout = defaultHTTPRPCTimeout
+		}
 	}
 	if cfg.MaxHTTPBodyBytes <= 0 {
 		cfg.MaxHTTPBodyBytes = defaultMaxHTTPBodyBytes
@@ -549,7 +562,7 @@ func (p *ProxyAddon) proxyHTTPHandler(w http.ResponseWriter, r *http.Request, po
 	}
 	traceID := telemetry.TraceIDFromContext(r.Context())
 
-	rpcCtx, cancel := p.withTimeout(r.Context())
+	rpcCtx, cancel := p.withHTTPTimeout(r.Context())
 	defer cancel()
 
 	resp, err := client.HandleHTTP(rpcCtx, &addonv1.HTTPRequest{
@@ -913,6 +926,16 @@ func (p *ProxyAddon) withTimeout(ctx context.Context) (context.Context, context.
 		return ctx, func() {}
 	}
 	return context.WithTimeout(ctx, p.cfg.RPCTimeout)
+}
+
+func (p *ProxyAddon) withHTTPTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, p.cfg.HTTPRPCTimeout)
 }
 
 func (p *ProxyAddon) supervisorDetails() map[string]string {
