@@ -56,6 +56,7 @@ type builtBinaries struct {
 	telemetryService   string
 	addonDockerCompose string
 	addonAppToolkit    string
+	addonDockerApps    string
 }
 
 var compiledBins builtBinaries
@@ -81,6 +82,7 @@ func TestMain(m *testing.M) {
 		telemetryService:   filepath.Join(binDir, "telemetry-service"),
 		addonDockerCompose: filepath.Join(binDir, "addon-docker-compose"),
 		addonAppToolkit:    filepath.Join(binDir, "addon-app-toolkit"),
+		addonDockerApps:    filepath.Join(binDir, "addon-docker-apps"),
 	}
 
 	targets := []struct {
@@ -94,6 +96,7 @@ func TestMain(m *testing.M) {
 		{"telemetry-service", "./cmd/telemetry-service", compiledBins.telemetryService},
 		{"addon-docker-compose", "./addons/docker-compose", compiledBins.addonDockerCompose},
 		{"addon-app-toolkit", "./addons/app-toolkit", compiledBins.addonAppToolkit},
+		{"addon-docker-apps", "./addons/docker-apps", compiledBins.addonDockerApps},
 	}
 
 	var (
@@ -1020,6 +1023,7 @@ func TestBDDFeatures(t *testing.T) {
 			filesAccessSt := newFilesAccessSteps(h)
 			panelModulesSt := newPanelModulesSteps(h)
 			addonsSt := newAddonsSteps(h)
+			dockerAppsSt := newDockerAppsSteps(h)
 
 			deploySt.register(ctx)
 			runtimesSt.register(ctx)
@@ -1027,6 +1031,7 @@ func TestBDDFeatures(t *testing.T) {
 			filesAccessSt.register(ctx)
 			panelModulesSt.register(ctx)
 			addonsSt.register(ctx)
+			dockerAppsSt.register(ctx)
 
 			ctx.After(func(goCtx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 				deploySt.cleanup()
@@ -1034,6 +1039,7 @@ func TestBDDFeatures(t *testing.T) {
 				filesAccessSt.cleanup()
 				panelModulesSt.cleanup()
 				addonsSt.cleanup()
+				dockerAppsSt.cleanup()
 				return goCtx, nil
 			})
 		},

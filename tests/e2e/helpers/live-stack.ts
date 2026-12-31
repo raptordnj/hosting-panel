@@ -32,6 +32,7 @@ export interface BuiltAddonBinaries {
   panelAddon: string;
   addonDockerCompose: string;
   addonAppToolkit: string;
+  addonDockerApps: string;
 }
 
 export interface LiveStackOptions {
@@ -206,12 +207,14 @@ export async function ensureCompiledAddonBinaries(): Promise<BuiltAddonBinaries>
         panelAddon: path.join(binDir, 'panel-addon'),
         addonDockerCompose: path.join(binDir, 'addon-docker-compose'),
         addonAppToolkit: path.join(binDir, 'addon-app-toolkit'),
+        addonDockerApps: path.join(binDir, 'addon-docker-apps'),
       };
 
       const targets: Array<[string, string]> = [
         ['./cmd/panel-addon', bins.panelAddon],
         ['./addons/docker-compose', bins.addonDockerCompose],
         ['./addons/app-toolkit', bins.addonAppToolkit],
+        ['./addons/docker-apps', bins.addonDockerApps],
       ];
 
       try {
