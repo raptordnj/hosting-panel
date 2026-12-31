@@ -395,7 +395,9 @@ test.describe('Managed Databases, Encrypted Backups, Site Security, Server Firew
     await expect(page.getByText(node.name).first()).toBeVisible({ timeout: 15_000 });
 
     await page.goto(`${stack.baseUrl}/databases`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: 'Databases' })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'Databases', level: 2 })).toBeVisible({
+      timeout: 15_000,
+    });
     await expect(page.locator('#module-target-site')).toHaveValue(app.id);
 
     errors.assertZeroErrors();

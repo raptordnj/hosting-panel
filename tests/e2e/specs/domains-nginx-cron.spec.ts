@@ -344,7 +344,9 @@ test.describe('Site Domains & SSL, Nginx Studio, Cron Jobs & Global /domains /cr
     ).toBeVisible();
 
     await page.goto(`${stack.baseUrl}/cron`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: 'Cron Jobs', exact: true })).toBeVisible({
+    await expect(
+      page.getByRole('heading', { name: 'Cron Jobs', exact: true, level: 2 }),
+    ).toBeVisible({
       timeout: 15_000,
     });
     await expect(page.locator('#module-target-site')).toHaveValue(app.id);

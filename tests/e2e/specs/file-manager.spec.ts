@@ -337,7 +337,7 @@ test.describe('Isolated File Manager (Calm 2-Pane, CodeMirror 6, Drawer, Floatin
 
     // --- 10. Global /files Workspace & Site Switching ---
     await page.goto(`${stack.baseUrl}/files`, { waitUntil: 'domcontentloaded' });
-    await expect(page.getByRole('heading', { name: 'File Manager' })).toBeVisible({
+    await expect(page.getByRole('heading', { name: 'File Manager', level: 2 })).toBeVisible({
       timeout: 20_000,
     });
 
