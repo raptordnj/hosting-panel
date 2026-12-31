@@ -40,7 +40,7 @@ func findRepoRoot(t *testing.T) string {
 	}
 }
 
-// checkImportViolation enforces the Modular Monolith, Microkernel Core & Public SDK boundary laws:
+// checkImportViolation enforces the Modular Monolith, Microkernel Core, Addon & Public SDK boundary laws:
 //  1. Any package in pkg/sdk/... must NOT import:
 //     - internal/...
 //  2. Any package in internal/platform/... must NOT import:
@@ -51,7 +51,11 @@ func findRepoRoot(t *testing.T) string {
 //     - internal/modules/*/repo or internal/modules/*/http
 //     - internal/services/...
 //     - internal/agent/...
-//  4. Any package in internal/modules/<A> must NOT import:
+//  4. Any package in internal/addons/... must NOT import:
+//     - internal/modules/*/repo or internal/modules/*/http
+//     - internal/services/...
+//     - internal/agent/...
+//  5. Any package in internal/modules/<A> must NOT import:
 //     - internal/modules/<B>/repo or internal/modules/<B>/http (for B != A)
 //     - internal/agent/...
 //     - internal/services/...
@@ -97,7 +101,24 @@ func checkImportViolation(pkgPath, impPath string) string {
 		return ""
 	}
 
-	// Rule 4: internal/modules/<A> boundary checks.
+	// Rule 4: internal/addons/... must never import module repo/http private packages, services, or agent.
+	if relPkg == "internal/addons" || strings.HasPrefix(relPkg, "internal/addons/") {
+		if relImp == "internal/agent" || strings.HasPrefix(relImp, "internal/agent/") {
+			return fmt.Sprintf("addon package %s must not import agent package %s", relPkg, relImp)
+		}
+		if relImp == "internal/services" || strings.HasPrefix(relImp, "internal/services/") {
+			return fmt.Sprintf("addon package %s must not import service package %s", relPkg, relImp)
+		}
+		if impModRest, ok := strings.CutPrefix(relImp, "internal/modules/"); ok {
+			parts := strings.Split(impModRest, "/")
+			if len(parts) >= 2 && (parts[1] == "repo" || parts[1] == "http") {
+				return fmt.Sprintf("addon package %s must not import module private package %s", relPkg, relImp)
+			}
+		}
+		return ""
+	}
+
+	// Rule 5: internal/modules/<A> boundary checks.
 	if modRest, ok := strings.CutPrefix(relPkg, "internal/modules/"); ok {
 		srcModule := strings.SplitN(modRest, "/", 2)[0]
 
@@ -141,6 +162,13 @@ func TestBoundaryRulesUnit(t *testing.T) {
 		{modulePrefix + "internal/core/kernel", modulePrefix + "internal/modules/identity/http"},
 		{modulePrefix + "internal/core/kernel", modulePrefix + "internal/services/orchestrator"},
 		{modulePrefix + "internal/core/addons", modulePrefix + "internal/agent/linux"},
+		// Addon AST boundary rules.
+		{modulePrefix + "internal/addons/builtin/runtimes", modulePrefix + "internal/modules/runtimes/repo"},
+		{modulePrefix + "internal/addons/builtin/runtimes", modulePrefix + "internal/modules/runtimes/http"},
+		{modulePrefix + "internal/addons/builtin/ops", modulePrefix + "internal/modules/backups/repo"},
+		{modulePrefix + "internal/addons/builtin/ops", modulePrefix + "internal/modules/files/http"},
+		{modulePrefix + "internal/addons/builtin/runtimes", modulePrefix + "internal/services/orchestrator"},
+		{modulePrefix + "internal/addons/builtin/ops", modulePrefix + "internal/agent/linux"},
 	}
 	for _, pair := range forbidden {
 		if msg := checkImportViolation(pair[0], pair[1]); msg == "" {
@@ -155,13 +183,20 @@ func TestBoundaryRulesUnit(t *testing.T) {
 		{modulePrefix + "internal/modules/tenancy", modulePrefix + "internal/platform/cache"},
 		{modulePrefix + "internal/services/orchestrator", modulePrefix + "internal/platform/queue"},
 		{modulePrefix + "internal/services/orchestrator", modulePrefix + "internal/modules/applications"},
-		// Allowed SDK & core dependencies.
+		// Allowed SDK, core & addon dependencies.
 		{modulePrefix + "pkg/sdk/conformance", modulePrefix + "pkg/sdk"},
 		{modulePrefix + "internal/core/addons", modulePrefix + "pkg/sdk"},
 		{modulePrefix + "internal/core/addons", modulePrefix + "internal/platform/cache"},
 		{modulePrefix + "internal/core/kernel", modulePrefix + "internal/core/addons"},
 		{modulePrefix + "internal/core/kernel", modulePrefix + "internal/platform/outbox"},
 		{modulePrefix + "internal/core/kernel", modulePrefix + "internal/modules/tenancy"},
+		{modulePrefix + "internal/addons/builtin/runtimes", modulePrefix + "pkg/sdk"},
+		{modulePrefix + "internal/addons/builtin/runtimes", modulePrefix + "internal/core/addons"},
+		{modulePrefix + "internal/addons/builtin/runtimes", modulePrefix + "internal/modules/runtimes"},
+		{modulePrefix + "internal/addons/builtin/runtimes", modulePrefix + "internal/modules/runtimes/providers"},
+		{modulePrefix + "internal/addons/builtin/ops", modulePrefix + "pkg/sdk"},
+		{modulePrefix + "internal/addons/builtin/ops", modulePrefix + "internal/core/addons"},
+		{modulePrefix + "internal/addons/builtin/ops", modulePrefix + "internal/modules/files"},
 	}
 	for _, pair := range allowed {
 		if msg := checkImportViolation(pair[0], pair[1]); msg != "" {
@@ -185,6 +220,7 @@ func TestModularMonolithImportBoundaries(t *testing.T) {
 	pkgCount := 0
 	sdkCount := 0
 	coreCount := 0
+	addonsCount := 0
 	var violations []string
 
 	for {
@@ -202,6 +238,9 @@ func TestModularMonolithImportBoundaries(t *testing.T) {
 			}
 			if rel == "internal/core" || strings.HasPrefix(rel, "internal/core/") {
 				coreCount++
+			}
+			if rel == "internal/addons" || strings.HasPrefix(rel, "internal/addons/") {
+				addonsCount++
 			}
 		}
 
@@ -225,6 +264,9 @@ func TestModularMonolithImportBoundaries(t *testing.T) {
 	}
 	if coreCount == 0 {
 		t.Fatal("expected at least one package under ./internal/core/...")
+	}
+	if addonsCount == 0 {
+		t.Fatal("expected at least one package under ./internal/addons/...")
 	}
 	if len(violations) > 0 {
 		t.Fatalf("modular monolith import boundary violations:\n- %s", strings.Join(violations, "\n- "))

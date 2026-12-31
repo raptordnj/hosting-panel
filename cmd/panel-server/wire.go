@@ -13,6 +13,8 @@ import (
 	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
+	builtinops "github.com/hosting-panel/hosting-panel/internal/addons/builtin/ops"
+	builtinruntimes "github.com/hosting-panel/hosting-panel/internal/addons/builtin/runtimes"
 	"github.com/hosting-panel/hosting-panel/internal/core/addons"
 	"github.com/hosting-panel/hosting-panel/internal/core/kernel"
 	"github.com/hosting-panel/hosting-panel/internal/modules/access"
@@ -338,6 +340,28 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 	// Optional idempotent local Unix-socket node auto-enrollment so single-server installs
 	// immediately expose the local host in Nodes & Runtimes without manual enrollment.
 	seedLocalNodeIfAvailable(ctx, cfg, nodesRepo, internalCA, agentDialer)
+
+	// Register all 15 built-in Tier-1 core addons (8 operational domains + 7 runtime providers)
+	// into the microkernel addon registry prior to k.Start(ctx).
+	if err := builtinops.RegisterAll(k.Addons(), builtinops.Deps{
+		Files:         filesSvc,
+		Access:        accessSvc,
+		Domains:       domainsSvc,
+		Cron:          cronSvc,
+		Databases:     databasesSvc,
+		Backups:       backupsSvc,
+		Security:      securitySvc,
+		Observability: obsSvc,
+	}); err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("panel-server: register built-in ops addons: %w", err)
+	}
+	if err := builtinruntimes.RegisterAll(k.Addons(), builtinruntimes.Deps{
+		Registry: runtimeRegistry,
+	}); err != nil {
+		cleanupOnErr()
+		return nil, fmt.Errorf("panel-server: register built-in runtime addons: %w", err)
+	}
 
 	// Start microkernel background loops (leader-gated transactional outbox relay & addons).
 	if err := k.Start(ctx); err != nil {
