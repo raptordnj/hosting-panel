@@ -21,6 +21,7 @@ import type { AppSpec, NodeInfo } from '../../lib/types';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Button, Card, EmptyState, SkeletonCard } from '../../components/ui';
+import { Slot } from '../../core/extensions';
 import { formatRuntimeLabel } from '../apps/siteTabs';
 
 export interface DashboardPageProps {
@@ -393,6 +394,13 @@ export function DashboardPage({ onSelectApp, onNavigatePath }: DashboardPageProp
             </button>
           </div>
         </Card>
+
+        {/* Extension Slot: dashboard.health_cards (renders nothing when empty) */}
+        <Slot
+          id="dashboard.health_cards"
+          context={{ onNavigatePath }}
+          onNavigatePath={onNavigatePath}
+        />
       </section>
 
       {/* Full-Width Spacious Sites List */}
@@ -659,6 +667,14 @@ export function DashboardPage({ onSelectApp, onNavigatePath }: DashboardPageProp
           )}
         </section>
       </Card>
+
+      {/* Extension Slot: dashboard.widgets (renders nothing when empty) */}
+      <Slot
+        id="dashboard.widgets"
+        context={{ onNavigatePath }}
+        onNavigatePath={onNavigatePath}
+        className="grid gap-4 lg:grid-cols-2"
+      />
     </div>
   );
 }

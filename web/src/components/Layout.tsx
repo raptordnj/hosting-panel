@@ -14,6 +14,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  Puzzle,
   ScrollText,
   Search,
   Server,
@@ -21,6 +22,13 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import {
+  isSafeInAppPath,
+  resolveAddonIcon,
+  Slot,
+  useSlotContributions,
+  type ResolvedSlotContribution,
+} from '../core/extensions';
 import { api } from '../lib/api';
 import { formatRoleLabel } from '../lib/formatters';
 import { queryKeys, useApiMutation } from '../lib/queryClient';
@@ -46,7 +54,8 @@ export type RouteId =
   | 'audit'
   | 'runtimes'
   | 'nodes'
-  | 'tenancy';
+  | 'tenancy'
+  | 'addons';
 
 interface NavItem {
   id: RouteId;
@@ -68,6 +77,7 @@ const SERVER_NAV_ITEMS: ReadonlyArray<NavItem> = [
   { id: 'services', label: 'Services', path: '/services', icon: Cog },
   { id: 'security', label: 'Security', path: '/security', icon: ShieldCheck },
   { id: 'tenancy', label: 'Zones & Access', path: '/tenancy', icon: Shield },
+  { id: 'addons', label: 'Addons', path: '/addons', icon: Puzzle },
 ];
 
 const SERVER_ROUTE_IDS = new Set<RouteId>(SERVER_NAV_ITEMS.map((item) => item.id));
@@ -104,6 +114,7 @@ const ROUTE_META: Record<RouteId, RouteMeta> = {
   services: { groupLabel: 'Server', label: 'Services', path: '/services' },
   security: { groupLabel: 'Server', label: 'Security', path: '/security' },
   tenancy: { groupLabel: 'Server', label: 'Zones & Access', path: '/tenancy' },
+  addons: { groupLabel: 'Server', label: 'Addons', path: '/addons' },
 };
 
 const PATH_TO_ROUTE = new Map<string, RouteId>(
@@ -127,16 +138,30 @@ export interface BreadcrumbItem {
 
 export interface LayoutProps {
   session: SessionResponse;
-  activeRoute: RouteId;
+  activeRoute: RouteId | null;
+  activePath?: string;
   breadcrumbs?: ReadonlyArray<BreadcrumbItem>;
   onNavigate: (route: RouteId) => void;
   onNavigatePath?: (path: string) => void;
   children: ReactNode;
 }
 
+function normalizePathname(raw: string): string {
+  const pathOnly = (raw.split('?')[0] ?? raw).replace(/\/+$/, '');
+  return pathOnly || '/';
+}
+
+function resolveAddonNavPath(contribution: ResolvedSlotContribution): string {
+  return typeof contribution.schema?.path === 'string' &&
+    isSafeInAppPath(contribution.schema.path)
+    ? contribution.schema.path
+    : `/addons/${encodeURIComponent(contribution.addon_id ?? 'ext')}/${encodeURIComponent(contribution.id)}`;
+}
+
 export function Layout({
   session,
   activeRoute,
+  activePath,
   breadcrumbs,
   onNavigate,
   onNavigatePath,
@@ -144,17 +169,41 @@ export function Layout({
 }: LayoutProps) {
   const { activeScope, effectiveScope } = useScope();
   const queryClient = useQueryClient();
+  const serverAddonContribs = useSlotContributions('sidebar.server');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(readSidebarCollapsed);
   const [serverOpen, setServerOpen] = useState<boolean>(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
-  // Automatically expand Server section when navigating to an admin route
+  const normalizedActivePath = useMemo(
+    () =>
+      activePath !== undefined
+        ? normalizePathname(activePath)
+        : typeof window !== 'undefined'
+          ? normalizePathname(window.location.pathname)
+          : '',
+    [activePath],
+  );
+
+  const isServerAddonActive = useMemo(
+    () =>
+      activeRoute === null &&
+      serverAddonContribs.some(
+        (contrib) => normalizePathname(resolveAddonNavPath(contrib)) === normalizedActivePath,
+      ),
+    [activeRoute, serverAddonContribs, normalizedActivePath],
+  );
+
+  const isAnyServerRouteActive = Boolean(
+    (activeRoute && SERVER_ROUTE_IDS.has(activeRoute)) || isServerAddonActive,
+  );
+
+  // Automatically expand Server section when navigating to an admin or server-addon route
   useEffect(() => {
-    if (SERVER_ROUTE_IDS.has(activeRoute)) {
+    if (isAnyServerRouteActive) {
       setServerOpen(true);
     }
-  }, [activeRoute]);
+  }, [isAnyServerRouteActive]);
 
   // Scoped app list for Command Palette fuzzy search (reuses shared TanStack Query cache)
   const appsQuery = useQuery({
@@ -217,7 +266,7 @@ export function Layout({
 
   const resolvedBreadcrumbs: ReadonlyArray<BreadcrumbItem> = useMemo(() => {
     if (breadcrumbs) return breadcrumbs;
-    const meta = ROUTE_META[activeRoute] ?? ROUTE_META.dashboard;
+    const meta = (activeRoute ? ROUTE_META[activeRoute] : undefined) ?? ROUTE_META.dashboard;
     if (meta.groupLabel) {
       return [
         { label: meta.groupLabel, path: meta.groupPath },
@@ -274,6 +323,44 @@ export function Layout({
           aria-hidden="true"
         />
         {!isCompact && <span className="truncate">{item.label}</span>}
+      </button>
+    );
+  };
+
+  const renderAddonNavButton = (
+    contribution: ResolvedSlotContribution,
+    isCompact: boolean,
+    options?: { indented?: boolean },
+  ) => {
+    const Icon = resolveAddonIcon(contribution.icon);
+    const rawPath = resolveAddonNavPath(contribution);
+    const isActive =
+      activeRoute === null &&
+      normalizedActivePath === normalizePathname(rawPath);
+    const indented = Boolean(options?.indented) && !isCompact;
+
+    return (
+      <button
+        type="button"
+        onClick={() => handleNavigatePath(rawPath)}
+        aria-current={isActive ? 'page' : undefined}
+        title={isCompact ? contribution.title : undefined}
+        aria-label={contribution.title}
+        className={`flex w-full items-center ${
+          isCompact ? 'justify-center px-2' : indented ? 'gap-2.5 pl-8 pr-3' : 'gap-2.5 px-3'
+        } rounded-lg py-2 text-[13px] font-medium transition-colors ${
+          isActive
+            ? 'bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
+            : 'text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]'
+        }`}
+      >
+        <Icon
+          className={`h-4 w-4 shrink-0 ${
+            isActive ? 'text-[var(--hp-accent)]' : 'text-[var(--hp-text-muted)]'
+          }`}
+          aria-hidden="true"
+        />
+        {!isCompact && <span className="truncate">{contribution.title}</span>}
       </button>
     );
   };
@@ -343,7 +430,9 @@ export function Layout({
           {/* 2. Sites + New Site CTA */}
           <div className="space-y-1">
             {renderNavButton(PRIMARY_NAV_ITEMS[1], isCompact, {
-              active: activeRoute === 'apps' || SITE_MODULE_ROUTE_IDS.has(activeRoute),
+              active:
+                activeRoute === 'apps' ||
+                Boolean(activeRoute && SITE_MODULE_ROUTE_IDS.has(activeRoute)),
             })}
 
             <button
@@ -371,6 +460,14 @@ export function Layout({
           {/* 4. Activity */}
           {renderNavButton(PRIMARY_NAV_ITEMS[3], isCompact)}
 
+          {/* Extension Slot: sidebar.primary (renders nothing when empty) */}
+          <Slot
+            id="sidebar.primary"
+            compactErrors
+            onNavigatePath={handleNavigatePath}
+            renderItem={(contrib) => renderAddonNavButton(contrib, isCompact)}
+          />
+
           {/* 5. Server (Admin only collapsible group) */}
           {effectiveScope.canViewAdminTabs && (
             <div className="pt-3">
@@ -381,7 +478,7 @@ export function Layout({
                     onClick={() => setServerOpen((open) => !open)}
                     aria-expanded={serverOpen}
                     className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
-                      SERVER_ROUTE_IDS.has(activeRoute) && !serverOpen
+                      isAnyServerRouteActive && !serverOpen
                         ? 'bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
                         : 'text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]'
                     }`}
@@ -389,7 +486,7 @@ export function Layout({
                     <span className="flex items-center gap-2.5">
                       <Server
                         className={`h-4 w-4 shrink-0 ${
-                          SERVER_ROUTE_IDS.has(activeRoute)
+                          isAnyServerRouteActive
                             ? 'text-[var(--hp-accent)]'
                             : 'text-[var(--hp-text-muted)]'
                         }`}
@@ -409,12 +506,26 @@ export function Layout({
                       {SERVER_NAV_ITEMS.map((item) =>
                         renderNavButton(item, false, { indented: true }),
                       )}
+                      <Slot
+                        id="sidebar.server"
+                        compactErrors
+                        onNavigatePath={handleNavigatePath}
+                        renderItem={(contrib) =>
+                          renderAddonNavButton(contrib, false, { indented: true })
+                        }
+                      />
                     </div>
                   )}
                 </>
               ) : (
                 <div className="space-y-1 border-t border-[var(--hp-border)] pt-2">
                   {SERVER_NAV_ITEMS.map((item) => renderNavButton(item, true))}
+                  <Slot
+                    id="sidebar.server"
+                    compactErrors
+                    onNavigatePath={handleNavigatePath}
+                    renderItem={(contrib) => renderAddonNavButton(contrib, true)}
+                  />
                 </div>
               )}
             </div>

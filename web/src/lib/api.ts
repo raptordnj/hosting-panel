@@ -121,7 +121,10 @@ export function isNoStorePath(rawPath: string): boolean {
     path === '/healthz' ||
     path === '/readyz' ||
     path === '/api/v1/audit' ||
-    path === '/api/v1/alerts/active'
+    path === '/api/v1/alerts/active' ||
+    path === '/api/v1/ui/manifest' ||
+    path === '/api/v1/addons' ||
+    /^\/api\/v1\/addons\/[^/]+(\/(enable|disable))?$/.test(path)
   ) {
     return true;
   }

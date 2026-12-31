@@ -23,18 +23,24 @@ import {
   LayoutDashboard,
   Moon,
   Plus,
+  Puzzle,
   Search,
   Shield,
   ShieldCheck,
   Sun,
   Terminal,
 } from 'lucide-react';
+import {
+  isSafeInAppPath,
+  resolveAddonIcon,
+  useSlotContributions,
+} from '../../core/extensions';
 import { useTheme } from '../../lib/theme';
 import type { AppSpec } from '../../lib/types';
 
 export interface CommandItem {
   id: string;
-  group: 'Apps' | 'Navigation' | 'Quick Actions';
+  group: 'Apps' | 'Navigation' | 'Quick Actions' | 'Addons';
   title: string;
   subtitle?: string;
   keywords?: string;
@@ -80,6 +86,7 @@ export function CommandPalette({
   canViewAdminTabs,
 }: CommandPaletteProps) {
   const { theme, toggleTheme } = useTheme();
+  const addonActions = useSlotContributions('command_palette.actions');
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -261,6 +268,16 @@ export function CommandPalette({
           icon: Shield,
           onSelect: () => go('/tenancy'),
         },
+        {
+          id: 'nav-addons',
+          group: 'Navigation',
+          title: 'Addons',
+          subtitle: '/addons — Extensions, health isolation & declared capabilities',
+          keywords: 'addons plugins extensions modules safe mode admin',
+          badge: 'Admin',
+          icon: Puzzle,
+          onSelect: () => go('/addons'),
+        },
       );
     }
 
@@ -306,8 +323,41 @@ export function CommandPalette({
       },
     ];
 
-    return [...appItems, ...actionItems, ...navItems];
-  }, [apps, canViewAdminTabs, onClose, onNavigatePath, theme, toggleTheme]);
+    const addonItems: CommandItem[] = addonActions.map((contrib) => {
+      const targetPath =
+        typeof contrib.schema?.path === 'string' && isSafeInAppPath(contrib.schema.path)
+          ? contrib.schema.path
+          : `/addons/${encodeURIComponent(contrib.addon_id ?? 'ext')}/${encodeURIComponent(contrib.id)}`;
+      const subtitle =
+        typeof contrib.schema?.description === 'string'
+          ? contrib.schema.description
+          : typeof contrib.schema?.subtitle === 'string'
+            ? contrib.schema.subtitle
+            : contrib.addon_id
+              ? `Extension · ${contrib.addon_id}`
+              : undefined;
+      const keywords = [
+        contrib.addon_id ?? '',
+        contrib.id,
+        typeof contrib.schema?.keywords === 'string' ? contrib.schema.keywords : '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+
+      return {
+        id: `addon-action-${contrib.addon_id ?? 'ext'}-${contrib.id}`,
+        group: 'Addons',
+        title: contrib.title,
+        subtitle,
+        keywords,
+        badge: contrib.addon_id ?? 'Addon',
+        icon: resolveAddonIcon(contrib.icon),
+        onSelect: () => go(targetPath),
+      };
+    });
+
+    return [...appItems, ...actionItems, ...addonItems, ...navItems];
+  }, [addonActions, apps, canViewAdminTabs, onClose, onNavigatePath, theme, toggleTheme]);
 
   const filteredItems = useMemo(() => {
     const q = query.trim();
@@ -328,7 +378,12 @@ export function CommandPalette({
 
   if (!open) return null;
 
-  const groups: ReadonlyArray<CommandItem['group']> = ['Apps', 'Quick Actions', 'Navigation'];
+  const groups: ReadonlyArray<CommandItem['group']> = [
+    'Apps',
+    'Quick Actions',
+    'Addons',
+    'Navigation',
+  ];
   const orderedFlat: CommandItem[] = [];
   for (const grp of groups) {
     for (const item of filteredItems) {

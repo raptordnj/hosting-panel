@@ -36,6 +36,7 @@ import type {
 import { Button, Tabs } from '../../components/ui';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { StatusBadge } from '../../components/StatusBadge';
+import { Slot } from '../../core/extensions';
 import { slugifyAppName, UPSTREAM_RUNTIME_VERSIONS } from './wizardSchema';
 import {
   buildPreflightRequest,
@@ -300,6 +301,15 @@ export function QuickCreateView({
             );
           })}
         </div>
+
+        {/* Extension Slot: wizard.app_types (renders nothing when empty) */}
+        <Slot
+          id="wizard.app_types"
+          context={{
+            onSelectProvider: (providerId) => onSelectProvider(providerId as ProviderID),
+          }}
+          className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
+        />
       </section>
 
       {/* 2. Site Basics */}

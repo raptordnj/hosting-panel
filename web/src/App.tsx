@@ -12,13 +12,18 @@ import { Shield } from 'lucide-react';
 import { createQueryClient, queryKeys } from './lib/queryClient';
 import { ScopeProvider, useScope } from './lib/scope';
 import { ThemeProvider } from './lib/theme';
+import { ExtensionRegistryProvider } from './core/extensions';
 import { Layout, type BreadcrumbItem, type RouteId } from './components/Layout';
 import { SkeletonCard, ToastProvider } from './components/ui';
 import { LoginPage } from './features/auth/LoginPage';
 import { SessionGuard } from './features/auth/SessionGuard';
 import { DashboardPage } from './features/dashboard/DashboardPage';
 import { AppsPage } from './features/apps/AppsPage';
-import { normalizeSiteTab, type SiteTabId } from './features/apps/siteTabs';
+import {
+  isAddonSiteTab,
+  normalizeSiteTab,
+  type SiteDeckTabId,
+} from './features/apps/siteTabs';
 import type { ModuleRouteKind } from './features/modules/ModuleWorkspacePage';
 import type { SessionResponse } from './lib/types';
 
@@ -63,11 +68,21 @@ const ServicesPage = lazy(() =>
     default: m.ServicesPage,
   })),
 );
+const AddonsPage = lazy(() =>
+  import('./features/addons/AddonsPage').then((m) => ({
+    default: m.AddonsPage,
+  })),
+);
+const AddonPageView = lazy(() =>
+  import('./features/addons/AddonPageView').then((m) => ({
+    default: m.AddonPageView,
+  })),
+);
 
 export type AppLocation =
   | { kind: 'dashboard' }
   | { kind: 'apps' }
-  | { kind: 'app_detail'; appId: string; tab?: SiteTabId }
+  | { kind: 'app_detail'; appId: string; tab?: SiteDeckTabId }
   | { kind: 'wizard' }
   | { kind: 'observability' }
   | { kind: 'audit' }
@@ -76,6 +91,8 @@ export type AppLocation =
   | { kind: 'runtimes' }
   | { kind: 'nodes' }
   | { kind: 'tenancy' }
+  | { kind: 'addons' }
+  | { kind: 'addon_view'; addonId: string; subPath?: string }
   | { kind: 'module'; moduleKind: ModuleRouteKind; appId?: string }
   | { kind: 'login' };
 
@@ -96,6 +113,7 @@ const ROUTE_TO_PATH: Record<RouteId, string> = {
   runtimes: '/runtimes',
   nodes: '/nodes',
   tenancy: '/tenancy',
+  addons: '/addons',
 };
 
 const APP_MODULE_PATHS: Record<string, ModuleRouteKind> = {
@@ -124,7 +142,11 @@ export function parsePathname(rawPath: string): AppLocation {
   if (clean.startsWith('/apps/')) {
     const rawId = clean.slice('/apps/'.length);
     if (rawId && !rawId.includes('/')) {
-      const tab = normalizeSiteTab(searchParams.get('tab'));
+      const rawTab = searchParams.get('tab');
+      const trimmedTab = rawTab?.trim();
+      const tab: SiteDeckTabId | undefined = isAddonSiteTab(trimmedTab)
+        ? trimmedTab
+        : normalizeSiteTab(rawTab);
       try {
         return { kind: 'app_detail', appId: decodeURIComponent(rawId), tab };
       } catch {
@@ -156,6 +178,26 @@ export function parsePathname(rawPath: string): AppLocation {
   if (clean === '/tenancy' || clean === '/admin/tenancy') {
     return { kind: 'tenancy' };
   }
+  if (clean === '/addons' || clean === '/admin/addons') {
+    return { kind: 'addons' };
+  }
+  if (clean.startsWith('/addons/')) {
+    const rest = clean.slice('/addons/'.length);
+    const slashIdx = rest.indexOf('/');
+    const rawAddonId = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
+    const rawSubPath = slashIdx >= 0 ? rest.slice(slashIdx + 1) : undefined;
+    if (rawAddonId) {
+      try {
+        return {
+          kind: 'addon_view',
+          addonId: decodeURIComponent(rawAddonId),
+          subPath: rawSubPath ? decodeURIComponent(rawSubPath) : undefined,
+        };
+      } catch {
+        return { kind: 'addon_view', addonId: rawAddonId, subPath: rawSubPath };
+      }
+    }
+  }
   if (clean in APP_MODULE_PATHS) {
     const rawAppId = searchParams.get('appId')?.trim() || undefined;
     return { kind: 'module', moduleKind: APP_MODULE_PATHS[clean], appId: rawAppId };
@@ -163,7 +205,7 @@ export function parsePathname(rawPath: string): AppLocation {
   return { kind: 'dashboard' };
 }
 
-function locationToRouteId(loc: AppLocation): RouteId {
+function locationToRouteId(loc: AppLocation): RouteId | null {
   switch (loc.kind) {
     case 'dashboard':
     case 'login':
@@ -187,9 +229,21 @@ function locationToRouteId(loc: AppLocation): RouteId {
       return 'nodes';
     case 'tenancy':
       return 'tenancy';
+    case 'addons':
+      return 'addons';
+    case 'addon_view':
+      return null;
     case 'module':
       return loc.moduleKind;
   }
+}
+
+function locationToActivePath(loc: AppLocation): string | undefined {
+  if (loc.kind === 'addon_view') {
+    const base = `/addons/${encodeURIComponent(loc.addonId)}`;
+    return loc.subPath ? `${base}/${loc.subPath}` : base;
+  }
+  return undefined;
 }
 
 function locationToBreadcrumbs(loc: AppLocation): BreadcrumbItem[] | undefined {
@@ -198,6 +252,13 @@ function locationToBreadcrumbs(loc: AppLocation): BreadcrumbItem[] | undefined {
       { label: 'Hosting', path: '/apps' },
       { label: 'Sites & Apps', path: '/apps' },
       { label: loc.appId },
+    ];
+  }
+  if (loc.kind === 'addon_view') {
+    return [
+      { label: 'Server' },
+      { label: 'Addons', path: '/addons' },
+      { label: loc.addonId },
     ];
   }
   return undefined;
@@ -290,6 +351,7 @@ function AuthenticatedShell({
   navigateToPath: (path: string) => void;
 }) {
   const activeRoute = locationToRouteId(location);
+  const activePath = locationToActivePath(location);
   const breadcrumbs = locationToBreadcrumbs(location);
 
   const handleNavigateRoute = useCallback(
@@ -314,103 +376,120 @@ function AuthenticatedShell({
 
   return (
     <ScopeProvider userId={session.user_id} initialBindings={session.role_bindings}>
-      <Layout
-        session={session}
-        activeRoute={activeRoute}
-        breadcrumbs={breadcrumbs}
-        onNavigate={handleNavigateRoute}
-        onNavigatePath={navigateToPath}
-      >
-        <Suspense fallback={<RouteFallback />}>
-          {location.kind === 'dashboard' && (
-            <DashboardPage onSelectApp={handleSelectApp} onNavigatePath={navigateToPath} />
-          )}
+      <ExtensionRegistryProvider>
+        <Layout
+          session={session}
+          activeRoute={activeRoute}
+          activePath={activePath}
+          breadcrumbs={breadcrumbs}
+          onNavigate={handleNavigateRoute}
+          onNavigatePath={navigateToPath}
+        >
+          <Suspense fallback={<RouteFallback />}>
+            {location.kind === 'dashboard' && (
+              <DashboardPage onSelectApp={handleSelectApp} onNavigatePath={navigateToPath} />
+            )}
 
-          {location.kind === 'apps' && (
-            <AppsPage
-              onSelectApp={handleSelectApp}
-              onNavigateToWizard={() => navigateToPath('/wizard')}
-            />
-          )}
+            {location.kind === 'apps' && (
+              <AppsPage
+                onSelectApp={handleSelectApp}
+                onNavigateToWizard={() => navigateToPath('/wizard')}
+              />
+            )}
 
-          {location.kind === 'app_detail' && (
-            <AppDetailPage
-              appId={location.appId}
-              initialTab={location.tab ?? 'overview'}
-              onTabChange={(nextTab) => {
-                const base = `/apps/${encodeURIComponent(location.appId)}`;
-                const nextUrl =
-                  nextTab === 'overview' ? base : `${base}?tab=${encodeURIComponent(nextTab)}`;
-                if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-                  window.history.replaceState(null, '', nextUrl);
-                }
-              }}
-              onBack={() => navigateToPath('/apps')}
-              onSelectApp={(nextId) => handleSelectApp(nextId)}
-            />
-          )}
+            {location.kind === 'app_detail' && (
+              <AppDetailPage
+                appId={location.appId}
+                initialTab={location.tab ?? 'overview'}
+                onTabChange={(nextTab) => {
+                  const base = `/apps/${encodeURIComponent(location.appId)}`;
+                  const nextUrl =
+                    nextTab === 'overview' ? base : `${base}?tab=${encodeURIComponent(nextTab)}`;
+                  if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+                    window.history.replaceState(null, '', nextUrl);
+                  }
+                }}
+                onBack={() => navigateToPath('/apps')}
+                onSelectApp={(nextId) => handleSelectApp(nextId)}
+              />
+            )}
 
-          {location.kind === 'wizard' && (
-            <WizardPage
-              onProvisioned={(app) => handleSelectApp(app.id)}
-              onCancel={() => navigateToPath('/apps')}
-            />
-          )}
+            {location.kind === 'wizard' && (
+              <WizardPage
+                onProvisioned={(app) => handleSelectApp(app.id)}
+                onCancel={() => navigateToPath('/apps')}
+              />
+            )}
 
-          {location.kind === 'observability' && <ObservabilityPage />}
+            {location.kind === 'observability' && <ObservabilityPage />}
 
-          {location.kind === 'audit' && <AuditAndTokensPage />}
+            {location.kind === 'audit' && <AuditAndTokensPage />}
 
-          {location.kind === 'security' && (
-            <SecurityRouteView
-              onSelectApp={handleSelectApp}
-              onNavigatePath={navigateToPath}
-            />
-          )}
+            {location.kind === 'security' && (
+              <SecurityRouteView
+                onSelectApp={handleSelectApp}
+                onNavigatePath={navigateToPath}
+              />
+            )}
 
-          {location.kind === 'services' && (
-            <AdminRouteGate>
-              <ServicesPage />
-            </AdminRouteGate>
-          )}
+            {location.kind === 'services' && (
+              <AdminRouteGate>
+                <ServicesPage />
+              </AdminRouteGate>
+            )}
 
-          {location.kind === 'module' && (
-            <ModuleWorkspacePage
-              kind={location.moduleKind}
-              initialAppId={location.appId}
-              onSelectedAppChange={(nextAppId) => {
-                const base = ROUTE_TO_PATH[location.moduleKind];
-                const nextUrl = nextAppId
-                  ? `${base}?appId=${encodeURIComponent(nextAppId)}`
-                  : base;
-                if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
-                  window.history.replaceState(null, '', nextUrl);
-                }
-              }}
-              onSelectApp={handleSelectApp}
-              onNavigatePath={navigateToPath}
-            />
-          )}
+            {location.kind === 'module' && (
+              <ModuleWorkspacePage
+                kind={location.moduleKind}
+                initialAppId={location.appId}
+                onSelectedAppChange={(nextAppId) => {
+                  const base = ROUTE_TO_PATH[location.moduleKind];
+                  const nextUrl = nextAppId
+                    ? `${base}?appId=${encodeURIComponent(nextAppId)}`
+                    : base;
+                  if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+                    window.history.replaceState(null, '', nextUrl);
+                  }
+                }}
+                onSelectApp={handleSelectApp}
+                onNavigatePath={navigateToPath}
+              />
+            )}
 
-          {location.kind === 'runtimes' && (
-            <AdminRouteGate>
-              <RuntimesPage />
-            </AdminRouteGate>
-          )}
+            {location.kind === 'runtimes' && (
+              <AdminRouteGate>
+                <RuntimesPage />
+              </AdminRouteGate>
+            )}
 
-          {location.kind === 'nodes' && (
-            <AdminRouteGate>
-              <NodesPage />
-            </AdminRouteGate>
-          )}
+            {location.kind === 'nodes' && (
+              <AdminRouteGate>
+                <NodesPage />
+              </AdminRouteGate>
+            )}
 
-          {location.kind === 'tenancy' && (
-            <AdminRouteGate>
-              <TenancyAdminPage />
-            </AdminRouteGate>
-          )}
-        </Suspense>
-      </Layout>
+            {location.kind === 'tenancy' && (
+              <AdminRouteGate>
+                <TenancyAdminPage />
+              </AdminRouteGate>
+            )}
+
+            {location.kind === 'addons' && (
+              <AdminRouteGate>
+                <AddonsPage onNavigatePath={navigateToPath} />
+              </AdminRouteGate>
+            )}
+
+            {location.kind === 'addon_view' && (
+              <AddonPageView
+                addonId={location.addonId}
+                subPath={location.subPath}
+                onNavigatePath={navigateToPath}
+              />
+            )}
+          </Suspense>
+        </Layout>
+      </ExtensionRegistryProvider>
     </ScopeProvider>
   );
 }

@@ -19,6 +19,7 @@ import { useScope } from '../../lib/scope';
 import type { APIToken, AuditLogFilter, CreateAPITokenResponse } from '../../lib/types';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { StatusBadge } from '../../components/StatusBadge';
+import { Slot } from '../../core/extensions';
 import {
   Button,
   Card,
@@ -625,6 +626,9 @@ export function AuditAndTokensPage() {
       <Suspense fallback={<SkeletonCard rows={3} />}>
         <LazyTwoFactorCard />
       </Suspense>
+
+      {/* Extension Slot: settings.panels (renders nothing when empty) */}
+      <Slot id="settings.panels" className="space-y-4" />
 
       {/* Create API Token Modal */}
       <Modal

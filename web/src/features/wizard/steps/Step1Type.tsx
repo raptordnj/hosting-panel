@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { ProviderID, WizardRuntimeSchema } from '../../../lib/types';
 import { StatusBadge } from '../../../components/StatusBadge';
+import { Slot } from '../../../core/extensions';
 import { formatMigrationPolicy } from '../../../lib/formatters';
 
 interface Step1TypeProps {
@@ -147,6 +148,15 @@ export function Step1Type({
           );
         })}
       </div>
+
+      {/* Extension Slot: wizard.app_types (renders nothing when empty) */}
+      <Slot
+        id="wizard.app_types"
+        context={{
+          onSelectProvider: (providerId) => onSelectProvider(providerId as ProviderID),
+        }}
+        className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+      />
     </div>
   );
 }

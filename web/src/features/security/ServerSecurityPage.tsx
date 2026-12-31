@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { StatusBadge } from '../../components/StatusBadge';
+import { Slot } from '../../core/extensions';
 import {
   Button,
   Card,
@@ -447,6 +448,9 @@ export function ServerSecurityPage() {
 
       {/* Embedded Panel 2FA Management */}
       <TwoFactorCard />
+
+      {/* Extension Slot: settings.panels (renders nothing when empty) */}
+      <Slot id="settings.panels" className="space-y-4" />
 
       {/* Add Firewall Rule Drawer */}
       <Drawer

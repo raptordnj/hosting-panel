@@ -62,23 +62,37 @@ import {
 } from './SiteModuleTabs';
 import { StagingPanel } from './StagingPanel';
 import {
+  AddonErrorBoundary,
+  resolveAddonIcon,
+  SlotContributionContent,
+  useSlotContributions,
+} from '../../core/extensions';
+import {
   formatRuntimeLabel,
+  isAddonSiteTab,
   isValidSiteTab,
+  makeAddonSiteTabId,
   normalizeSiteTab,
   resolveSiteTabSelection,
+  type AddonSiteTabId,
   type CanonicalSiteTabId,
   type DataSubTabId,
   type DeploymentsSubTabId,
   type DomainsSubTabId,
   type SecuritySubTabId,
+  type SiteDeckTabId,
   type SiteTabId,
 } from './siteTabs';
 
 export {
+  isAddonSiteTab,
   isValidSiteTab,
+  makeAddonSiteTabId,
   normalizeSiteTab,
   resolveSiteTabSelection,
+  type AddonSiteTabId,
   type CanonicalSiteTabId,
+  type SiteDeckTabId,
   type SiteTabId,
 };
 
@@ -116,8 +130,8 @@ const SECURITY_SUB_TABS: ReadonlyArray<TabItem<SecuritySubTabId>> = [
 
 export interface AppDetailPageProps {
   appId: string;
-  initialTab?: SiteTabId;
-  onTabChange?: (tab: SiteTabId) => void;
+  initialTab?: SiteDeckTabId;
+  onTabChange?: (tab: SiteDeckTabId) => void;
   onBack?: () => void;
   onSelectApp?: (appId: string) => void;
 }
@@ -130,9 +144,13 @@ export function AppDetailPage({
   onSelectApp,
 }: AppDetailPageProps) {
   const toast = useToast();
+  const addonTabContributions = useSlotContributions('site_deck.tabs');
   const initialSelection = resolveSiteTabSelection(initialTab);
 
   const [activeTab, setActiveTab] = useState<CanonicalSiteTabId>(initialSelection.tab);
+  const [activeAddonTabId, setActiveAddonTabId] = useState<AddonSiteTabId | null>(() =>
+    isAddonSiteTab(initialTab) ? initialTab : null,
+  );
   const [deploymentsSubTab, setDeploymentsSubTab] = useState<DeploymentsSubTabId>(
     initialSelection.tab === 'deployments' && initialSelection.subTab
       ? (initialSelection.subTab as DeploymentsSubTabId)
@@ -161,6 +179,11 @@ export function AppDetailPage({
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (isAddonSiteTab(initialTab)) {
+      setActiveAddonTabId(initialTab);
+      return;
+    }
+    setActiveAddonTabId(null);
     const resolved = resolveSiteTabSelection(initialTab);
     setActiveTab(resolved.tab);
     if (resolved.tab === 'deployments' && resolved.subTab) {
@@ -193,6 +216,7 @@ export function AppDetailPage({
   }, [menuOpen]);
 
   const navigateToTarget = (target: SiteTabId) => {
+    setActiveAddonTabId(null);
     const resolved = resolveSiteTabSelection(target);
     setActiveTab(resolved.tab);
     if (resolved.tab === 'deployments' && resolved.subTab) {
@@ -207,8 +231,42 @@ export function AppDetailPage({
     onTabChange?.(target);
   };
 
-  const handleTopTabChange = (next: CanonicalSiteTabId) => {
-    navigateToTarget(next);
+  const addonTabsById = useMemo(
+    () =>
+      new Map(
+        addonTabContributions.map((contrib) => [
+          makeAddonSiteTabId(contrib.addon_id ?? 'ext', contrib.id),
+          contrib,
+        ]),
+      ),
+    [addonTabContributions],
+  );
+
+  const deckTabItems = useMemo<ReadonlyArray<TabItem<string>>>(() => {
+    if (addonTabContributions.length === 0) {
+      return SITE_TABS;
+    }
+    return [
+      ...SITE_TABS,
+      ...addonTabContributions.map((contrib) => ({
+        id: makeAddonSiteTabId(contrib.addon_id ?? 'ext', contrib.id),
+        label: contrib.title,
+        icon: resolveAddonIcon(contrib.icon),
+      })),
+    ];
+  }, [addonTabContributions]);
+
+  const activeAddonContribution =
+    activeAddonTabId ? (addonTabsById.get(activeAddonTabId) ?? null) : null;
+  const displayedActiveTab: string = activeAddonContribution ? activeAddonTabId! : activeTab;
+
+  const handleTopTabChange = (next: string) => {
+    if (isAddonSiteTab(next)) {
+      setActiveAddonTabId(next);
+      onTabChange?.(next);
+      return;
+    }
+    navigateToTarget(next as CanonicalSiteTabId);
   };
 
   const handleDeploymentsSubTabChange = (next: DeploymentsSubTabId) => {
@@ -442,17 +500,35 @@ export function AppDetailPage({
 
       <ErrorBanner error={headerProcessMutation.error} />
 
-      {/* 7 Spacious, Plain-English Horizontal Tabs */}
+      {/* 7 Spacious, Plain-English Horizontal Tabs + Dynamic `site_deck.tabs` Extension Tabs */}
       <Tabs
-        items={SITE_TABS}
-        activeTab={activeTab}
+        items={deckTabItems}
+        activeTab={displayedActiveTab}
         onChange={handleTopTabChange}
         ariaLabel="Site control deck tabs"
       />
 
       {/* Tab Content Area */}
-      <div role="tabpanel" aria-label={SITE_TABS.find((t) => t.id === activeTab)?.label}>
-        {activeTab === 'overview' && (
+      <div
+        role="tabpanel"
+        aria-label={deckTabItems.find((t) => t.id === displayedActiveTab)?.label}
+      >
+        {activeAddonContribution ? (
+          <AddonErrorBoundary
+            key={`${app.id}:${activeAddonContribution.addon_id ?? activeAddonContribution.id}:${activeAddonContribution.id}`}
+            resetKey={`${app.id}:${activeAddonContribution.addon_id ?? activeAddonContribution.id}:${activeAddonContribution.id}`}
+            addonId={activeAddonContribution.addon_id ?? activeAddonContribution.id}
+            slotId="site_deck.tabs"
+            title={activeAddonContribution.title}
+          >
+            <SlotContributionContent
+              contribution={activeAddonContribution}
+              context={{ appId: app.id, app }}
+            />
+          </AddonErrorBoundary>
+        ) : (
+          <>
+            {activeTab === 'overview' && (
           <div className="space-y-6">
             {/* 4 Calm Quick-Links */}
             <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -768,6 +844,8 @@ export function AppDetailPage({
             )}
             {securitySubTab === 'security' && <SiteSecurityTab app={app} />}
           </div>
+        )}
+          </>
         )}
       </div>
 

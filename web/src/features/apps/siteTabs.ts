@@ -19,6 +19,29 @@ export type LegacySiteTabId =
 
 export type SiteTabId = CanonicalSiteTabId | LegacySiteTabId;
 
+export type AddonSiteTabId = `addon:${string}`;
+
+export type SiteDeckTabId = SiteTabId | AddonSiteTabId;
+
+const ADDON_SITE_TAB_RE = /^addon:[a-z0-9][a-z0-9-]{1,47}:[a-zA-Z0-9._-]+$/;
+
+/**
+ * Reports whether value is a valid dynamic addon Site Deck tab ID (`addon:<addonId>:<tabId>`).
+ */
+export function isAddonSiteTab(value?: string | null): value is AddonSiteTabId {
+  return Boolean(value && ADDON_SITE_TAB_RE.test(value.trim()));
+}
+
+/**
+ * Constructs a deterministic dynamic tab ID for a `site_deck.tabs` addon contribution.
+ */
+export function makeAddonSiteTabId(
+  addonId: string,
+  contributionId: string,
+): AddonSiteTabId {
+  return `addon:${addonId}:${contributionId}`;
+}
+
 export type DeploymentsSubTabId = 'releases' | 'secrets' | 'staging';
 export type DomainsSubTabId = 'domains' | 'nginx';
 export type DataSubTabId = 'databases' | 'backups' | 'cron';
