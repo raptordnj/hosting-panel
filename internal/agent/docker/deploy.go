@@ -525,6 +525,9 @@ func (p *Provider) deployImageLocked(ctx context.Context, req DeployImageRequest
 			Args:   runArgs,
 		})
 		if runErr != nil {
+			// Best-effort cleanup of any Created-state container left behind by a failed `docker run`
+			// (for example, exit status 125 on port allocation failure).
+			p.stopAndRemoveContainerBestEffort(ctx, eng, candidateName, 5)
 			detail := strings.TrimSpace(res.Stderr)
 			if detail != "" {
 				return DeployResponse{}, fmt.Errorf("container run failed (%s): %w", detail, runErr)

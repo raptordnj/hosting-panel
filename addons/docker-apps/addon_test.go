@@ -940,6 +940,7 @@ func TestDockerAppsRESTAndBrokerEndToEnd(t *testing.T) {
 	brokerSrv.mu.Unlock()
 
 	// 10. Deploy #2 (v2.0.0) -> blue/green receives PreviousContainerName from release #1
+	// and MUST send HostPort=0 so the node agent allocates a fresh alternate localhost port.
 	code, _, body = doReq(http.MethodPost, "/apps/api-prod/deploy", "", map[string]any{
 		"image": "ghcr.io/org/api:2.0.0",
 	})
@@ -951,6 +952,13 @@ func TestDockerAppsRESTAndBrokerEndToEnd(t *testing.T) {
 	if !dep2.OK || dep2.Deployment.ReleaseNumber != 2 || !dep2.Deploy.PreviousContainerRemoved {
 		t.Fatalf("unexpected deploy #2 result: %+v", dep2)
 	}
+	brokerSrv.mu.Lock()
+	if brokerSrv.lastDeployImage == nil ||
+		brokerSrv.lastDeployImage.HostPort != 0 ||
+		brokerSrv.lastDeployImage.PreviousContainerName != dep1.App.ContainerName {
+		t.Fatalf("blue/green redeploy must pass HostPort=0 and PreviousContainerName=%q, got %+v", dep1.App.ContainerName, brokerSrv.lastDeployImage)
+	}
+	brokerSrv.mu.Unlock()
 
 	// 11. Deploy #3 simulated failed readiness probe -> rolled back, active_release_id stays on dep2!
 	brokerSrv.mu.Lock()
@@ -982,8 +990,26 @@ func TestDockerAppsRESTAndBrokerEndToEnd(t *testing.T) {
 	if !rbRes.OK || rbRes.Deployment.Action != "rollback" || rbRes.Deployment.SourceDeploymentID != dep1.Deployment.ID || rbRes.App.Image != "ghcr.io/org/api:1.0.0" {
 		t.Fatalf("unexpected rollback result: %+v", rbRes)
 	}
+	brokerSrv.mu.Lock()
+	if brokerSrv.lastDeployImage == nil || brokerSrv.lastDeployImage.HostPort != 0 {
+		t.Fatalf("rollback over existing container must pass HostPort=0, got %+v", brokerSrv.lastDeployImage)
+	}
+	brokerSrv.mu.Unlock()
 
-	// 13. Deployment history lists all 4 releases in reverse order
+	// 12b. Explicit host_port override on POST /deploy IS forwarded to the agent.
+	code, _, body = doReq(http.MethodPost, "/apps/api-prod/deploy", "", map[string]any{
+		"host_port": 19090,
+	})
+	if code != http.StatusOK {
+		t.Fatalf("POST /apps/api-prod/deploy explicit host_port = %d body=%s", code, string(body))
+	}
+	brokerSrv.mu.Lock()
+	if brokerSrv.lastDeployImage == nil || brokerSrv.lastDeployImage.HostPort != 19090 {
+		t.Fatalf("explicit host_port override must be forwarded, got %+v", brokerSrv.lastDeployImage)
+	}
+	brokerSrv.mu.Unlock()
+
+	// 13. Deployment history lists all 5 releases in reverse order
 	code, hdr, body = doReq(http.MethodGet, "/apps/api-prod/deployments", "", nil)
 	if code != http.StatusOK {
 		t.Fatalf("GET /apps/api-prod/deployments = %d body=%s", code, string(body))
@@ -993,7 +1019,7 @@ func TestDockerAppsRESTAndBrokerEndToEnd(t *testing.T) {
 		Deployments []DeploymentRecord `json:"deployments"`
 	}
 	_ = json.Unmarshal(body, &depsResp)
-	if len(depsResp.Deployments) != 4 || depsResp.Deployments[0].ReleaseNumber != 4 || depsResp.Deployments[0].Action != "rollback" {
+	if len(depsResp.Deployments) != 5 || depsResp.Deployments[0].ReleaseNumber != 5 || depsResp.Deployments[1].Action != "rollback" {
 		t.Fatalf("unexpected deployment history: %+v", depsResp.Deployments)
 	}
 

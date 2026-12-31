@@ -1204,3 +1204,45 @@ func TestRegisterDockerAppsCapabilityGateIntegration(t *testing.T) {
 		t.Fatalf("unexpected detect payload %q: err=%v", string(resp.GetPayload()), err)
 	}
 }
+
+func TestDeployImageCleansUpCandidateContainerOnRunFailure(t *testing.T) {
+	var cleanedUp bool
+	runner := &mockCommandRunner{
+		runFn: func(_ context.Context, spec CommandSpec) (CommandResult, error) {
+			if len(spec.Args) > 0 {
+				switch spec.Args[0] {
+				case "info":
+					return dockerInfoOK(), nil
+				case "compose":
+					return CommandResult{Stdout: "2.29.0\n"}, nil
+				case "run":
+					return CommandResult{
+						ExitCode: 125,
+						Stderr:   "docker: Error response from daemon: Bind for 127.0.0.1:18555 failed: port is already allocated",
+					}, errors.New("exit status 125")
+				case "rm":
+					if len(spec.Args) >= 3 && spec.Args[1] == "-f" && spec.Args[2] == "hp_failapp_rel1" {
+						cleanedUp = true
+					}
+					return CommandResult{ExitCode: 0}, nil
+				}
+			}
+			return CommandResult{ExitCode: 0}, nil
+		},
+	}
+
+	p := NewProvider(testProviderConfig(t, runner, false))
+	_, err := p.DeployImage(context.Background(), DeployImageRequest{
+		AppID:         "failapp",
+		ReleaseID:     "rel1",
+		Image:         "nginxinc/nginx-unprivileged:1.27-alpine",
+		ContainerPort: 8080,
+		HostPort:      18555,
+	})
+	if err == nil || !strings.Contains(err.Error(), "port is already allocated") {
+		t.Fatalf("expected port bind failure error, got %v", err)
+	}
+	if !cleanedUp {
+		t.Fatal("expected best-effort rm -f hp_failapp_rel1 cleanup after failed docker run")
+	}
+}

@@ -958,13 +958,12 @@ func (a *DockerAppsAddon) DeployApp(ctx context.Context, id string, req DeployAp
 		if err := ValidatePort(req.HostPort, true); err != nil {
 			return DeployAppResult{}, err
 		}
-		app.HostPort = req.HostPort
 	}
 	if err := ValidateReadinessProbe(req.Probe); err != nil {
 		return DeployAppResult{}, err
 	}
 
-	return a.executeDeploy(ctx, store, cache, broker, sealer, app, "deploy", "", req.Probe, actor)
+	return a.executeDeploy(ctx, store, cache, broker, sealer, app, "deploy", "", req.HostPort, req.Probe, actor)
 }
 
 // RollbackAppRequest optionally selects a specific prior deployment ID to roll back to.
@@ -1048,7 +1047,7 @@ func (a *DockerAppsAddon) RollbackApp(ctx context.Context, id string, req Rollba
 		rollbackSpec.ContainerPort = target.ContainerPort
 	}
 
-	return a.executeDeploy(ctx, store, cache, broker, sealer, rollbackSpec, "rollback", target.ID, req.Probe, actor)
+	return a.executeDeploy(ctx, store, cache, broker, sealer, rollbackSpec, "rollback", target.ID, 0, req.Probe, actor)
 }
 
 func (a *DockerAppsAddon) executeDeploy(
@@ -1060,6 +1059,7 @@ func (a *DockerAppsAddon) executeDeploy(
 	app AppRecord,
 	action string,
 	sourceDeploymentID string,
+	explicitHostPort int,
 	probe *ReadinessProbe,
 	actor string,
 ) (DeployAppResult, error) {
@@ -1144,6 +1144,16 @@ func (a *DockerAppsAddon) executeDeploy(
 		}
 	}
 
+	targetHostPort := app.HostPort
+	if explicitHostPort > 0 {
+		targetHostPort = explicitHostPort
+	} else if app.ContainerName != "" && (app.DeployMode == "image" || app.DeployMode == "dockerfile") {
+		// Blue/green redeploy or rollback over an existing container must allocate a
+		// fresh alternate localhost port so the candidate does not collide with the
+		// currently live container's host port prior to Nginx cutover.
+		targetHostPort = 0
+	}
+
 	var (
 		deployResp DeployResponse
 		agentErr   error
@@ -1155,7 +1165,7 @@ func (a *DockerAppsAddon) executeDeploy(
 			ReleaseID:             releaseID,
 			Image:                 app.Image,
 			ContainerPort:         app.ContainerPort,
-			HostPort:              app.HostPort,
+			HostPort:              targetHostPort,
 			Domain:                app.Domain,
 			TLS:                   tlsCfg,
 			Env:                   envMap,
@@ -1178,7 +1188,7 @@ func (a *DockerAppsAddon) executeDeploy(
 			ContextDir:            app.ContextDir,
 			BuildArgs:             app.BuildArgs,
 			ContainerPort:         app.ContainerPort,
-			HostPort:              app.HostPort,
+			HostPort:              targetHostPort,
 			Domain:                app.Domain,
 			TLS:                   tlsCfg,
 			Env:                   envMap,
@@ -1197,7 +1207,7 @@ func (a *DockerAppsAddon) executeDeploy(
 			ReleaseID:       releaseID,
 			ComposeYAML:     app.ComposeYAML,
 			Env:             envMap,
-			PrimaryHostPort: app.HostPort,
+			PrimaryHostPort: targetHostPort,
 			Domain:          app.Domain,
 			TLS:             tlsCfg,
 			HealthPath:      app.HealthPath,
