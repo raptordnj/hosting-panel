@@ -74,6 +74,7 @@ build-go:
 	go build -o bin/panel-addon ./cmd/panel-addon
 	go build -o bin/addon-docker-compose ./addons/docker-compose
 	go build -o bin/addon-app-toolkit ./addons/app-toolkit
+	go build -o bin/addon-docker-apps ./addons/docker-apps
 
 build:
 	@if [ -d web/node_modules ]; then \

@@ -313,7 +313,7 @@ jobs:
           retention-days: 7
 
   build-binaries:
-    name: Build & Verify All 8 Platform & Addon Binaries
+    name: Build & Verify All 9 Platform & Addon Binaries
     runs-on: ubuntu-24.04
     needs: [web]
     timeout-minutes: 15
@@ -333,7 +333,7 @@ jobs:
           name: web-dist
           path: web/dist
 
-      - name: Build all 8 binaries
+      - name: Build all 9 binaries
         run: |
           set -euo pipefail
           mkdir -p bin
@@ -345,8 +345,9 @@ jobs:
           go build -o bin/panel-addon ./cmd/panel-addon
           go build -o bin/addon-docker-compose ./addons/docker-compose
           go build -o bin/addon-app-toolkit ./addons/app-toolkit
+          go build -o bin/addon-docker-apps ./addons/docker-apps
           ls -lh bin/
-          for bin_name in panel-server orchestrator node-agent telemetry-service gate-runner panel-addon addon-docker-compose addon-app-toolkit; do
+          for bin_name in panel-server orchestrator node-agent telemetry-service gate-runner panel-addon addon-docker-compose addon-app-toolkit addon-docker-apps; do
             test -x "bin/${bin_name}"
           done
 
