@@ -81,7 +81,7 @@ func TestEmbeddedMigrationsFilesPresent(t *testing.T) {
 	}
 	sort.Strings(sqlFiles)
 
-	want := []string{"0001_initial_schema.sql", "0002_panel_expansion.sql"}
+	want := []string{"0001_initial_schema.sql", "0002_panel_expansion.sql", "0003_enterprise_core.sql"}
 	if len(sqlFiles) != len(want) {
 		t.Fatalf("embedded sql files = %v, want %v", sqlFiles, want)
 	}
@@ -123,7 +123,7 @@ func TestRealPostgresMigrationsIdempotencyTablesAndConstraints(t *testing.T) {
 	}
 
 	firstVersions := readVersions()
-	expectedVersions := []string{"0001_initial_schema.sql", "0002_panel_expansion.sql"}
+	expectedVersions := []string{"0001_initial_schema.sql", "0002_panel_expansion.sql", "0003_enterprise_core.sql"}
 	if len(firstVersions) != len(expectedVersions) {
 		t.Fatalf("schema_migrations count = %d (%v), want %v", len(firstVersions), firstVersions, expectedVersions)
 	}
@@ -146,13 +146,15 @@ func TestRealPostgresMigrationsIdempotencyTablesAndConstraints(t *testing.T) {
 		}
 	}
 
-	// Also verify 0002_panel_expansion.sql itself is directly re-executable (CREATE TABLE/INDEX IF NOT EXISTS).
-	sql0002, err := fs.ReadFile(migrations.FS, "0002_panel_expansion.sql")
-	if err != nil {
-		t.Fatalf("ReadFile 0002_panel_expansion.sql: %v", err)
-	}
-	if _, err := pool.Exec(ctx, string(sql0002)); err != nil {
-		t.Fatalf("direct re-execution of 0002_panel_expansion.sql failed: %v", err)
+	// Also verify 0002_panel_expansion.sql and 0003_enterprise_core.sql are directly re-executable (CREATE TABLE/INDEX IF NOT EXISTS).
+	for _, idempotentSQL := range []string{"0002_panel_expansion.sql", "0003_enterprise_core.sql"} {
+		sqlBytes, err := fs.ReadFile(migrations.FS, idempotentSQL)
+		if err != nil {
+			t.Fatalf("ReadFile %s: %v", idempotentSQL, err)
+		}
+		if _, err := pool.Exec(ctx, string(sqlBytes)); err != nil {
+			t.Fatalf("direct re-execution of %s failed: %v", idempotentSQL, err)
+		}
 	}
 
 	// 2. Assert all 23 initial tables (0001) and all 13 v0.3.0 expansion tables (0002) exist.
@@ -197,6 +199,13 @@ func TestRealPostgresMigrationsIdempotencyTablesAndConstraints(t *testing.T) {
 		"identity_totp_factors",
 	}
 
+	enterpriseCoreTables := []string{
+		"core_outbox_events",
+		"core_leader_leases",
+		"core_addons",
+		"addon_schema_migrations",
+	}
+
 	assertTableExists := func(tbl string) {
 		t.Helper()
 		var exists bool
@@ -213,6 +222,9 @@ func TestRealPostgresMigrationsIdempotencyTablesAndConstraints(t *testing.T) {
 		assertTableExists(tbl)
 	}
 	for _, tbl := range expansionTables {
+		assertTableExists(tbl)
+	}
+	for _, tbl := range enterpriseCoreTables {
 		assertTableExists(tbl)
 	}
 	assertTableExists("schema_migrations")
@@ -374,6 +386,94 @@ func TestRealPostgresMigrationsIdempotencyTablesAndConstraints(t *testing.T) {
 
 		mustExec(t, ctx, pool, `INSERT INTO security_site_rules (id, app_id, kind, value_ciphertext) VALUES ('sr1', 'app1', 'ip_allow', '\x01'::bytea)`)
 		mustFail(t, ctx, pool, `INSERT INTO security_site_rules (id, app_id, kind, value_ciphertext) VALUES ('sr2', 'app1', 'waf_magic', '\x01'::bytea)`, "invalid site rule kind")
+	})
+
+	t.Run("0003 core_outbox_events constraints, partial unique idempotency index, and pending scan index", func(t *testing.T) {
+		// Verify required indexes exist with expected properties.
+		var idempIdxDef string
+		if err := pool.QueryRow(ctx,
+			`SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'core_outbox_events' AND indexname = 'idx_core_outbox_events_idempotency_key'`,
+		).Scan(&idempIdxDef); err != nil {
+			t.Fatalf("expected idx_core_outbox_events_idempotency_key to exist: %v", err)
+		}
+		if !strings.Contains(strings.ToUpper(idempIdxDef), "UNIQUE") || !strings.Contains(idempIdxDef, "WHERE") {
+			t.Fatalf("expected partial unique index on idempotency_key, got: %s", idempIdxDef)
+		}
+
+		var scanIdxDef string
+		if err := pool.QueryRow(ctx,
+			`SELECT indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'core_outbox_events' AND indexname = 'idx_core_outbox_events_pending_scan'`,
+		).Scan(&scanIdxDef); err != nil {
+			t.Fatalf("expected idx_core_outbox_events_pending_scan to exist: %v", err)
+		}
+		for _, col := range []string{"status", "available_at", "created_at"} {
+			if !strings.Contains(scanIdxDef, col) {
+				t.Fatalf("expected pending scan index to contain %q, got: %s", col, scanIdxDef)
+			}
+		}
+
+		// Multiple NULL and empty idempotency keys must be permitted by the partial unique index.
+		mustExec(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json, idempotency_key) VALUES ('ob_null_1', 'app.created', '{"id":"1"}'::jsonb, NULL)`)
+		mustExec(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json, idempotency_key) VALUES ('ob_null_2', 'app.created', '{"id":"2"}'::jsonb, NULL)`)
+		mustExec(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json, idempotency_key) VALUES ('ob_empty_1', 'app.created', '{"id":"3"}'::jsonb, '')`)
+		mustExec(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json, idempotency_key) VALUES ('ob_empty_2', 'app.created', '{"id":"4"}'::jsonb, '')`)
+
+		// Non-empty idempotency_key must enforce uniqueness.
+		mustExec(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json, idempotency_key) VALUES ('ob_idem_1', 'app.created', '{"id":"5"}'::jsonb, 'idem-key-1')`)
+		mustFail(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json, idempotency_key) VALUES ('ob_idem_2', 'app.created', '{"id":"6"}'::jsonb, 'idem-key-1')`, "duplicate non-empty idempotency_key")
+
+		// Status and attempts CHECK constraints.
+		mustExec(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json, status, attempts) VALUES ('ob_pub', 'app.created', '{}'::jsonb, 'published', 1)`)
+		mustExec(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json, status, attempts) VALUES ('ob_dlq', 'app.created', '{}'::jsonb, 'dead_letter', 5)`)
+		mustFail(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json, status) VALUES ('ob_bad_status', 'app.created', '{}'::jsonb, 'bogus')`, "invalid outbox status")
+		mustFail(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json, attempts) VALUES ('ob_bad_att', 'app.created', '{}'::jsonb, -1)`, "negative attempts")
+		mustFail(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json) VALUES ('   ', 'app.created', '{}'::jsonb)`, "blank outbox id")
+		mustFail(t, ctx, pool, `INSERT INTO core_outbox_events (id, event_name, payload_json) VALUES ('ob_blank_evt', '   ', '{}'::jsonb)`, "blank event_name")
+	})
+
+	t.Run("0003 core_leader_leases constraints", func(t *testing.T) {
+		mustExec(t, ctx, pool, `INSERT INTO core_leader_leases (lease_name, holder_id, fencing_token, expires_at) VALUES ('outbox-relay', 'node-1', 1, NOW() + INTERVAL '5 seconds')`)
+		mustFail(t, ctx, pool, `INSERT INTO core_leader_leases (lease_name, holder_id, fencing_token, expires_at) VALUES ('outbox-relay', 'node-2', 2, NOW() + INTERVAL '5 seconds')`, "duplicate lease_name PK")
+		mustFail(t, ctx, pool, `INSERT INTO core_leader_leases (lease_name, holder_id, fencing_token, expires_at) VALUES ('bad-token', 'node-1', 0, NOW() + INTERVAL '5 seconds')`, "fencing_token < 1")
+		mustFail(t, ctx, pool, `INSERT INTO core_leader_leases (lease_name, holder_id, fencing_token, expires_at) VALUES ('', 'node-1', 1, NOW() + INTERVAL '5 seconds')`, "empty lease_name")
+		mustFail(t, ctx, pool, `INSERT INTO core_leader_leases (lease_name, holder_id, fencing_token, expires_at) VALUES ('bad-holder', '', 1, NOW() + INTERVAL '5 seconds')`, "empty holder_id")
+	})
+
+	t.Run("0003 core_addons and addon_schema_migrations constraints", func(t *testing.T) {
+		for _, tc := range []struct {
+			id     string
+			tier   string
+			status string
+		}{
+			{"addon_builtin", "built_in", "enabled"},
+			{"addon_oop", "out_of_process", "installed"},
+			{"addon_wasm", "wasm", "isolated"},
+			{"addon_deg", "built_in", "degraded"},
+			{"addon_dis", "out_of_process", "disabled"},
+		} {
+			mustExec(t, ctx, pool, fmt.Sprintf(
+				`INSERT INTO core_addons (id, name, version, tier, status, manifest_json) VALUES ('%s', '%s', '1.0.0', '%s', '%s', '{"id":"%s"}'::jsonb)`,
+				tc.id, tc.id, tc.tier, tc.status, tc.id,
+			))
+		}
+		mustFail(t, ctx, pool, `INSERT INTO core_addons (id, name, version, tier, status, manifest_json) VALUES ('addon_bad_tier', 'Bad', '1.0.0', 'kernel_module', 'installed', '{}'::jsonb)`, "invalid addon tier")
+		mustFail(t, ctx, pool, `INSERT INTO core_addons (id, name, version, tier, status, manifest_json) VALUES ('addon_bad_status', 'Bad', '1.0.0', 'wasm', 'crashed', '{}'::jsonb)`, "invalid addon status")
+
+		// Verify default capabilities_json = '{}' and health_status = 'unknown'.
+		var capsJSON, healthStatus string
+		if err := pool.QueryRow(ctx, `SELECT capabilities_json::text, health_status FROM core_addons WHERE id = 'addon_builtin'`).Scan(&capsJSON, &healthStatus); err != nil {
+			t.Fatalf("query core_addons defaults: %v", err)
+		}
+		if capsJSON != "{}" || healthStatus != "unknown" {
+			t.Fatalf("unexpected core_addons defaults: capabilities_json=%q health_status=%q", capsJSON, healthStatus)
+		}
+
+		// addon_schema_migrations composite PK (addon_id, version).
+		mustExec(t, ctx, pool, `INSERT INTO addon_schema_migrations (addon_id, version, checksum) VALUES ('addon_builtin', '0001_init.sql', 'sha256:aaa')`)
+		mustExec(t, ctx, pool, `INSERT INTO addon_schema_migrations (addon_id, version, checksum) VALUES ('addon_builtin', '0002_idx.sql', 'sha256:bbb')`)
+		mustExec(t, ctx, pool, `INSERT INTO addon_schema_migrations (addon_id, version, checksum) VALUES ('addon_oop', '0001_init.sql', 'sha256:ccc')`)
+		mustFail(t, ctx, pool, `INSERT INTO addon_schema_migrations (addon_id, version, checksum) VALUES ('addon_builtin', '0001_init.sql', 'sha256:dup')`, "duplicate (addon_id, version)")
+		mustFail(t, ctx, pool, `INSERT INTO addon_schema_migrations (addon_id, version, checksum) VALUES ('', '0001_init.sql', 'sha256:bad')`, "empty addon_id")
 	})
 }
 

@@ -19,6 +19,38 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+type spyOutboxWriter struct {
+	mu          sync.Mutex
+	calls       []outboxCall
+	err         error
+	onWriteHook func(tx pgx.Tx, evt eventbus.Event)
+}
+
+type outboxCall struct {
+	tx  pgx.Tx
+	evt eventbus.Event
+}
+
+func (s *spyOutboxWriter) WriteEventTx(_ context.Context, tx pgx.Tx, evt eventbus.Event) error {
+	s.mu.Lock()
+	s.calls = append(s.calls, outboxCall{tx: tx, evt: evt})
+	hook := s.onWriteHook
+	err := s.err
+	s.mu.Unlock()
+	if hook != nil {
+		hook(tx, evt)
+	}
+	return err
+}
+
+func (s *spyOutboxWriter) Calls() []outboxCall {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]outboxCall, len(s.calls))
+	copy(out, s.calls)
+	return out
+}
+
 type testEvent struct {
 	name string
 	id   string
@@ -270,6 +302,125 @@ func TestUnitOfWorkDiscardsEvictionsOnCommitFailureAndPanic(t *testing.T) {
 	})
 }
 
+func TestUnitOfWorkOutboxWritesBeforeCommitAndDiscardsOnFailure(t *testing.T) {
+	t.Run("WithOutboxWriter persists inside tx before commit and still notifies bus post-commit", func(t *testing.T) {
+		inv := &spyInvalidator{}
+		bus := eventbus.New()
+
+		var timeline []string
+		var mu sync.Mutex
+		record := func(step string) {
+			mu.Lock()
+			defer mu.Unlock()
+			timeline = append(timeline, step)
+		}
+
+		bus.Subscribe("apps.created", func(_ context.Context, _ eventbus.Event) error {
+			record("bus_publish")
+			return nil
+		})
+
+		tx := &fakeTx{}
+		tx.onCommit = func() {
+			record("tx_commit")
+		}
+
+		writer := &spyOutboxWriter{
+			onWriteHook: func(gotTx pgx.Tx, evt eventbus.Event) {
+				if gotTx != tx {
+					t.Errorf("expected outbox write to use active tx")
+				}
+				if tx.committed {
+					t.Errorf("outbox write must execute BEFORE tx.Commit")
+				}
+				record("outbox_write:" + evt.EventName())
+			},
+		}
+
+		mgr := db.NewTxManager(&fakeBeginner{tx: tx}, inv, bus, db.WithOutboxWriter(writer))
+		err := mgr.RunInTx(context.Background(), func(_ context.Context, uow *db.UnitOfWork) error {
+			record("fn_body")
+			uow.DeferEvict([]string{"apps:v1:a1"}, nil)
+			uow.DeferEvent(testEvent{name: "apps.created", id: "a1"})
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("RunInTx failed: %v", err)
+		}
+
+		wantOrder := []string{"fn_body", "outbox_write:apps.created", "tx_commit", "bus_publish"}
+		mu.Lock()
+		defer mu.Unlock()
+		if len(timeline) != len(wantOrder) {
+			t.Fatalf("timeline = %v, want %v", timeline, wantOrder)
+		}
+		for i := range wantOrder {
+			if timeline[i] != wantOrder[i] {
+				t.Fatalf("timeline[%d] = %q, want %q (full=%v)", i, timeline[i], wantOrder[i], timeline)
+			}
+		}
+		if len(inv.Calls()) != 1 {
+			t.Fatalf("expected 1 post-commit cache eviction, got %d", len(inv.Calls()))
+		}
+	})
+
+	t.Run("SetOutboxWriter rolls back tx when outbox write fails", func(t *testing.T) {
+		inv := &spyInvalidator{}
+		bus := eventbus.New()
+		published := 0
+		bus.Subscribe("apps.created", func(_ context.Context, _ eventbus.Event) error {
+			published++
+			return nil
+		})
+
+		tx := &fakeTx{}
+		outboxErr := errors.New("outbox insert failed")
+		writer := &spyOutboxWriter{err: outboxErr}
+
+		mgr := db.NewTxManager(&fakeBeginner{tx: tx}, inv, bus)
+		mgr.SetOutboxWriter(writer)
+
+		err := mgr.RunInTx(context.Background(), func(_ context.Context, uow *db.UnitOfWork) error {
+			uow.DeferEvict([]string{"apps:v1:a2"}, nil)
+			uow.DeferEvent(testEvent{name: "apps.created", id: "a2"})
+			return nil
+		})
+		if !errors.Is(err, outboxErr) {
+			t.Fatalf("expected outboxErr, got %v", err)
+		}
+		if tx.committed {
+			t.Fatalf("tx must NOT commit when outbox write fails")
+		}
+		if !tx.rolledBack {
+			t.Fatalf("tx must roll back when outbox write fails")
+		}
+		if len(inv.Calls()) != 0 || published != 0 {
+			t.Fatalf("expected 0 post-commit side effects on outbox error, got evicts=%d events=%d", len(inv.Calls()), published)
+		}
+	})
+
+	t.Run("business error skips outbox writer entirely", func(t *testing.T) {
+		tx := &fakeTx{}
+		writer := &spyOutboxWriter{}
+		mgr := db.NewTxManager(&fakeBeginner{tx: tx}, nil, nil, db.WithOutboxWriter(writer))
+
+		bizErr := errors.New("domain validation failed")
+		err := mgr.RunInTx(context.Background(), func(_ context.Context, uow *db.UnitOfWork) error {
+			uow.DeferEvent(testEvent{name: "apps.created", id: "a3"})
+			return bizErr
+		})
+		if !errors.Is(err, bizErr) {
+			t.Fatalf("expected bizErr, got %v", err)
+		}
+		if len(writer.Calls()) != 0 {
+			t.Fatalf("expected 0 outbox writes on business error, got %d", len(writer.Calls()))
+		}
+		if !tx.rolledBack || tx.committed {
+			t.Fatalf("expected rollback without commit")
+		}
+	})
+}
+
 func startEphemeralPostgres(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 
@@ -354,6 +505,10 @@ func TestMigrationsSchemaConstraintsAndRealTxManager(t *testing.T) {
 		"telemetry_probe_results",
 		"telemetry_alert_rules",
 		"telemetry_alerts",
+		"core_outbox_events",
+		"core_leader_leases",
+		"core_addons",
+		"addon_schema_migrations",
 	}
 	for _, tbl := range expectedTables {
 		var exists bool
@@ -491,4 +646,59 @@ func TestMigrationsSchemaConstraintsAndRealTxManager(t *testing.T) {
 	if z3Count != 0 {
 		t.Fatalf("expected z3 to be rolled back, got count=%d", z3Count)
 	}
+
+	// Verify real PostgreSQL transactional outbox atomicity via WithOutboxWriter.
+	pgOutboxWriter := &pgTestOutboxWriter{}
+	var postCommitBusEvents int
+	bus.Subscribe("zone.created", func(_ context.Context, _ eventbus.Event) error {
+		postCommitBusEvents++
+		return nil
+	})
+	mgrWithOutbox := db.NewTxManager(pool, inv, bus, db.WithOutboxWriter(pgOutboxWriter))
+
+	if err := mgrWithOutbox.RunInTx(ctx, func(ctx context.Context, uow *db.UnitOfWork) error {
+		if _, err := uow.Tx().Exec(ctx, `INSERT INTO tenancy_zones (id, slug, name) VALUES ('z4', 'zone-4', 'Zone 4')`); err != nil {
+			return err
+		}
+		uow.DeferEvent(testEvent{name: "zone.created", id: "z4"})
+		return nil
+	}); err != nil {
+		t.Fatalf("real outbox commit failed: %v", err)
+	}
+	var obCount int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM core_outbox_events WHERE event_name = 'zone.created'`).Scan(&obCount); err != nil {
+		t.Fatalf("count outbox rows: %v", err)
+	}
+	if obCount != 1 {
+		t.Fatalf("expected 1 committed outbox event, got %d", obCount)
+	}
+	if postCommitBusEvents != 1 {
+		t.Fatalf("expected 1 post-commit in-process bus event, got %d", postCommitBusEvents)
+	}
+
+	// Rollback must discard both the zone row AND the outbox row.
+	_ = mgrWithOutbox.RunInTx(ctx, func(ctx context.Context, uow *db.UnitOfWork) error {
+		if _, err := uow.Tx().Exec(ctx, `INSERT INTO tenancy_zones (id, slug, name) VALUES ('z5', 'zone-5', 'Zone 5')`); err != nil {
+			return err
+		}
+		uow.DeferEvent(testEvent{name: "zone.rolled_back", id: "z5"})
+		return errors.New("rollback both")
+	})
+	var rbObCount int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM core_outbox_events WHERE event_name = 'zone.rolled_back'`).Scan(&rbObCount); err != nil {
+		t.Fatalf("count rolled-back outbox rows: %v", err)
+	}
+	if rbObCount != 0 {
+		t.Fatalf("expected 0 rolled-back outbox rows, got %d", rbObCount)
+	}
+}
+
+type pgTestOutboxWriter struct{}
+
+func (*pgTestOutboxWriter) WriteEventTx(ctx context.Context, tx pgx.Tx, evt eventbus.Event) error {
+	_, err := tx.Exec(ctx,
+		`INSERT INTO core_outbox_events (id, event_name, payload_json) VALUES ($1, $2, '{}'::jsonb)`,
+		"uow-test-"+evt.EventName(), evt.EventName(),
+	)
+	return err
 }

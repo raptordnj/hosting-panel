@@ -23,6 +23,24 @@ type EventPublisher interface {
 	Publish(ctx context.Context, evt eventbus.Event) error
 }
 
+// OutboxWriter persists staged domain events inside the active PostgreSQL
+// transaction prior to Commit so events are durable across crashes.
+// Satisfied by *outbox.Store.
+type OutboxWriter interface {
+	WriteEventTx(ctx context.Context, tx pgx.Tx, evt eventbus.Event) error
+}
+
+// TxManagerOption configures optional PgTxManager behavior.
+type TxManagerOption func(*PgTxManager)
+
+// WithOutboxWriter configures PgTxManager to persist every uow.DeferEvent(evt)
+// into the transactional outbox inside the same PostgreSQL transaction before Commit.
+func WithOutboxWriter(w OutboxWriter) TxManagerOption {
+	return func(m *PgTxManager) {
+		m.outbox = w
+	}
+}
+
 // TxManager executes transactional workloads with post-commit cache eviction
 // and domain event dispatch.
 type TxManager interface {
@@ -72,6 +90,17 @@ func (u *UnitOfWork) DeferEvent(evt eventbus.Event) {
 	u.events = append(u.events, evt)
 }
 
+func (u *UnitOfWork) peekEvents() []eventbus.Event {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if len(u.events) == 0 {
+		return nil
+	}
+	events := make([]eventbus.Event, len(u.events))
+	copy(events, u.events)
+	return events
+}
+
 func (u *UnitOfWork) drain() (keys []string, tags []string, events []eventbus.Event) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -101,15 +130,39 @@ type PgTxManager struct {
 	beginner    TxBeginner
 	invalidator cache.Invalidator
 	bus         EventPublisher
+
+	mu     sync.RWMutex
+	outbox OutboxWriter
 }
 
 // NewTxManager constructs a PostgreSQL-backed TxManager.
-func NewTxManager(beginner TxBeginner, invalidator cache.Invalidator, bus EventPublisher) *PgTxManager {
-	return &PgTxManager{
+// Optional TxManagerOption values (such as WithOutboxWriter) preserve full
+// backward compatibility with existing three-argument callers.
+func NewTxManager(beginner TxBeginner, invalidator cache.Invalidator, bus EventPublisher, opts ...TxManagerOption) *PgTxManager {
+	m := &PgTxManager{
 		beginner:    beginner,
 		invalidator: invalidator,
 		bus:         bus,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(m)
+		}
+	}
+	return m
+}
+
+// SetOutboxWriter sets or replaces the transactional OutboxWriter used by RunInTx.
+func (m *PgTxManager) SetOutboxWriter(w OutboxWriter) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.outbox = w
+}
+
+func (m *PgTxManager) getOutboxWriter() OutboxWriter {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.outbox
 }
 
 // RunInTx opens a PostgreSQL transaction, executes fn, commits on success,
@@ -142,6 +195,16 @@ func (m *PgTxManager) RunInTx(ctx context.Context, fn func(ctx context.Context, 
 
 	if err := fn(ctx, uow); err != nil {
 		return err
+	}
+
+	// Persist staged domain events into the transactional outbox inside the SAME
+	// PostgreSQL transaction BEFORE Commit so no event is ever lost on crash.
+	if outboxWriter := m.getOutboxWriter(); outboxWriter != nil {
+		for _, evt := range uow.peekEvents() {
+			if err := outboxWriter.WriteEventTx(ctx, tx, evt); err != nil {
+				return fmt.Errorf("db: write outbox event %q: %w", evt.EventName(), err)
+			}
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {

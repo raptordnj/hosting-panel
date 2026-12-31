@@ -404,4 +404,365 @@ func TestBoundedL1EvictsOldestEntries(t *testing.T) {
 	if _, hit, _ := cache.ProbeOnly[sampleSnapshot](ctx, c, "k3", opts); !hit {
 		t.Fatalf("expected k3 to remain in bounded L1")
 	}
+	if st := c.Stats(); st.Evictions != 1 || st.Entries != 2 {
+		t.Fatalf("expected Evictions=1 Entries=2, got %+v", st)
+	}
+}
+
+func TestTwoTierCache64ShardContentionAndStats(t *testing.T) {
+	c := cache.NewTwoTierCache(nil, cache.Options{
+		MaxEntries:     2048,
+		MaxMemoryBytes: 8 << 20,
+	})
+	ctx := context.Background()
+	opts := cache.EntryOptions{
+		L1TTL:     time.Minute,
+		DisableL2: true,
+		Tags:      []string{"shard:stress"},
+	}
+
+	const workers = 32
+	const keysPerWorker = 64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for w := range workers {
+		go func(workerID int) {
+			defer wg.Done()
+			for i := range keysPerWorker {
+				key := fmt.Sprintf("stress:v1:w%d:k%d", workerID, i)
+				box, err := cache.GetOrLoad(ctx, c, key, opts, func(context.Context) (sampleSnapshot, bool, error) {
+					return sampleSnapshot{ID: key, Role: "member"}, true, nil
+				})
+				if err != nil || !box.Found || box.Value.ID != key {
+					t.Errorf("GetOrLoad(%s) unexpected: box=%+v err=%v", key, box, err)
+					return
+				}
+				// Repeat read must hit L1.
+				hitBox, hit, err := cache.ProbeOnly[sampleSnapshot](ctx, c, key, opts)
+				if err != nil || !hit || hitBox.Value.ID != key {
+					t.Errorf("ProbeOnly(%s) unexpected: hit=%v box=%+v err=%v", key, hit, hitBox, err)
+					return
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+
+	st := c.Stats()
+	wantTotal := int64(workers * keysPerWorker)
+	if st.Entries != wantTotal {
+		t.Fatalf("expected Entries=%d, got %d (stats=%+v)", wantTotal, st.Entries, st)
+	}
+	if st.L1Hits != wantTotal {
+		t.Fatalf("expected L1Hits=%d, got %d", wantTotal, st.L1Hits)
+	}
+	if st.L1Misses != wantTotal {
+		t.Fatalf("expected L1Misses=%d, got %d", wantTotal, st.L1Misses)
+	}
+	if st.ApproxBytes <= 0 {
+		t.Fatalf("expected positive ApproxBytes, got %d", st.ApproxBytes)
+	}
+}
+
+func TestTwoTierCacheByteBudgetEviction(t *testing.T) {
+	// Budget allows roughly two ~1 KiB entries (plus overhead), forcing eviction on the 3rd.
+	const budget int64 = 2600
+	c := cache.NewTwoTierCache(nil, cache.Options{
+		MaxEntries:     1000,
+		MaxMemoryBytes: budget,
+	})
+	ctx := context.Background()
+	opts := cache.EntryOptions{L1TTL: time.Minute, DisableL2: true}
+
+	payload := make([]byte, 1024)
+	for i := range payload {
+		payload[i] = byte(i)
+	}
+
+	for _, k := range []string{"blob:v1:1", "blob:v1:2", "blob:v1:3"} {
+		_, err := cache.GetOrLoad(ctx, c, k, opts, func(context.Context) ([]byte, bool, error) {
+			cp := append([]byte(nil), payload...)
+			return cp, true, nil
+		})
+		if err != nil {
+			t.Fatalf("GetOrLoad(%s) failed: %v", k, err)
+		}
+	}
+
+	st := c.Stats()
+	if st.ApproxBytes > budget {
+		t.Fatalf("expected ApproxBytes <= %d, got %d", budget, st.ApproxBytes)
+	}
+	if st.Evictions < 1 {
+		t.Fatalf("expected at least 1 byte-budget eviction, got %+v", st)
+	}
+	if _, hit, _ := cache.ProbeOnly[[]byte](ctx, c, "blob:v1:1", opts); hit {
+		t.Fatalf("expected oldest entry blob:v1:1 to be evicted under byte budget")
+	}
+	if _, hit, _ := cache.ProbeOnly[[]byte](ctx, c, "blob:v1:3", opts); !hit {
+		t.Fatalf("expected newest entry blob:v1:3 to remain in L1")
+	}
+
+	// Single oversized item (> MaxMemoryBytes) must not exceed budget or wipe existing entries.
+	_, err := cache.GetOrLoad(ctx, c, "blob:v1:huge", opts, func(context.Context) ([]byte, bool, error) {
+		return make([]byte, 4096), true, nil
+	})
+	if err != nil {
+		t.Fatalf("oversized GetOrLoad failed: %v", err)
+	}
+	if _, hit, _ := cache.ProbeOnly[[]byte](ctx, c, "blob:v1:huge", opts); hit {
+		t.Fatalf("expected oversized item not to be retained in L1")
+	}
+	if st2 := c.Stats(); st2.ApproxBytes > budget {
+		t.Fatalf("expected ApproxBytes <= %d after oversized write, got %d", budget, st2.ApproxBytes)
+	}
+}
+
+type customSizedSnapshot struct {
+	ID    string `json:"id"`
+	Size  int64  `json:"size"`
+	calls *atomic.Int32
+}
+
+func (s customSizedSnapshot) EstimatedBytes() int64 {
+	if s.calls != nil {
+		s.calls.Add(1)
+	}
+	return s.Size
+}
+
+func TestTwoTierCacheByteSizerViaGetOrLoad(t *testing.T) {
+	// Each customSizedSnapshot reports 1000 bytes (plus small entry/box overhead ~150B),
+	// so a 2500-byte budget holds at most 2 entries and must evict the oldest on the 3rd.
+	const budget int64 = 2500
+	c := cache.NewTwoTierCache(nil, cache.Options{
+		MaxEntries:     1000,
+		MaxMemoryBytes: budget,
+	})
+	ctx := context.Background()
+	opts := cache.EntryOptions{L1TTL: time.Minute, MissTTL: time.Minute, DisableL2: true}
+
+	var sizerCalls atomic.Int32
+	for _, k := range []string{"sized:v1:1", "sized:v1:2", "sized:v1:3"} {
+		_, err := cache.GetOrLoad(ctx, c, k, opts, func(context.Context) (customSizedSnapshot, bool, error) {
+			return customSizedSnapshot{ID: k, Size: 1000, calls: &sizerCalls}, true, nil
+		})
+		if err != nil {
+			t.Fatalf("GetOrLoad(%s) failed: %v", k, err)
+		}
+	}
+
+	if got := sizerCalls.Load(); got != 3 {
+		t.Fatalf("expected ByteSizer.EstimatedBytes() to be invoked 3 times via GetOrLoad, got %d", got)
+	}
+
+	st := c.Stats()
+	if st.ApproxBytes > budget {
+		t.Fatalf("expected ApproxBytes <= %d, got %d", budget, st.ApproxBytes)
+	}
+	if st.ApproxBytes < 2000 {
+		t.Fatalf("expected ApproxBytes to account for custom ByteSizer (>=2000), got %d", st.ApproxBytes)
+	}
+	if st.Evictions < 1 {
+		t.Fatalf("expected at least 1 byte-budget eviction via ByteSizer, got %+v", st)
+	}
+	if _, hit, _ := cache.ProbeOnly[customSizedSnapshot](ctx, c, "sized:v1:1", opts); hit {
+		t.Fatalf("expected oldest entry sized:v1:1 to be evicted under ByteSizer budget")
+	}
+	if _, hit, _ := cache.ProbeOnly[customSizedSnapshot](ctx, c, "sized:v1:3", opts); !hit {
+		t.Fatalf("expected newest entry sized:v1:3 to remain in L1")
+	}
+
+	// Negative cache miss (!Found) fast-paths without invoking ByteSizer on zero value.
+	before := sizerCalls.Load()
+	box, err := cache.GetOrLoad(ctx, c, "sized:v1:missing", opts, func(context.Context) (customSizedSnapshot, bool, error) {
+		return customSizedSnapshot{ID: "missing", Size: 5000, calls: &sizerCalls}, false, nil
+	})
+	if err != nil || box.Found {
+		t.Fatalf("expected negative cache hit Found=false, got box=%+v err=%v", box, err)
+	}
+	if got := sizerCalls.Load(); got != before {
+		t.Fatalf("expected negative cache miss not to invoke ByteSizer, calls went %d -> %d", before, got)
+	}
+}
+
+func TestTwoTierCacheFlushLocalAtomic(t *testing.T) {
+	c := cache.NewTwoTierCache(nil, cache.Options{MaxEntries: 1024})
+	ctx := context.Background()
+	opts := cache.EntryOptions{
+		L1TTL:     time.Minute,
+		DisableL2: true,
+		Tags:      []string{"flush:test"},
+	}
+
+	const totalKeys = 256
+	for i := range totalKeys {
+		k := fmt.Sprintf("flush:v1:k%d", i)
+		_, err := cache.GetOrLoad(ctx, c, k, opts, func(context.Context) (sampleSnapshot, bool, error) {
+			return sampleSnapshot{ID: k, Role: "ok"}, true, nil
+		})
+		if err != nil {
+			t.Fatalf("GetOrLoad(%s) failed: %v", k, err)
+		}
+	}
+
+	if st := c.Stats(); st.Entries != totalKeys || st.ApproxBytes <= 0 {
+		t.Fatalf("expected %d entries and positive bytes before flush, got %+v", totalKeys, st)
+	}
+
+	// Exercise FlushLocal concurrently with readers to verify race-freedom.
+	var wg sync.WaitGroup
+	wg.Add(8)
+	for g := range 8 {
+		go func(id int) {
+			defer wg.Done()
+			for i := range 32 {
+				_, _, _ = cache.ProbeOnly[sampleSnapshot](ctx, c, fmt.Sprintf("flush:v1:k%d", (id*32+i)%totalKeys), opts)
+			}
+		}(g)
+	}
+	c.FlushLocal()
+	wg.Wait()
+
+	st := c.Stats()
+	if st.Entries != 0 || st.ApproxBytes != 0 {
+		t.Fatalf("expected 0 entries and 0 approx bytes after FlushLocal, got %+v", st)
+	}
+	for i := range totalKeys {
+		k := fmt.Sprintf("flush:v1:k%d", i)
+		if _, hit, _ := cache.ProbeOnly[sampleSnapshot](ctx, c, k, opts); hit {
+			t.Fatalf("expected key %s to be cleared after FlushLocal", k)
+		}
+	}
+}
+
+func TestPubSubReconnectTriggersFlushLocal(t *testing.T) {
+	client, addr := startEphemeralCacheValkey(t)
+	adminClient := redis.NewClient(&redis.Options{Addr: addr})
+	t.Cleanup(func() { _ = adminClient.Close() })
+
+	c := cache.NewTwoTierCache(client, cache.Options{MaxEntries: 1024})
+	inv := cache.NewRedisInvalidator(c, client)
+
+	subCtx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	if err := inv.StartSubscriber(subCtx); err != nil {
+		t.Fatalf("StartSubscriber failed: %v", err)
+	}
+
+	ctx := context.Background()
+	opts := cache.EntryOptions{
+		L1TTL:     time.Minute,
+		DisableL2: true,
+		Tags:      []string{"reconnect:tag"},
+	}
+
+	// Populate multiple keys across shards in L1.
+	for i := range 32 {
+		k := fmt.Sprintf("reconnect:v1:k%d", i)
+		_, err := cache.GetOrLoad(ctx, c, k, opts, func(context.Context) (sampleSnapshot, bool, error) {
+			return sampleSnapshot{ID: k, Role: "cached"}, true, nil
+		})
+		if err != nil {
+			t.Fatalf("GetOrLoad(%s) failed: %v", k, err)
+		}
+	}
+	if st := c.Stats(); st.Entries != 32 {
+		t.Fatalf("expected 32 L1 entries before disconnect, got %d", st.Entries)
+	}
+	if got := inv.ReconnectFlushesCount(); got != 0 {
+		t.Fatalf("expected 0 reconnect flushes before disconnect, got %d", got)
+	}
+
+	// Force-disconnect all Pub/Sub clients on Valkey to simulate a transient network partition.
+	killed, err := adminClient.Do(ctx, "CLIENT", "KILL", "TYPE", "pubsub").Int64()
+	if err != nil {
+		t.Fatalf("CLIENT KILL TYPE pubsub failed: %v", err)
+	}
+	if killed < 1 {
+		t.Fatalf("expected at least 1 pubsub connection killed, got %d", killed)
+	}
+
+	// Subscriber must reconnect, invoke FlushLocal(), and increment ReconnectFlushesCount().
+	deadline := time.Now().Add(5 * time.Second)
+	flushed := false
+	for time.Now().Before(deadline) {
+		if inv.ReconnectFlushesCount() >= 1 && c.Stats().Entries == 0 {
+			flushed = true
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if !flushed {
+		t.Fatalf("expected automatic L1 flush on Pub/Sub reconnect (reconnectFlushes=%d, entries=%d)",
+			inv.ReconnectFlushesCount(), c.Stats().Entries)
+	}
+
+	// Verify Pub/Sub invalidation continues working cleanly after reconnect.
+	peerCache := cache.NewTwoTierCache(adminClient, cache.Options{MaxEntries: 128})
+	peerInv := cache.NewRedisInvalidator(peerCache, adminClient)
+
+	_, err = cache.GetOrLoad(ctx, c, "reconnect:v1:post", opts, func(context.Context) (sampleSnapshot, bool, error) {
+		return sampleSnapshot{ID: "post", Role: "v2"}, true, nil
+	})
+	if err != nil {
+		t.Fatalf("post-reconnect GetOrLoad failed: %v", err)
+	}
+	if err := peerInv.Evict(ctx, []string{"reconnect:v1:post"}, nil); err != nil {
+		t.Fatalf("peerInv.Evict failed: %v", err)
+	}
+
+	deadline = time.Now().Add(2 * time.Second)
+	evicted := false
+	for time.Now().Before(deadline) {
+		if _, hit, _ := cache.ProbeOnly[sampleSnapshot](ctx, c, "reconnect:v1:post", opts); !hit {
+			evicted = true
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !evicted {
+		t.Fatalf("expected remote invalidation to work after Pub/Sub reconnect")
+	}
+}
+
+func BenchmarkTwoTierCacheL1Parallel(b *testing.B) {
+	const keyCount = 1024
+	c := cache.NewTwoTierCache(nil, cache.Options{
+		MaxEntries:     keyCount * 2,
+		MaxMemoryBytes: 64 << 20,
+	})
+	ctx := context.Background()
+	opts := cache.EntryOptions{
+		L1TTL:     10 * time.Minute,
+		DisableL2: true,
+	}
+
+	keys := make([]string, keyCount)
+	for i := range keyCount {
+		k := fmt.Sprintf("bench:entity:v1:%04d", i)
+		keys[i] = k
+		_, err := cache.GetOrLoad(ctx, c, k, opts, func(context.Context) (sampleSnapshot, bool, error) {
+			return sampleSnapshot{ID: k, Role: "owner"}, true, nil
+		})
+		if err != nil {
+			b.Fatalf("seed key %s: %v", k, err)
+		}
+	}
+
+	var counter atomic.Uint64
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		localIdx := counter.Add(1)
+		for pb.Next() {
+			k := keys[localIdx&(keyCount-1)]
+			localIdx++
+			box, hit, err := cache.ProbeOnly[sampleSnapshot](ctx, c, k, opts)
+			if err != nil || !hit || !box.Found {
+				b.Fatalf("unexpected miss on %s: hit=%v err=%v", k, hit, err)
+			}
+		}
+	})
 }

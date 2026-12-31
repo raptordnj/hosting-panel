@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hosting-panel/hosting-panel/internal/platform/config"
 )
@@ -146,4 +147,111 @@ func TestLoadRequiresEssentialEnvVars(t *testing.T) {
 			t.Fatal("expected error when QUEUE_REDIS_URL is empty")
 		}
 	})
+}
+
+func TestLoadDBPoolAndOperationalDefaults(t *testing.T) {
+	setValidBaseEnv(t)
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.DBMaxConns != 25 {
+		t.Fatalf("expected default DBMaxConns=25, got %d", cfg.DBMaxConns)
+	}
+	if cfg.DBMinConns != 2 {
+		t.Fatalf("expected default DBMinConns=2, got %d", cfg.DBMinConns)
+	}
+	if cfg.DBMaxConnLifetime != 1800*time.Second {
+		t.Fatalf("expected default DBMaxConnLifetime=1800s, got %v", cfg.DBMaxConnLifetime)
+	}
+	if cfg.DBMaxConnIdleTime != 300*time.Second {
+		t.Fatalf("expected default DBMaxConnIdleTime=300s, got %v", cfg.DBMaxConnIdleTime)
+	}
+	if cfg.DBStatementTimeoutMS != 30000 {
+		t.Fatalf("expected default DBStatementTimeoutMS=30000, got %d", cfg.DBStatementTimeoutMS)
+	}
+	if cfg.SafeMode {
+		t.Fatalf("expected default SafeMode=false, got true")
+	}
+	if !cfg.MetricsEnabled {
+		t.Fatalf("expected default MetricsEnabled=true, got false")
+	}
+	if cfg.ServiceName != "hosting-panel" {
+		t.Fatalf("expected default ServiceName='hosting-panel', got %q", cfg.ServiceName)
+	}
+}
+
+func TestLoadDBPoolAndOperationalOverrides(t *testing.T) {
+	setValidBaseEnv(t)
+	t.Setenv("DB_MAX_CONNS", "50")
+	t.Setenv("DB_MIN_CONNS", "5")
+	t.Setenv("DB_MAX_CONN_LIFETIME_SECONDS", "900")
+	t.Setenv("DB_MAX_CONN_IDLE_SECONDS", "120")
+	t.Setenv("DB_STATEMENT_TIMEOUT_MS", "15000")
+	t.Setenv("PANEL_SAFE_MODE", "true")
+	t.Setenv("METRICS_ENABLED", "false")
+	t.Setenv("OTEL_SERVICE_NAME", "panel-control-plane")
+
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.DBMaxConns != 50 || cfg.DBMinConns != 5 {
+		t.Fatalf("unexpected pool conns: max=%d min=%d", cfg.DBMaxConns, cfg.DBMinConns)
+	}
+	if cfg.DBMaxConnLifetime != 900*time.Second || cfg.DBMaxConnIdleTime != 120*time.Second {
+		t.Fatalf("unexpected pool lifetimes: max=%v idle=%v", cfg.DBMaxConnLifetime, cfg.DBMaxConnIdleTime)
+	}
+	if cfg.DBStatementTimeoutMS != 15000 {
+		t.Fatalf("expected DBStatementTimeoutMS=15000, got %d", cfg.DBStatementTimeoutMS)
+	}
+	if !cfg.SafeMode {
+		t.Fatalf("expected SafeMode=true")
+	}
+	if cfg.MetricsEnabled {
+		t.Fatalf("expected MetricsEnabled=false")
+	}
+	if cfg.ServiceName != "panel-control-plane" {
+		t.Fatalf("expected ServiceName='panel-control-plane', got %q", cfg.ServiceName)
+	}
+}
+
+func TestLoadDBPoolAndOperationalValidation(t *testing.T) {
+	t.Run("clamps default DB_MIN_CONNS when DB_MAX_CONNS is 1", func(t *testing.T) {
+		setValidBaseEnv(t)
+		t.Setenv("DB_MAX_CONNS", "1")
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if cfg.DBMaxConns != 1 || cfg.DBMinConns != 1 {
+			t.Fatalf("expected max=1 min=1, got max=%d min=%d", cfg.DBMaxConns, cfg.DBMinConns)
+		}
+	})
+
+	cases := []struct {
+		name string
+		key  string
+		val  string
+	}{
+		{"invalid DB_MAX_CONNS", "DB_MAX_CONNS", "0"},
+		{"negative DB_MIN_CONNS", "DB_MIN_CONNS", "-1"},
+		{"DB_MIN_CONNS exceeds DB_MAX_CONNS", "DB_MIN_CONNS", "99"},
+		{"invalid DB_MAX_CONN_LIFETIME_SECONDS", "DB_MAX_CONN_LIFETIME_SECONDS", "0"},
+		{"invalid DB_MAX_CONN_IDLE_SECONDS", "DB_MAX_CONN_IDLE_SECONDS", "-5"},
+		{"invalid DB_STATEMENT_TIMEOUT_MS", "DB_STATEMENT_TIMEOUT_MS", "abc"},
+		{"invalid PANEL_SAFE_MODE", "PANEL_SAFE_MODE", "notabool"},
+		{"invalid METRICS_ENABLED", "METRICS_ENABLED", "notabool"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setValidBaseEnv(t)
+			t.Setenv(tc.key, tc.val)
+			if _, err := config.Load(); err == nil {
+				t.Fatalf("expected error for %s=%q, got nil", tc.key, tc.val)
+			}
+		})
+	}
 }

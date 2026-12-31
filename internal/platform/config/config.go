@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -18,6 +19,12 @@ const (
 	defaultEnvironment                   = "production"
 	defaultOrchestratorConcurrency       = 8
 	defaultTelemetryProbeIntervalSeconds = 30
+	defaultDBMaxConns                    = 25
+	defaultDBMinConns                    = 2
+	defaultDBMaxConnLifetimeSeconds      = 1800
+	defaultDBMaxConnIdleSeconds          = 300
+	defaultDBStatementTimeoutMS          = 30000
+	defaultServiceName                   = "hosting-panel"
 	masterKEKBytes                       = 32
 )
 
@@ -34,6 +41,18 @@ type Config struct {
 	SessionCookieSecure           bool
 	OrchestratorConcurrency       int
 	TelemetryProbeIntervalSeconds int
+
+	// Explicit PostgreSQL pool budgets & statement timeout.
+	DBMaxConns           int32
+	DBMinConns           int32
+	DBMaxConnLifetime    time.Duration
+	DBMaxConnIdleTime    time.Duration
+	DBStatementTimeoutMS int
+
+	// Operational controls & telemetry settings.
+	SafeMode       bool
+	MetricsEnabled bool
+	ServiceName    string
 }
 
 // Load reads and validates configuration from process environment variables.
@@ -129,6 +148,82 @@ func LoadFromEnv(getenv func(string) string) (Config, error) {
 		probeInterval = parsed
 	}
 
+	dbMaxConns := int32(defaultDBMaxConns)
+	if v := strings.TrimSpace(getenv("DB_MAX_CONNS")); v != "" {
+		parsed, parseErr := strconv.ParseInt(v, 10, 32)
+		if parseErr != nil || parsed < 1 {
+			return Config{}, errors.New("DB_MAX_CONNS must be a positive integer")
+		}
+		dbMaxConns = int32(parsed)
+	}
+
+	dbMinConns := int32(defaultDBMinConns)
+	explicitMinConns := false
+	if v := strings.TrimSpace(getenv("DB_MIN_CONNS")); v != "" {
+		parsed, parseErr := strconv.ParseInt(v, 10, 32)
+		if parseErr != nil || parsed < 0 {
+			return Config{}, errors.New("DB_MIN_CONNS must be a non-negative integer")
+		}
+		dbMinConns = int32(parsed)
+		explicitMinConns = true
+	}
+	if dbMinConns > dbMaxConns {
+		if explicitMinConns {
+			return Config{}, errors.New("DB_MIN_CONNS must not exceed DB_MAX_CONNS")
+		}
+		dbMinConns = dbMaxConns
+	}
+
+	dbMaxConnLifetimeSecs := defaultDBMaxConnLifetimeSeconds
+	if v := strings.TrimSpace(getenv("DB_MAX_CONN_LIFETIME_SECONDS")); v != "" {
+		parsed, parseErr := strconv.Atoi(v)
+		if parseErr != nil || parsed < 1 {
+			return Config{}, errors.New("DB_MAX_CONN_LIFETIME_SECONDS must be a positive integer")
+		}
+		dbMaxConnLifetimeSecs = parsed
+	}
+
+	dbMaxConnIdleSecs := defaultDBMaxConnIdleSeconds
+	if v := strings.TrimSpace(getenv("DB_MAX_CONN_IDLE_SECONDS")); v != "" {
+		parsed, parseErr := strconv.Atoi(v)
+		if parseErr != nil || parsed < 1 {
+			return Config{}, errors.New("DB_MAX_CONN_IDLE_SECONDS must be a positive integer")
+		}
+		dbMaxConnIdleSecs = parsed
+	}
+
+	dbStatementTimeoutMS := defaultDBStatementTimeoutMS
+	if v := strings.TrimSpace(getenv("DB_STATEMENT_TIMEOUT_MS")); v != "" {
+		parsed, parseErr := strconv.Atoi(v)
+		if parseErr != nil || parsed < 1 {
+			return Config{}, errors.New("DB_STATEMENT_TIMEOUT_MS must be a positive integer")
+		}
+		dbStatementTimeoutMS = parsed
+	}
+
+	safeMode := false
+	if v := strings.TrimSpace(getenv("PANEL_SAFE_MODE")); v != "" {
+		parsed, parseErr := strconv.ParseBool(v)
+		if parseErr != nil {
+			return Config{}, fmt.Errorf("invalid PANEL_SAFE_MODE: %w", parseErr)
+		}
+		safeMode = parsed
+	}
+
+	metricsEnabled := true
+	if v := strings.TrimSpace(getenv("METRICS_ENABLED")); v != "" {
+		parsed, parseErr := strconv.ParseBool(v)
+		if parseErr != nil {
+			return Config{}, fmt.Errorf("invalid METRICS_ENABLED: %w", parseErr)
+		}
+		metricsEnabled = parsed
+	}
+
+	serviceName := strings.TrimSpace(getenv("OTEL_SERVICE_NAME"))
+	if serviceName == "" {
+		serviceName = defaultServiceName
+	}
+
 	return Config{
 		ListenAddr:                    listenAddr,
 		DatabaseURL:                   dbURL,
@@ -141,6 +236,14 @@ func LoadFromEnv(getenv func(string) string) (Config, error) {
 		SessionCookieSecure:           cookieSecure,
 		OrchestratorConcurrency:       orchConc,
 		TelemetryProbeIntervalSeconds: probeInterval,
+		DBMaxConns:                    dbMaxConns,
+		DBMinConns:                    dbMinConns,
+		DBMaxConnLifetime:             time.Duration(dbMaxConnLifetimeSecs) * time.Second,
+		DBMaxConnIdleTime:             time.Duration(dbMaxConnIdleSecs) * time.Second,
+		DBStatementTimeoutMS:          dbStatementTimeoutMS,
+		SafeMode:                      safeMode,
+		MetricsEnabled:                metricsEnabled,
+		ServiceName:                   serviceName,
 	}, nil
 }
 
