@@ -353,6 +353,7 @@ func BuildServer(cfg AgentRuntimeConfig) (*server.AgentServer, error) {
 		svcMgr.DeferSelfRestart = true
 		svcMgr.PreValidateNginx = true
 		svcMgr.ResolveUmbrellaChildren = true
+		svcMgr.RejectUnitAliases = true
 	}
 
 	accAdapter := newAccessAdapter(c, sshMgr, ftpMgr, ptyMgr, flockMgr)

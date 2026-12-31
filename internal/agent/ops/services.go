@@ -430,6 +430,7 @@ type ServiceManager struct {
 	DeferSelfRestart        bool
 	PreValidateNginx        bool
 	ResolveUmbrellaChildren bool
+	RejectUnitAliases       bool
 
 	listMu   sync.Mutex
 	inflight *listServicesCall
@@ -649,6 +650,12 @@ func (m *ServiceManager) ManageServiceWithOutcome(ctx context.Context, name, act
 		bin = "systemctl"
 	}
 
+	if m.RejectUnitAliases {
+		if err := m.ensureManageableUnit(ctx, bin, name); err != nil {
+			return ManageServiceOutcome{}, err
+		}
+	}
+
 	if m.PreValidateNginx && name == "nginx" && (action == "reload" || action == "restart") {
 		nginxBin := m.NginxBinary
 		if nginxBin == "" {
@@ -679,6 +686,31 @@ func (m *ServiceManager) ManageServiceWithOutcome(ctx context.Context, name, act
 		return ManageServiceOutcome{}, classifyServiceCommandError(name, action, err)
 	}
 	return ManageServiceOutcome{}, nil
+}
+
+func (m *ServiceManager) ensureManageableUnit(ctx context.Context, systemctlBin, name string) error {
+	res, err := m.Runner.Run(ctx, CommandSpec{
+		Binary:  systemctlBin,
+		Args:    []string{"show", "--no-pager", "--property=Id,LoadState,UnitFileState", "--", name + ".service"},
+		Timeout: defaultPreflightTimeout,
+	})
+	if err != nil {
+		return classifyServiceCommandError(name, "show", err)
+	}
+	props := parseKeyValueBlock(res.Stdout)
+	if len(props) == 0 {
+		return nil
+	}
+	idName := strings.TrimSuffix(strings.TrimSpace(props["Id"]), ".service")
+	loadState := strings.TrimSpace(props["LoadState"])
+	unitFileState := strings.TrimSpace(props["UnitFileState"])
+	if loadState == "not-found" || loadState == "masked" || unitFileState == "alias" || unitFileState == "masked" {
+		return fmt.Errorf("%w: host service %q is not installed on this node (state=%s/%s)", ErrServiceNotInstalled, name, loadState, unitFileState)
+	}
+	if idName != "" && idName != name {
+		return fmt.Errorf("%w: host service %q is an alias for %q; manage %q directly", ErrServiceNotInstalled, name, idName, idName)
+	}
+	return nil
 }
 
 func (m *ServiceManager) scheduleDeferredRestart(ctx context.Context, systemctlBin, name string) error {
@@ -810,7 +842,11 @@ func parseSystemctlShowServices(output string, now time.Time) []ServiceStatus {
 		loadState := strings.TrimSpace(props["LoadState"])
 		activeState := strings.TrimSpace(props["ActiveState"])
 		subState := strings.TrimSpace(props["SubState"])
-		installed := loadState != "" && loadState != "not-found" && unitFileState != "alias"
+		installed := loadState != "" &&
+			loadState != "not-found" &&
+			loadState != "masked" &&
+			unitFileState != "alias" &&
+			unitFileState != "masked"
 
 		var enabled bool
 		if unitFileState != "" {

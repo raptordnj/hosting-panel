@@ -9,10 +9,12 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	addonv1 "github.com/hosting-panel/hosting-panel/gen/addon/v1"
@@ -22,7 +24,9 @@ import (
 	"github.com/hosting-panel/hosting-panel/pkg/sdk"
 	"github.com/hosting-panel/hosting-panel/pkg/sdk/addonrpc"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -301,6 +305,18 @@ func (p *ProxyAddon) Start(ctx context.Context) error {
 	return nil
 }
 
+func isAddonAlreadyGoneErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if status.Code(err) == codes.Unavailable {
+		return true
+	}
+	return errors.Is(err, syscall.ENOENT) ||
+		errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, net.ErrClosed)
+}
+
 // Stop invokes AddonService.Stop over gRPC, closes the gRPC client connection,
 // gracefully shuts down the supervised OS process (SIGTERM -> SIGKILL), and closes
 // + unlinks the per-addon HostBrokerServer socket (restarted automatically on Start).
@@ -310,10 +326,16 @@ func (p *ProxyAddon) Stop(ctx context.Context) error {
 	p.mu.Unlock()
 
 	var rpcErr error
-	if client, err := p.currentClient(); err == nil {
-		rpcCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		_, rpcErr = client.Stop(rpcCtx, &addonv1.StopRequest{})
-		cancel()
+	daemonRunning := p.cfg.Supervisor == nil || p.cfg.Supervisor.Running()
+	if daemonRunning {
+		if client, err := p.currentClient(); err == nil {
+			rpcCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			_, rpcErr = client.Stop(rpcCtx, &addonv1.StopRequest{})
+			cancel()
+			if isAddonAlreadyGoneErr(rpcErr) {
+				rpcErr = nil
+			}
+		}
 	}
 	_ = p.closeConn()
 

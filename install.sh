@@ -246,9 +246,10 @@ print_dry_run_plan() {
 
   Planned Components:
   1. System packages:  postgresql, nginx, valkey/redis, openssl, git, acl, curl
-  2. Dual KV stores:
-     - hosting-panel-cache.service (127.0.0.1:6379, maxmemory-policy=allkeys-lru, --save "", --appendonly no)
-     - hosting-panel-queue.service (127.0.0.1:6380, maxmemory-policy=noeviction, --appendonly yes)
+  2. Isolated KV stores:
+     - hosting-panel-cache.service (127.0.0.1:16379, maxmemory-policy=allkeys-lru, --save "", --appendonly no)
+     - hosting-panel-queue.service (127.0.0.1:16380, maxmemory-policy=noeviction, --appendonly yes)
+     - valkey-server/redis-server (127.0.0.1:6379, standalone tenant workload store)
   3. Verified binaries in ${PANEL_BIN_DIR} (SHA-256 checked via SHA256SUMS):
      - panel-server (embedded React 19 SPA)
      - orchestrator
@@ -314,11 +315,10 @@ install_system_packages() {
   KV_CLI="$(command -v valkey-cli || command -v redis-cli || true)"
   [[ -n "${KV_BIN}" && -n "${KV_CLI}" ]] || die "Neither valkey-server nor redis-server was found after package install."
 
-  # Disable the distro's default single-instance redis/valkey service so port 6379 stays dedicated
-  # to our strictly isolated hosting-panel-cache.service.
+  # Reset any failed state from initial package install before setup_dual_valkey configures
+  # dedicated internal ports (16379/16380) and enables standalone tenant KV on 6379.
   for unit in redis-server.service redis.service valkey-server.service valkey.service; do
     if systemctl list-unit-files "${unit}" >/dev/null 2>&1; then
-      systemctl disable --now "${unit}" >/dev/null 2>&1 || true
       systemctl reset-failed "${unit}" >/dev/null 2>&1 || true
     fi
   done
@@ -420,7 +420,13 @@ SQL
 }
 
 setup_dual_valkey() {
-  log_info "Configuring strictly isolated Cache (allkeys-lru) & Queue (noeviction + AOF) instances..."
+  log_info "Configuring strictly isolated Cache (:16379 allkeys-lru), Queue (:16380 noeviction + AOF), and Tenant KV (:6379)..."
+
+  cat >/etc/sysctl.d/60-hoist-valkey.conf <<'EOF'
+# Required by Valkey/Redis jemalloc allocator for reliable background saves and low-memory safety
+vm.overcommit_memory = 1
+EOF
+  sysctl -w vm.overcommit_memory=1 >/dev/null 2>&1 || true
 
   cat >/etc/systemd/system/hosting-panel-cache.service <<EOF
 [Unit]
@@ -432,7 +438,7 @@ StartLimitIntervalSec=0
 Type=simple
 User=${PANEL_USER}
 Group=${PANEL_GROUP}
-ExecStart=${KV_BIN} --bind 127.0.0.1 --port 6379 --protected-mode yes --maxmemory 256mb --maxmemory-policy allkeys-lru --save "" --appendonly no --daemonize no
+ExecStart=${KV_BIN} --bind 127.0.0.1 --port 16379 --protected-mode yes --maxmemory 256mb --maxmemory-policy allkeys-lru --save "" --appendonly no --daemonize no
 Restart=always
 RestartSec=1s
 TimeoutStopSec=15s
@@ -457,7 +463,7 @@ StartLimitIntervalSec=0
 Type=simple
 User=${PANEL_USER}
 Group=${PANEL_GROUP}
-ExecStart=${KV_BIN} --bind 127.0.0.1 --port 6380 --protected-mode yes --maxmemory-policy noeviction --appendonly yes --appendfsync everysec --dir ${PANEL_VAR_DIR}/queue-data --daemonize no
+ExecStart=${KV_BIN} --bind 127.0.0.1 --port 16380 --protected-mode yes --maxmemory-policy noeviction --appendonly yes --appendfsync everysec --dir ${PANEL_VAR_DIR}/queue-data --daemonize no
 Restart=always
 RestartSec=1s
 TimeoutStopSec=15s
@@ -474,12 +480,13 @@ WantedBy=multi-user.target
 EOF
 
   systemctl daemon-reload
-  systemctl enable --now hosting-panel-cache.service hosting-panel-queue.service
+  systemctl enable hosting-panel-cache.service hosting-panel-queue.service
+  systemctl restart hosting-panel-cache.service hosting-panel-queue.service
 
   local tries=20
   while (( tries > 0 )); do
-    if "${KV_CLI}" -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -qx "PONG" && \
-       "${KV_CLI}" -h 127.0.0.1 -p 6380 ping 2>/dev/null | grep -qx "PONG"; then
+    if "${KV_CLI}" -h 127.0.0.1 -p 16379 ping 2>/dev/null | grep -qx "PONG" && \
+       "${KV_CLI}" -h 127.0.0.1 -p 16380 ping 2>/dev/null | grep -qx "PONG"; then
       break
     fi
     sleep 0.5
@@ -488,12 +495,32 @@ EOF
   (( tries > 0 )) || die "Dual Valkey/Redis services failed to respond to PING."
 
   local cache_pol queue_pol
-  cache_pol="$("${KV_CLI}" -h 127.0.0.1 -p 6379 CONFIG GET maxmemory-policy | tail -n1 | tr -d '\r')"
-  queue_pol="$("${KV_CLI}" -h 127.0.0.1 -p 6380 CONFIG GET maxmemory-policy | tail -n1 | tr -d '\r')"
+  cache_pol="$("${KV_CLI}" -h 127.0.0.1 -p 16379 CONFIG GET maxmemory-policy | tail -n1 | tr -d '\r')"
+  queue_pol="$("${KV_CLI}" -h 127.0.0.1 -p 16380 CONFIG GET maxmemory-policy | tail -n1 | tr -d '\r')"
   [[ "${cache_pol}" == "allkeys-lru" ]] || die "Cache instance policy mismatch: got '${cache_pol}', want 'allkeys-lru'"
   [[ "${queue_pol}" == "noeviction" ]]  || die "Queue instance policy mismatch: got '${queue_pol}', want 'noeviction'"
 
-  log_ok "Dual KV isolation verified (cache :6379 = allkeys-lru; queue :6380 = noeviction + AOF)."
+  # Now that internal control-plane cache/queue are isolated on 16379/16380, enable the standalone
+  # distro Valkey/Redis daemon on 127.0.0.1:6379 for hosted tenant workloads.
+  for unit in valkey-server.service valkey.service redis-server.service redis.service; do
+    if systemctl list-unit-files "${unit}" 2>/dev/null | grep -q "^${unit}"; then
+      mkdir -p "/etc/systemd/system/${unit}.d"
+      cat >"/etc/systemd/system/${unit}.d/10-hoist-resilience.conf" <<'EOF'
+[Unit]
+StartLimitIntervalSec=0
+
+[Service]
+Restart=always
+RestartSec=1s
+EOF
+      systemctl daemon-reload
+      systemctl reset-failed "${unit}" >/dev/null 2>&1 || true
+      systemctl enable --now "${unit}" >/dev/null 2>&1 || log_warn "Standalone tenant KV unit ${unit} did not start automatically."
+      break
+    fi
+  done
+
+  log_ok "KV isolation verified (cache :16379 = allkeys-lru; queue :16380 = noeviction + AOF; tenant KV :6379)."
 }
 
 resolve_release_tag() {
@@ -653,8 +680,8 @@ setup_certificates_and_env() {
   cat >"${PANEL_ENV_FILE}.tmp" <<EOF
 PANEL_LISTEN_ADDR=127.0.0.1:8080
 DATABASE_URL=${DATABASE_URL}
-CACHE_REDIS_URL=redis://127.0.0.1:6379/0
-QUEUE_REDIS_URL=redis://127.0.0.1:6380/0
+CACHE_REDIS_URL=redis://127.0.0.1:16379/0
+QUEUE_REDIS_URL=redis://127.0.0.1:16380/0
 MASTER_KEK=${master_kek}
 BLOB_STORE_DIR=${PANEL_VAR_DIR}/blobs
 AGENT_SOCKET_PATH=${PANEL_SOCKET}
@@ -693,7 +720,7 @@ install_systemd_services() {
   local systemd_ver backoff_lines=""
   systemd_ver="$(systemctl --version 2>/dev/null | awk 'NR==1{print $2}' || echo 0)"
   if [[ "${systemd_ver}" =~ ^[0-9]+$ ]] && (( systemd_ver >= 254 )); then
-    backoff_lines=$'RestartSteps=5\nRestartMaxDelaySec=30s'
+    backoff_lines=$'RestartSteps=3\nRestartMaxDelaySec=3s'
   fi
 
   cat >/etc/systemd/system/hosting-panel-agent.service <<EOF
@@ -735,6 +762,7 @@ Group=${PANEL_GROUP}
 EnvironmentFile=${PANEL_ENV_FILE}
 EnvironmentFile=-${PANEL_BOOTSTRAP_FILE}
 ExecStart=${PANEL_BIN_DIR}/panel-server
+KillMode=mixed
 Restart=always
 RestartSec=1s
 ${backoff_lines}
@@ -819,8 +847,9 @@ RestrictSUIDSGID=true
 WantedBy=multi-user.target
 EOF
 
-  # Ensure core infrastructure daemons auto-recover from OOM kills or unexpected crashes.
-  for infra_unit in nginx.service postgresql.service; do
+  # Ensure core infrastructure daemons auto-recover from OOM kills or unexpected crashes
+  # (including Debian/Ubuntu templated postgresql@<ver>-main.service instances).
+  for infra_unit in nginx.service postgresql.service "postgresql@.service"; do
     mkdir -p "/etc/systemd/system/${infra_unit}.d"
     cat >"/etc/systemd/system/${infra_unit}.d/10-hoist-resilience.conf" <<'EOF'
 [Unit]
@@ -829,8 +858,27 @@ StartLimitIntervalSec=0
 [Service]
 Restart=on-failure
 RestartSec=2s
+OOMScoreAdjust=-900
 EOF
   done
+
+  # When Docker is present, enable live-restore so tenant containers keep serving across dockerd crashes/restarts.
+  if command -v dockerd >/dev/null 2>&1 || systemctl list-unit-files docker.service >/dev/null 2>&1; then
+    mkdir -p /etc/docker /etc/systemd/system/docker.service.d
+    if [[ ! -f /etc/docker/daemon.json ]]; then
+      printf '{\n  "live-restore": true\n}\n' >/etc/docker/daemon.json
+    elif command -v python3 >/dev/null 2>&1; then
+      python3 -c 'import json; p="/etc/docker/daemon.json"; d=json.load(open(p)); d["live-restore"]=True; json.dump(d, open(p, "w"), indent=2)' || true
+    fi
+    cat >/etc/systemd/system/docker.service.d/10-hoist-resilience.conf <<'EOF'
+[Unit]
+StartLimitIntervalSec=0
+
+[Service]
+Restart=always
+RestartSec=2s
+EOF
+  fi
 
   systemctl daemon-reload
   systemctl enable \

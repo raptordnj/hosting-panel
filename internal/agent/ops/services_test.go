@@ -481,3 +481,95 @@ func TestServiceManager_DeferredSelfRestartNginxPreflightAndErrorClassification(
 		}
 	})
 }
+
+func TestServiceManager_RejectsAliasAndMaskedUnits(t *testing.T) {
+	t.Run("ListServices marks masked unit as uninstalled", func(t *testing.T) {
+		var blocks []string
+		for _, svc := range AllowedHostServices {
+			if svc == "valkey-server" {
+				blocks = append(blocks, strings.Join([]string{
+					"Id=valkey-server.service",
+					"LoadState=masked",
+					"UnitFileState=masked",
+					"ActiveState=inactive",
+					"SubState=dead",
+					"CanReload=no",
+					"MainPID=0",
+					"MemoryCurrent=[not set]",
+					"NRestarts=0",
+					"Result=success",
+					"Description=valkey-server.service",
+				}, "\n"))
+				continue
+			}
+			blocks = append(blocks, strings.Join([]string{
+				"Id=" + svc + ".service",
+				"LoadState=not-found",
+				"UnitFileState=",
+				"ActiveState=inactive",
+				"SubState=dead",
+				"CanReload=no",
+				"MainPID=0",
+				"MemoryCurrent=[not set]",
+				"NRestarts=0",
+				"Result=success",
+				"Description=" + svc + ".service",
+			}, "\n"))
+		}
+		runner := &mockRunner{
+			handler: func(_ context.Context, _ CommandSpec) (CommandResult, error) {
+				return CommandResult{Stdout: strings.Join(blocks, "\n\n")}, nil
+			},
+		}
+		mgr := NewServiceManager(runner)
+		svcs, err := mgr.ListServices(context.Background())
+		if err != nil {
+			t.Fatalf("ListServices: %v", err)
+		}
+		for _, s := range svcs {
+			if s.Name == "valkey-server" {
+				if s.Installed || s.Enabled || s.CanReload || s.CanStop {
+					t.Fatalf("masked valkey-server must be uninstalled/non-manageable, got %+v", s)
+				}
+			}
+		}
+	})
+
+	t.Run("RejectUnitAliases blocks Debian sshd alias and masked units before executing action", func(t *testing.T) {
+		var calls []string
+		runner := &mockRunner{
+			handler: func(_ context.Context, spec CommandSpec) (CommandResult, error) {
+				calls = append(calls, spec.Binary+" "+strings.Join(spec.Args, " "))
+				if len(spec.Args) > 0 && spec.Args[0] == "show" {
+					unit := spec.Args[len(spec.Args)-1]
+					switch unit {
+					case "sshd.service":
+						return CommandResult{Stdout: "Id=ssh.service\nLoadState=loaded\nUnitFileState=alias\n"}, nil
+					case "redis-server.service":
+						return CommandResult{Stdout: "Id=redis-server.service\nLoadState=masked\nUnitFileState=masked\n"}, nil
+					case "nginx.service":
+						return CommandResult{Stdout: "Id=nginx.service\nLoadState=loaded\nUnitFileState=enabled\n"}, nil
+					}
+				}
+				return CommandResult{ExitCode: 0}, nil
+			},
+		}
+		mgr := NewServiceManager(runner)
+		mgr.RejectUnitAliases = true
+
+		if err := mgr.ManageService(context.Background(), "sshd", "start"); !errors.Is(err, ErrServiceNotInstalled) {
+			t.Fatalf("expected ErrServiceNotInstalled for sshd alias, got %v", err)
+		}
+		if err := mgr.ManageService(context.Background(), "redis-server", "start"); !errors.Is(err, ErrServiceNotInstalled) {
+			t.Fatalf("expected ErrServiceNotInstalled for masked unit, got %v", err)
+		}
+		if err := mgr.ManageService(context.Background(), "nginx", "reload"); err != nil {
+			t.Fatalf("expected real unit nginx reload to succeed, got %v", err)
+		}
+		for _, c := range calls {
+			if strings.Contains(c, "start -- sshd") || strings.Contains(c, "start -- redis-server") {
+				t.Fatalf("must never invoke systemctl start on alias/masked unit: %v", calls)
+			}
+		}
+	})
+}

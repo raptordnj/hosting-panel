@@ -72,6 +72,7 @@ for unit in "${UNITS[@]}"; do
   systemctl disable --now "${unit}" >/dev/null 2>&1 || true
   rm -f "/etc/systemd/system/${unit}"
 done
+rm -f /etc/systemd/system/*.service.d/10-hoist-resilience.conf /etc/sysctl.d/60-hoist-valkey.conf
 systemctl daemon-reload
 
 rm -f "${BINARIES[@]}" /etc/tmpfiles.d/hosting-panel.conf /etc/nginx/conf.d/hosting-panel.conf

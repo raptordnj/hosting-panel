@@ -27,6 +27,8 @@ import (
 	"github.com/hosting-panel/hosting-panel/pkg/sdk"
 	"github.com/hosting-panel/hosting-panel/pkg/sdk/addonrpc"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func findRepoRoot(t *testing.T) string {
@@ -724,6 +726,7 @@ type mockAddonRPCClient struct {
 	manifestResp *addonv1.GetManifestResponse
 	uiSlotsResp  *addonv1.GetUISlotsResponse
 	httpHandler  func(req *addonv1.HTTPRequest) (*addonv1.HTTPResponse, error)
+	stopErr      error
 }
 
 func (m *mockAddonRPCClient) GetManifest(context.Context, *addonv1.GetManifestRequest, ...grpc.CallOption) (*addonv1.GetManifestResponse, error) {
@@ -736,6 +739,9 @@ func (m *mockAddonRPCClient) Start(context.Context, *addonv1.StartRequest, ...gr
 	return &addonv1.StartResponse{Ok: true}, nil
 }
 func (m *mockAddonRPCClient) Stop(context.Context, *addonv1.StopRequest, ...grpc.CallOption) (*addonv1.StopResponse, error) {
+	if m.stopErr != nil {
+		return nil, m.stopErr
+	}
 	return &addonv1.StopResponse{Ok: true}, nil
 }
 func (m *mockAddonRPCClient) Health(context.Context, *addonv1.HealthRequest, ...grpc.CallOption) (*addonv1.HealthResponse, error) {
@@ -1072,5 +1078,46 @@ func main() {
 			}
 			_ = sup.Stop(context.Background())
 		})
+	})
+}
+
+func TestProxyAddonStopIgnoresUnavailableWhenDaemonAlreadyExited(t *testing.T) {
+	manifest := sdk.AddonManifest{
+		ID:      "shutdown-ext",
+		Name:    "Shutdown External",
+		Version: "1.0.0",
+		Tier:    sdk.TierOutOfProcess,
+	}
+	manBytes, _ := json.Marshal(manifest)
+
+	t.Run("Unavailable ENOENT socket treated as already stopped", func(t *testing.T) {
+		mockClient := &mockAddonRPCClient{
+			manifestResp: &addonv1.GetManifestResponse{ManifestJson: manBytes},
+			stopErr: status.Error(
+				codes.Unavailable,
+				`connection error: desc = "transport: Error while dialing: dial unix /tmp/hp-addons/shutdown-ext.sock: connect: no such file or directory"`,
+			),
+		}
+		proxy, err := rpc.NewProxyAddon(context.Background(), rpc.ProxyConfig{Client: mockClient})
+		if err != nil {
+			t.Fatalf("NewProxyAddon: %v", err)
+		}
+		if err := proxy.Stop(context.Background()); err != nil {
+			t.Fatalf("expected nil when child addon socket already exited (Unavailable), got %v", err)
+		}
+	})
+
+	t.Run("non-transport Internal stop error still propagates", func(t *testing.T) {
+		mockClient := &mockAddonRPCClient{
+			manifestResp: &addonv1.GetManifestResponse{ManifestJson: manBytes},
+			stopErr:      status.Error(codes.Internal, "flush failed"),
+		}
+		proxy, err := rpc.NewProxyAddon(context.Background(), rpc.ProxyConfig{Client: mockClient})
+		if err != nil {
+			t.Fatalf("NewProxyAddon: %v", err)
+		}
+		if err := proxy.Stop(context.Background()); err == nil {
+			t.Fatalf("expected Internal Stop error to propagate, got nil")
+		}
 	})
 }
