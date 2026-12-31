@@ -735,7 +735,12 @@ func TestHydrateMigrationPolicyNeverWeakensManualOnlyAndAuditSinkPersistsIdentit
 	}
 
 	tempRoot := t.TempDir()
-	sockPath := filepath.Join(tempRoot, "mig-agent.sock")
+	sockDir, err := os.MkdirTemp("/tmp", "hp-mig-*")
+	if err != nil {
+		t.Fatalf("MkdirTemp sockDir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	sockPath := filepath.Join(sockDir, "mig-agent.sock")
 	fakeBackend := &validatingTestAgent{
 		appsRoot:   filepath.Join(tempRoot, "apps"),
 		secretsDir: filepath.Join(tempRoot, "secrets"),
