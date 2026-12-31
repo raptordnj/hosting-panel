@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -216,5 +217,87 @@ func TestSchemaProvisionerPostgresConfinement(t *testing.T) {
 	// Clean up preserved alpha schema.
 	if err := prov.Deprovision(ctx, "alpha-ext", true); err != nil {
 		t.Fatalf("final Deprovision(dropSchema=true) alpha-ext: %v", err)
+	}
+}
+
+func TestSchemaProvisionerNonSuperuserCreateRoleRestartIdempotency(t *testing.T) {
+	dsn, superPool := startEphemeralPG(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// Mirror production install.sh: non-superuser hosting_panel role with CREATEROLE owning hosting_panel DB.
+	if _, err := superPool.Exec(ctx, `CREATE ROLE panel_owner LOGIN CREATEROLE PASSWORD 'panel-owner-secret'`); err != nil {
+		t.Fatalf("create panel_owner role: %v", err)
+	}
+	if _, err := superPool.Exec(ctx, `CREATE DATABASE panel_test_db OWNER panel_owner`); err != nil {
+		t.Fatalf("create panel_test_db: %v", err)
+	}
+
+	parsed, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatalf("parse dsn: %v", err)
+	}
+	parsed.User = url.UserPassword("panel_owner", "panel-owner-secret")
+	parsed.Path = "/panel_test_db"
+	ownerDSN := parsed.String()
+
+	ownerPool, err := db.OpenPool(ctx, ownerDSN)
+	if err != nil {
+		t.Fatalf("OpenPool as panel_owner: %v", err)
+	}
+	defer ownerPool.Close()
+
+	if err := db.RunMigrations(ctx, ownerPool); err != nil {
+		t.Fatalf("RunMigrations as panel_owner: %v", err)
+	}
+
+	prov, err := rpc.NewSchemaProvisioner(ownerPool, ownerDSN)
+	if err != nil {
+		t.Fatalf("NewSchemaProvisioner: %v", err)
+	}
+
+	// First boot: CREATE ROLE path.
+	first, err := prov.Provision(ctx, "docker-apps")
+	if err != nil {
+		t.Fatalf("Provision (1st boot) as non-superuser CREATEROLE: %v", err)
+	}
+	// Second boot (server restart): ALTER ROLE path — previously failed on PG 16/17 with SQLSTATE 42501.
+	second, err := prov.Provision(ctx, "docker-apps")
+	if err != nil {
+		t.Fatalf("Provision (2nd boot / restart) as non-superuser CREATEROLE: %v", err)
+	}
+
+	var rolSuper, rolRepl, rolBypassRLS, rolCreateRole, rolCreateDB bool
+	if err := ownerPool.QueryRow(ctx,
+		`SELECT rolsuper, rolreplication, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname = $1`,
+		second.RoleName,
+	).Scan(&rolSuper, &rolRepl, &rolBypassRLS, &rolCreateRole, &rolCreateDB); err != nil {
+		t.Fatalf("query pg_roles: %v", err)
+	}
+	if rolSuper || rolRepl || rolBypassRLS || rolCreateRole || rolCreateDB {
+		t.Fatalf("addon role must be strictly least-privilege, got super=%v repl=%v bypassrls=%v createrole=%v createdb=%v",
+			rolSuper, rolRepl, rolBypassRLS, rolCreateRole, rolCreateDB)
+	}
+	if first.RoleName != second.RoleName || second.DSN == "" {
+		t.Fatalf("unexpected provisioned result: first=%+v second=%+v", first, second)
+	}
+
+	// Connect as addon role using rotated credentials from second boot and verify confinement.
+	addonConn, err := pgx.Connect(ctx, second.DSN)
+	if err != nil {
+		t.Fatalf("connect as addon role after restart rotation: %v", err)
+	}
+	defer func() { _ = addonConn.Close(ctx) }()
+
+	if _, err := addonConn.Exec(ctx, `CREATE TABLE addon_docker_apps.smoke (id TEXT PRIMARY KEY)`); err != nil {
+		t.Fatalf("create table in own schema: %v", err)
+	}
+	if _, err := addonConn.Exec(ctx, `SELECT id FROM public.identity_users LIMIT 1`); err == nil {
+		t.Fatal("expected permission denied on public.identity_users, succeeded")
+	} else {
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+			t.Fatalf("expected SQLSTATE 42501 on public.identity_users, got %v", err)
+		}
 	}
 }

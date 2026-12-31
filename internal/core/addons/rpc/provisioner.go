@@ -113,16 +113,22 @@ func (p *SchemaProvisioner) Provision(ctx context.Context, addonID string) (Prov
 		return ProvisionedSchema{}, fmt.Errorf("addonrpc: check role %q: %w", roleName, err)
 	}
 	if !roleExists {
+		// Rely on PostgreSQL's least-privilege defaults (NOSUPERUSER, NOCREATEDB,
+		// NOCREATEROLE, NOREPLICATION, NOBYPASSRLS) so non-superuser CREATEROLE
+		// control-plane roles without CREATEDB succeed cleanly on PostgreSQL 16/17.
 		createSQL := fmt.Sprintf(
-			"CREATE ROLE %s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD '%s'",
+			"CREATE ROLE %s LOGIN NOINHERIT PASSWORD '%s'",
 			quotedRole, password,
 		)
 		if _, err := tx.Exec(ctx, createSQL); err != nil {
 			return ProvisionedSchema{}, fmt.Errorf("addonrpc: create role %q: %w", roleName, err)
 		}
 	} else {
+		// On PostgreSQL 16/17, non-superuser CREATEROLE accounts without CREATEDB
+		// cannot specify CREATEDB/NOCREATEDB/NOSUPERUSER/NOREPLICATION/NOBYPASSRLS
+		// on ALTER ROLE; rotate password & LOGIN/NOINHERIT only.
 		alterSQL := fmt.Sprintf(
-			"ALTER ROLE %s WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD '%s'",
+			"ALTER ROLE %s WITH LOGIN NOINHERIT PASSWORD '%s'",
 			quotedRole, password,
 		)
 		if _, err := tx.Exec(ctx, alterSQL); err != nil {
