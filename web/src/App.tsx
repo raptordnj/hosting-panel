@@ -92,7 +92,7 @@ export type AppLocation =
   | { kind: 'nodes' }
   | { kind: 'tenancy' }
   | { kind: 'addons' }
-  | { kind: 'addon_view'; addonId: string; subPath?: string }
+  | { kind: 'addon_view'; addonId: string; subPath?: string; search?: string }
   | { kind: 'module'; moduleKind: ModuleRouteKind; appId?: string }
   | { kind: 'login' };
 
@@ -186,15 +186,22 @@ export function parsePathname(rawPath: string): AppLocation {
     const slashIdx = rest.indexOf('/');
     const rawAddonId = slashIdx >= 0 ? rest.slice(0, slashIdx) : rest;
     const rawSubPath = slashIdx >= 0 ? rest.slice(slashIdx + 1) : undefined;
+    const preservedSearch = searchPart ? `?${searchPart}` : undefined;
     if (rawAddonId) {
       try {
         return {
           kind: 'addon_view',
           addonId: decodeURIComponent(rawAddonId),
           subPath: rawSubPath ? decodeURIComponent(rawSubPath) : undefined,
+          search: preservedSearch,
         };
       } catch {
-        return { kind: 'addon_view', addonId: rawAddonId, subPath: rawSubPath };
+        return {
+          kind: 'addon_view',
+          addonId: rawAddonId,
+          subPath: rawSubPath,
+          search: preservedSearch,
+        };
       }
     }
   }
@@ -418,6 +425,7 @@ function AuthenticatedShell({
               <WizardPage
                 onProvisioned={(app) => handleSelectApp(app.id)}
                 onCancel={() => navigateToPath('/apps')}
+                onNavigatePath={navigateToPath}
               />
             )}
 
@@ -484,6 +492,7 @@ function AuthenticatedShell({
               <AddonPageView
                 addonId={location.addonId}
                 subPath={location.subPath}
+                search={location.search}
                 onNavigatePath={navigateToPath}
               />
             )}

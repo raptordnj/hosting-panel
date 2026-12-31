@@ -11,6 +11,7 @@ import { Button, EmptyState } from '../../components/ui';
 export interface AddonPageViewProps {
   addonId: string;
   subPath?: string;
+  search?: string;
   onNavigatePath: (path: string) => void;
 }
 
@@ -21,9 +22,21 @@ export interface AddonPageViewProps {
 export function AddonPageView({
   addonId,
   subPath,
+  search,
   onNavigatePath,
 }: AddonPageViewProps) {
   const { manifest, slots } = useExtensionRegistry();
+
+  const [rawSubPath, inlineSearch] = (subPath ?? '').split('?', 2);
+  const cleanSub = rawSubPath.replace(/^\/+|\/+$/g, '');
+  const resolvedSearch =
+    search !== undefined
+      ? search
+      : inlineSearch
+        ? `?${inlineSearch}`
+        : typeof window !== 'undefined'
+          ? window.location.search
+          : '';
 
   const addonMeta = useMemo(
     () => manifest.addons.find((a) => a.id === addonId),
@@ -40,7 +53,6 @@ export function AddonPageView({
       return null;
     }
 
-    const cleanSub = (subPath ?? '').replace(/^\/+|\/+$/g, '');
     if (cleanSub) {
       const exact = candidates.find(
         (c) =>
@@ -50,7 +62,7 @@ export function AddonPageView({
       if (exact) return exact;
     }
     return candidates[0];
-  }, [slots, addonId, subPath]);
+  }, [slots, addonId, cleanSub]);
 
   return (
     <div className="space-y-5">
@@ -100,7 +112,11 @@ export function AddonPageView({
         >
           <SlotContributionContent
             contribution={contribution}
-            context={{ onNavigatePath, subPath }}
+            context={{
+              onNavigatePath,
+              subPath: cleanSub || undefined,
+              search: resolvedSearch || undefined,
+            }}
             onNavigatePath={onNavigatePath}
           />
         </AddonErrorBoundary>

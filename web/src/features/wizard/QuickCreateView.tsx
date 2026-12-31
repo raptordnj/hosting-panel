@@ -70,6 +70,7 @@ export interface QuickCreateViewProps {
   onSelectPreset: (preset: WizardFrameworkPreset) => void;
   onProvisioned?: (app: AppSpec, workflow: Workflow) => void;
   onCancel?: () => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 const PROVIDER_ICONS: Record<ProviderID, typeof Code2> = {
@@ -126,6 +127,7 @@ export function QuickCreateView({
   onSelectPreset,
   onProvisioned,
   onCancel,
+  onNavigatePath,
 }: QuickCreateViewProps) {
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [advancedTab, setAdvancedTab] = useState<AdvancedTabId>('build');
@@ -305,7 +307,9 @@ export function QuickCreateView({
         {/* Extension Slot: wizard.app_types (renders nothing when empty) */}
         <Slot
           id="wizard.app_types"
+          onNavigatePath={onNavigatePath}
           context={{
+            onNavigatePath,
             onSelectProvider: (providerId) => onSelectProvider(providerId as ProviderID),
           }}
           className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3"

@@ -1,6 +1,10 @@
 import { Fragment, type ReactNode } from 'react';
 import { AddonErrorBoundary } from './AddonErrorBoundary';
-import { AddonModuleLoader, type AddonModuleImporter } from './AddonModuleLoader';
+import {
+  AddonModuleLoader,
+  useAddonHostRuntime,
+  type AddonModuleImporter,
+} from './AddonModuleLoader';
 import { useSlotContributions } from './ExtensionRegistry';
 import { SchemaAddonView } from './SchemaAddonView';
 import type {
@@ -32,6 +36,7 @@ export function SlotContributionContent<TContext extends SlotContext = SlotConte
 }: SlotContributionContentProps<TContext>): ReactNode {
   const addonId = contribution.addon_id ?? contribution.id;
   const navigate = onNavigatePath ?? context?.onNavigatePath;
+  const host = useAddonHostRuntime(addonId, navigate);
 
   if (contribution.component) {
     const BuiltinComponent = contribution.component;
@@ -41,6 +46,7 @@ export function SlotContributionContent<TContext extends SlotContext = SlotConte
         contribution={contribution}
         context={context}
         onNavigatePath={navigate}
+        host={host}
       />
     );
   }

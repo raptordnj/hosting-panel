@@ -78,8 +78,9 @@ export class ApiError extends Error {
   readonly detail: string;
   readonly type: string;
   readonly problem?: ProblemDetail;
+  readonly body?: unknown;
 
-  constructor(problem: ProblemDetail) {
+  constructor(problem: ProblemDetail, body?: unknown) {
     const message = problem.detail
       ? `${problem.title}: ${problem.detail}`
       : `${problem.title} (HTTP ${problem.status})`;
@@ -90,6 +91,7 @@ export class ApiError extends Error {
     this.detail = problem.detail ?? '';
     this.type = problem.type || 'about:blank';
     this.problem = problem;
+    this.body = body;
   }
 }
 
@@ -166,13 +168,27 @@ async function parseErrorResponse(res: Response): Promise<ApiError> {
   const contentType = res.headers.get('Content-Type') ?? '';
   if (contentType.includes('json')) {
     try {
-      const parsed = (await res.json()) as Partial<ProblemDetail>;
-      return new ApiError({
-        type: typeof parsed.type === 'string' && parsed.type ? parsed.type : fallback.type,
-        title: typeof parsed.title === 'string' && parsed.title ? parsed.title : fallback.title,
-        status: typeof parsed.status === 'number' ? parsed.status : fallback.status,
-        detail: typeof parsed.detail === 'string' ? parsed.detail : undefined,
-      });
+      const parsed = (await res.json()) as Partial<ProblemDetail> & {
+        error?: unknown;
+        message?: unknown;
+      };
+      const detail =
+        typeof parsed.detail === 'string' && parsed.detail
+          ? parsed.detail
+          : typeof parsed.error === 'string' && parsed.error
+            ? parsed.error
+            : typeof parsed.message === 'string' && parsed.message
+              ? parsed.message
+              : undefined;
+      return new ApiError(
+        {
+          type: typeof parsed.type === 'string' && parsed.type ? parsed.type : fallback.type,
+          title: typeof parsed.title === 'string' && parsed.title ? parsed.title : fallback.title,
+          status: typeof parsed.status === 'number' ? parsed.status : fallback.status,
+          detail,
+        },
+        parsed,
+      );
     } catch {
       return new ApiError(fallback);
     }
@@ -299,6 +315,97 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const text = await res.text();
   if (!text) {
     return undefined as T;
+  }
+  return JSON.parse(text) as T;
+}
+
+/**
+ * Standard RequestInit-compatible CSRF-aware fetch helper for host & scoped addon API calls.
+ * Automatically attaches `credentials: 'include'`, `X-CSRF-Token` on mutations (with single
+ * stale-token retry), and `cache: 'no-store'` when requested or required by the path policy.
+ */
+export async function apiFetch<T = unknown>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const method = (init.method ?? 'GET').toUpperCase();
+  const needsCsrf = MUTATING_METHODS.has(method);
+  const cacheMode: RequestCache | undefined =
+    init.cache ?? (isNoStorePath(path) ? 'no-store' : undefined);
+
+  const hasBody = init.body !== undefined && init.body !== null;
+  const rawBody = init.body;
+  const isPlainJsonObject =
+    hasBody &&
+    typeof rawBody === 'object' &&
+    !(rawBody instanceof FormData) &&
+    !(rawBody instanceof Blob) &&
+    !(rawBody instanceof ArrayBuffer) &&
+    !(rawBody instanceof URLSearchParams) &&
+    !(rawBody instanceof ReadableStream) &&
+    !ArrayBuffer.isView(rawBody);
+
+  const serializedBody: BodyInit | undefined = !hasBody
+    ? undefined
+    : isPlainJsonObject
+      ? JSON.stringify(rawBody)
+      : (rawBody as BodyInit);
+
+  const execute = async (csrfToken: string | null): Promise<Response> => {
+    const headers = new Headers(init.headers);
+    if (!headers.has('Accept')) {
+      headers.set('Accept', 'application/json');
+    }
+    if (
+      hasBody &&
+      !headers.has('Content-Type') &&
+      (typeof serializedBody === 'string' || isPlainJsonObject)
+    ) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (needsCsrf && csrfToken) {
+      headers.set('X-CSRF-Token', csrfToken);
+    }
+
+    const requestInit: RequestInit = {
+      ...init,
+      method,
+      credentials: 'include',
+      headers,
+      ...(cacheMode ? { cache: cacheMode } : {}),
+      ...(serializedBody !== undefined ? { body: serializedBody } : {}),
+    };
+
+    return fetch(path, requestInit);
+  };
+
+  let token = needsCsrf ? await fetchCsrfToken(false) : null;
+  let res = await execute(token);
+
+  if (!res.ok) {
+    const apiErr = await parseErrorResponse(res);
+    if (needsCsrf && isStaleCsrfError(apiErr)) {
+      token = await fetchCsrfToken(true);
+      res = await execute(token);
+      if (!res.ok) {
+        throw await parseErrorResponse(res);
+      }
+    } else {
+      throw apiErr;
+    }
+  }
+
+  if (res.status === 204 || res.status === 205) {
+    return undefined as T;
+  }
+
+  const text = await res.text();
+  if (!text) {
+    return undefined as T;
+  }
+  const contentType = res.headers.get('Content-Type') ?? '';
+  if (contentType && !contentType.includes('json')) {
+    return text as unknown as T;
   }
   return JSON.parse(text) as T;
 }

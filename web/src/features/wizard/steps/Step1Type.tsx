@@ -18,6 +18,7 @@ interface Step1TypeProps {
   selectedProvider: ProviderID;
   schemaSource: 'remote' | 'fallback';
   onSelectProvider: (providerId: ProviderID) => void;
+  onNavigatePath?: (path: string) => void;
 }
 
 const PROVIDER_ICONS: Record<ProviderID, typeof Code2> = {
@@ -56,6 +57,7 @@ export function Step1Type({
   selectedProvider,
   schemaSource,
   onSelectProvider,
+  onNavigatePath,
 }: Step1TypeProps) {
   return (
     <div className="space-y-5">
@@ -152,7 +154,9 @@ export function Step1Type({
       {/* Extension Slot: wizard.app_types (renders nothing when empty) */}
       <Slot
         id="wizard.app_types"
+        onNavigatePath={onNavigatePath}
         context={{
+          onNavigatePath,
           onSelectProvider: (providerId) => onSelectProvider(providerId as ProviderID),
         }}
         className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"

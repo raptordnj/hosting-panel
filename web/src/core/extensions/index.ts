@@ -4,10 +4,14 @@ export {
 } from './AddonErrorBoundary';
 export {
   AddonModuleLoader,
+  createAddonHostRuntime,
+  useAddonHostRuntime,
   validateSameOriginAddonUrl,
+  validateScopedAddonApiPath,
   type AddonModuleImporter,
   type AddonModuleLoaderProps,
   type AddonUrlValidationResult,
+  type ScopedAddonApiPathResult,
 } from './AddonModuleLoader';
 export {
   EMPTY_UI_MANIFEST,
@@ -37,6 +41,7 @@ export {
 export {
   isValidUISlotId,
   UI_SLOT_IDS,
+  type AddonHostRuntime,
   type AddonModuleExports,
   type AddonStatus,
   type AddonTier,

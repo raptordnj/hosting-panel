@@ -1,3 +1,4 @@
+import type * as React from 'react';
 import type { ComponentType } from 'react';
 
 /**
@@ -255,10 +256,24 @@ export interface UIManifest {
 export interface SlotContext {
   appId?: string;
   app?: unknown;
+  subPath?: string;
+  search?: string;
   onNavigatePath?: (path: string) => void;
   onSelectProvider?: (providerId: string) => void;
   onSelectAddonWizardType?: (contribution: UISlotContribution) => void;
   [key: string]: unknown;
+}
+
+/**
+ * Narrow, capability-scoped host facade injected into native ESM and built-in addon views.
+ * - `React`: host's single React instance (prevents duplicate hook dispatcher bugs).
+ * - `apiFetch`: fail-closed CSRF-aware JSON fetch scoped strictly to `/api/v1/addons/<addonId>/...`.
+ * - `navigate`: safe in-app SPA navigation validated with `isSafeInAppPath`.
+ */
+export interface AddonHostRuntime {
+  React: typeof React;
+  apiFetch: <T = unknown>(path: string, init?: RequestInit) => Promise<T>;
+  navigate: (path: string) => void;
 }
 
 /**
@@ -269,6 +284,7 @@ export interface AddonViewProps<TContext extends SlotContext = SlotContext> {
   contribution: UISlotContribution;
   context?: TContext;
   onNavigatePath?: (path: string) => void;
+  host: AddonHostRuntime;
 }
 
 /**

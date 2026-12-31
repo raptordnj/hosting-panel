@@ -1,3 +1,4 @@
+import * as React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -25,6 +26,8 @@ import {
   useUIManifest,
   validateAddonActionEndpoint,
   validateSameOriginAddonUrl,
+  validateScopedAddonApiPath,
+  type AddonHostRuntime,
   type AddonViewProps,
   type UIManifest,
   type UISlotContribution,
@@ -963,5 +966,161 @@ describe('ExtensionRegistry, Slot, AddonErrorBoundary, AddonModuleLoader & Schem
     expect(screen.getByRole('button', { name: 'Purge Now' })).toBeInTheDocument();
 
     consoleErrSpy.mockRestore();
+  });
+
+  it('AddonModuleLoader injects scoped host runtime (React, fail-closed apiFetch with CSRF+no-store, and safe navigate) and AddonPageView preserves ?create=1', async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/v1/addons/metrics-pro/ping' && init?.method === 'POST') {
+        expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('test-csrf-token');
+        expect(init.cache).toBe('no-store');
+        return jsonResponse({ ok: true, echo: JSON.parse(String(init.body)) });
+      }
+      return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    let capturedHost: AddonHostRuntime | null = null;
+    const onNavigatePath = vi.fn();
+
+    const importer = vi.fn(async () => ({
+      default: ({ host }: AddonViewProps) => {
+        capturedHost = host;
+        const [count, setCount] = host.React.useState(0);
+        return host.React.createElement(
+          'button',
+          {
+            type: 'button',
+            'data-testid': 'host-hook-btn',
+            onClick: () => setCount((c) => c + 1),
+          },
+          `Hook count: ${count}`,
+        );
+      },
+    }));
+
+    render(
+      <AddonModuleLoader
+        addonId="metrics-pro"
+        entryUrl="/api/v1/addons/metrics-pro/ui/entry.js"
+        contribution={{
+          id: 'metrics-view',
+          slot: 'sidebar.primary',
+          title: 'Metrics Pro',
+          order: 1,
+          addon_id: 'metrics-pro',
+          entry_url: '/api/v1/addons/metrics-pro/ui/entry.js',
+        }}
+        onNavigatePath={onNavigatePath}
+        importer={importer}
+      />,
+    );
+
+    const btn = await screen.findByTestId('host-hook-btn');
+    expect(btn).toHaveTextContent('Hook count: 0');
+    const user = userEvent.setup();
+    await user.click(btn);
+    expect(btn).toHaveTextContent('Hook count: 1');
+
+    expect(capturedHost).not.toBeNull();
+    const host = capturedHost!;
+    expect(host.React).toBe(React);
+
+    // Valid scoped mutation succeeds with CSRF token and no-store
+    const res = await host.apiFetch<{ ok: boolean; echo: { ping: number } }>(
+      '/api/v1/addons/metrics-pro/ping',
+      { method: 'POST', body: JSON.stringify({ ping: 1 }) },
+    );
+    expect(res).toEqual({ ok: true, echo: { ping: 1 } });
+
+    // Cross-addon, core API, traversal, backslash, multi-encoded, external, and reserved lifecycle paths MUST fail closed
+    const callsBeforeBlocked = fetchMock.mock.calls.length;
+    expect(validateScopedAddonApiPath(null as unknown as string, 'metrics-pro').valid).toBe(false);
+    expect(validateScopedAddonApiPath(undefined as unknown as string, 'metrics-pro').valid).toBe(false);
+
+    const forbiddenApiPaths = [
+      '/api/v1/addons/other/x',
+      '/api/v1/users',
+      '/api/v1/addons/metrics-pro/../other/x',
+      '/api/v1/addons/metrics-pro/%2e%2e/other/x',
+      '/api/v1/addons/metrics-pro/%252e%252e/other/x',
+      '/api/v1/addons/metrics-pro/%252525252e%252525252e/other/x',
+      '/api/v1/addons/metrics-pro\\..\\other\\x',
+      '/api/v1/addons/metrics-pro/%5c../other/x',
+      'https://evil.test/api/v1/addons/metrics-pro/ping',
+      '//evil.test/api/v1/addons/metrics-pro/ping',
+      '/api/v1/addons/metrics-pro/disable',
+      '/api/v1/addons/metrics-pro/enable',
+      '/api/v1/addons/metrics-pro/DISABLE',
+      '/api/v1/addons/metrics-pro/%65nable',
+      '/api/v1/addons/metrics-pro/enable/force',
+      '/api/v1/addons/metrics-pro/disable/now',
+      '/api/v1/addons/metrics-pro/%44ISABLE/now',
+      '',
+    ];
+    for (const badPath of forbiddenApiPaths) {
+      expect(validateScopedAddonApiPath(badPath, 'metrics-pro').valid).toBe(false);
+      await expect(host.apiFetch(badPath)).rejects.toThrow();
+    }
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeBlocked);
+
+    // Safe in-app navigation works, unsafe schemes & external URLs fail closed
+    host.navigate('/addons/docker-apps/apps?create=1');
+    expect(onNavigatePath).toHaveBeenCalledWith('/addons/docker-apps/apps?create=1');
+    onNavigatePath.mockClear();
+
+    for (const badNav of [
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'https://evil.test',
+      'http://evil.test/phish',
+      '//evil.test/phish',
+      '/addons/docker-apps/../../etc/passwd',
+    ]) {
+      expect(() => host.navigate(badNav)).toThrow(/unsafe/i);
+    }
+    expect(onNavigatePath).not.toHaveBeenCalled();
+
+    // AddonPageView passes onNavigatePath and preserves ?create=1 query param in context.search
+    let capturedSearch: string | undefined;
+    let capturedNavProp: ((path: string) => void) | undefined;
+    const pageNav = vi.fn();
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <ExtensionRegistryProvider
+          disableFetch
+          initialBuiltins={[
+            {
+              id: 'docker-apps-nav',
+              slot: 'sidebar.primary',
+              title: 'Docker Apps',
+              order: 25,
+              addon_id: 'docker-apps',
+              schema: { path: '/addons/docker-apps/apps' },
+              component: ({ context, onNavigatePath: navProp, host: h }) => {
+                capturedSearch = context?.search;
+                capturedNavProp = navProp;
+                return h.React.createElement(
+                  'div',
+                  { 'data-testid': 'addon-page-search-probe' },
+                  context?.search ?? 'none',
+                );
+              },
+            },
+          ]}
+        >
+          <AddonPageView
+            addonId="docker-apps"
+            subPath="apps"
+            search="?create=1"
+            onNavigatePath={pageNav}
+          />
+        </ExtensionRegistryProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByTestId('addon-page-search-probe')).toHaveTextContent('?create=1');
+    expect(capturedSearch).toBe('?create=1');
+    expect(capturedNavProp).toBe(pageNav);
   });
 });

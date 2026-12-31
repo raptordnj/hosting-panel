@@ -54,6 +54,7 @@ export type WizardMode = 'quick' | 'full';
 export interface WizardPageProps {
   onProvisioned?: (app: AppSpec, workflow: Workflow) => void;
   onCancel?: () => void;
+  onNavigatePath?: (path: string) => void;
   initialMode?: WizardMode;
 }
 
@@ -65,6 +66,7 @@ const MODE_TABS = [
 export function WizardPage({
   onProvisioned,
   onCancel,
+  onNavigatePath,
   initialMode = 'quick',
 }: WizardPageProps) {
   const { effectiveScope, activeScope, zones } = useScope();
@@ -295,6 +297,7 @@ export function WizardPage({
           onSelectPreset={handleSelectPreset}
           onProvisioned={onProvisioned}
           onCancel={onCancel}
+          onNavigatePath={onNavigatePath}
         />
       ) : (
         <div className="space-y-6" data-testid="full-wizard-view">
@@ -357,6 +360,7 @@ export function WizardPage({
                 selectedProvider={draft.providerId}
                 schemaSource={schemaSource}
                 onSelectProvider={handleSelectProvider}
+                onNavigatePath={onNavigatePath}
               />
             )}
             {step === 2 && (
