@@ -157,10 +157,10 @@
       </svg>
     </div>
     <span class="badge">Open Source &bull; Linux amd64 / arm64 &bull; Ubuntu 22.04/24.04 &bull; Debian 12/13 &bull; Rocky 9</span>
-    <h1>Hoist Panel — Universal Multi-Runtime Control Plane</h1>
+    <h1>Hoist Panel — Universal Multi-Runtime &amp; Multi-Tenant Control Plane</h1>
     <p class="lead">
-      Production-grade hosting control plane for PHP, Node.js, Python, Go, ASP.NET Core, Static SPAs, and Reverse Proxies —
-      featuring zero-downtime Blue/Green deploys, systemd &amp; cgroups v2 tenant isolation, 4-scope composable RBAC, and isolated dual cache/queue architecture.
+      Production-grade hosting control plane for PHP, Node.js, Python, Go, ASP.NET Core, Static SPAs, Reverse Proxies, and Docker/Compose containers —
+      featuring WHM Root / Reseller / End-User cPanel portals with Audited SSO, <code>hoist-cage</code> kernel isolation, Ed25519-signed Microkernel Addons, zero-downtime Blue/Green deploys, and isolated Valkey cache/queue/tenant ACL architecture.
     </p>
 
     <section class="card">
@@ -185,16 +185,16 @@
 
     <div class="grid">
       <div class="mini">
-        <strong>7 Native Runtimes</strong>
-        <span>PHP-FPM, Node.js/Bun, Python WSGI/ASGI, Go, ASP.NET Core, Static SPA, Reverse Proxy.</span>
+        <strong>7 Native Runtimes + Docker Apps</strong>
+        <span>PHP-FPM, Node.js/Bun, Python WSGI/ASGI, Go, ASP.NET Core, Static SPA, Reverse Proxy, plus OCI &amp; Compose containers.</span>
       </div>
       <div class="mini">
-        <strong>Zero-Downtime Cutover</strong>
-        <span>9-stage checkpointed saga, Blue/Green port handoff, atomic symlinks &amp; instant rollback.</span>
+        <strong>WHM / Reseller / cPanel &amp; SSO</strong>
+        <span>Multi-tenant resource pools, overselling policies, audited SSO impersonation, &lt;user&gt;_* DB wizard &amp; Valkey 8 ACLs.</span>
       </div>
       <div class="mini">
-        <strong>Hardened by Default</strong>
-        <span>Per-app Linux UID/GID, cgroups v2 limits, 0640 secrets, SELinux Enforcing on Rocky 9.</span>
+        <strong>Kernel Cage &amp; Zero-Downtime</strong>
+        <span><code>hoist-cage</code> Bubblewrap jails, 2-tier LVE cgroups v2, nftables skuid, Blue/Green cutover &amp; SELinux Enforcing on Rocky 9.</span>
       </div>
     </div>
 

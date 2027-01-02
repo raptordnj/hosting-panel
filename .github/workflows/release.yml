@@ -36,7 +36,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24.x'
           cache: 'pnpm'
           cache-dependency-path: web/pnpm-lock.yaml
 
@@ -67,12 +67,17 @@ jobs:
           for arch in amd64 arm64; do
             stage="dist-release/stage_${arch}"
             mkdir -p "${stage}"
-            for cmd in panel-server orchestrator node-agent telemetry-service gate-runner; do
+            for cmd in panel-server orchestrator node-agent telemetry-service gate-runner panel-addon; do
               CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" \
                 go build -trimpath -ldflags="-s -w" -o "${stage}/${cmd}" "./cmd/${cmd}"
             done
+            for addon in docker-compose app-toolkit docker-apps; do
+              CGO_ENABLED=0 GOOS=linux GOARCH="${arch}" \
+                go build -trimpath -ldflags="-s -w" -o "${stage}/addon-${addon}" "./addons/${addon}"
+            done
             tar -C "${stage}" -czf "dist-release/hosting-panel_${RELEASE_TAG}_linux_${arch}.tar.gz" \
-              panel-server orchestrator node-agent telemetry-service gate-runner
+              panel-server orchestrator node-agent telemetry-service gate-runner \
+              panel-addon addon-docker-compose addon-app-toolkit addon-docker-apps
             rm -rf "${stage}"
           done
           (cd dist-release && sha256sum hosting-panel_*.tar.gz > SHA256SUMS)
