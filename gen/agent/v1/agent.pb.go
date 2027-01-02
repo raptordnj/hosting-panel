@@ -635,6 +635,272 @@ func (TunnelCallKind) EnumDescriptor() ([]byte, []int) {
 	return file_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
+type HostingShellAccess int32
+
+const (
+	HostingShellAccess_HOSTING_SHELL_ACCESS_UNSPECIFIED  HostingShellAccess = 0
+	HostingShellAccess_HOSTING_SHELL_ACCESS_DISABLED     HostingShellAccess = 1
+	HostingShellAccess_HOSTING_SHELL_ACCESS_JAILED_SHELL HostingShellAccess = 2
+)
+
+// Enum value maps for HostingShellAccess.
+var (
+	HostingShellAccess_name = map[int32]string{
+		0: "HOSTING_SHELL_ACCESS_UNSPECIFIED",
+		1: "HOSTING_SHELL_ACCESS_DISABLED",
+		2: "HOSTING_SHELL_ACCESS_JAILED_SHELL",
+	}
+	HostingShellAccess_value = map[string]int32{
+		"HOSTING_SHELL_ACCESS_UNSPECIFIED":  0,
+		"HOSTING_SHELL_ACCESS_DISABLED":     1,
+		"HOSTING_SHELL_ACCESS_JAILED_SHELL": 2,
+	}
+)
+
+func (x HostingShellAccess) Enum() *HostingShellAccess {
+	p := new(HostingShellAccess)
+	*p = x
+	return p
+}
+
+func (x HostingShellAccess) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HostingShellAccess) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[11].Descriptor()
+}
+
+func (HostingShellAccess) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[11]
+}
+
+func (x HostingShellAccess) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HostingShellAccess.Descriptor instead.
+func (HostingShellAccess) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+}
+
+type HostingSuspendTemplateKind int32
+
+const (
+	HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_UNSPECIFIED            HostingSuspendTemplateKind = 0
+	HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503  HostingSuspendTemplateKind = 1
+	HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_BANDWIDTH_EXCEEDED_509 HostingSuspendTemplateKind = 2
+)
+
+// Enum value maps for HostingSuspendTemplateKind.
+var (
+	HostingSuspendTemplateKind_name = map[int32]string{
+		0: "HOSTING_SUSPEND_TEMPLATE_KIND_UNSPECIFIED",
+		1: "HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503",
+		2: "HOSTING_SUSPEND_TEMPLATE_KIND_BANDWIDTH_EXCEEDED_509",
+	}
+	HostingSuspendTemplateKind_value = map[string]int32{
+		"HOSTING_SUSPEND_TEMPLATE_KIND_UNSPECIFIED":            0,
+		"HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503":  1,
+		"HOSTING_SUSPEND_TEMPLATE_KIND_BANDWIDTH_EXCEEDED_509": 2,
+	}
+)
+
+func (x HostingSuspendTemplateKind) Enum() *HostingSuspendTemplateKind {
+	p := new(HostingSuspendTemplateKind)
+	*p = x
+	return p
+}
+
+func (x HostingSuspendTemplateKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HostingSuspendTemplateKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[12].Descriptor()
+}
+
+func (HostingSuspendTemplateKind) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[12]
+}
+
+func (x HostingSuspendTemplateKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HostingSuspendTemplateKind.Descriptor instead.
+func (HostingSuspendTemplateKind) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+}
+
+type HostingDomainKind int32
+
+const (
+	HostingDomainKind_HOSTING_DOMAIN_KIND_UNSPECIFIED HostingDomainKind = 0
+	HostingDomainKind_HOSTING_DOMAIN_KIND_PRIMARY     HostingDomainKind = 1
+	HostingDomainKind_HOSTING_DOMAIN_KIND_ADDON       HostingDomainKind = 2
+	HostingDomainKind_HOSTING_DOMAIN_KIND_SUBDOMAIN   HostingDomainKind = 3
+	HostingDomainKind_HOSTING_DOMAIN_KIND_ALIAS       HostingDomainKind = 4
+)
+
+// Enum value maps for HostingDomainKind.
+var (
+	HostingDomainKind_name = map[int32]string{
+		0: "HOSTING_DOMAIN_KIND_UNSPECIFIED",
+		1: "HOSTING_DOMAIN_KIND_PRIMARY",
+		2: "HOSTING_DOMAIN_KIND_ADDON",
+		3: "HOSTING_DOMAIN_KIND_SUBDOMAIN",
+		4: "HOSTING_DOMAIN_KIND_ALIAS",
+	}
+	HostingDomainKind_value = map[string]int32{
+		"HOSTING_DOMAIN_KIND_UNSPECIFIED": 0,
+		"HOSTING_DOMAIN_KIND_PRIMARY":     1,
+		"HOSTING_DOMAIN_KIND_ADDON":       2,
+		"HOSTING_DOMAIN_KIND_SUBDOMAIN":   3,
+		"HOSTING_DOMAIN_KIND_ALIAS":       4,
+	}
+)
+
+func (x HostingDomainKind) Enum() *HostingDomainKind {
+	p := new(HostingDomainKind)
+	*p = x
+	return p
+}
+
+func (x HostingDomainKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HostingDomainKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[13].Descriptor()
+}
+
+func (HostingDomainKind) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[13]
+}
+
+func (x HostingDomainKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HostingDomainKind.Descriptor instead.
+func (HostingDomainKind) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+}
+
+type HostingRuntimeType int32
+
+const (
+	HostingRuntimeType_HOSTING_RUNTIME_TYPE_UNSPECIFIED HostingRuntimeType = 0
+	HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC      HostingRuntimeType = 1
+	HostingRuntimeType_HOSTING_RUNTIME_TYPE_PHP         HostingRuntimeType = 2
+	HostingRuntimeType_HOSTING_RUNTIME_TYPE_NODEJS      HostingRuntimeType = 3
+	HostingRuntimeType_HOSTING_RUNTIME_TYPE_PYTHON      HostingRuntimeType = 4
+	HostingRuntimeType_HOSTING_RUNTIME_TYPE_GO          HostingRuntimeType = 5
+	HostingRuntimeType_HOSTING_RUNTIME_TYPE_DOTNET      HostingRuntimeType = 6
+)
+
+// Enum value maps for HostingRuntimeType.
+var (
+	HostingRuntimeType_name = map[int32]string{
+		0: "HOSTING_RUNTIME_TYPE_UNSPECIFIED",
+		1: "HOSTING_RUNTIME_TYPE_STATIC",
+		2: "HOSTING_RUNTIME_TYPE_PHP",
+		3: "HOSTING_RUNTIME_TYPE_NODEJS",
+		4: "HOSTING_RUNTIME_TYPE_PYTHON",
+		5: "HOSTING_RUNTIME_TYPE_GO",
+		6: "HOSTING_RUNTIME_TYPE_DOTNET",
+	}
+	HostingRuntimeType_value = map[string]int32{
+		"HOSTING_RUNTIME_TYPE_UNSPECIFIED": 0,
+		"HOSTING_RUNTIME_TYPE_STATIC":      1,
+		"HOSTING_RUNTIME_TYPE_PHP":         2,
+		"HOSTING_RUNTIME_TYPE_NODEJS":      3,
+		"HOSTING_RUNTIME_TYPE_PYTHON":      4,
+		"HOSTING_RUNTIME_TYPE_GO":          5,
+		"HOSTING_RUNTIME_TYPE_DOTNET":      6,
+	}
+)
+
+func (x HostingRuntimeType) Enum() *HostingRuntimeType {
+	p := new(HostingRuntimeType)
+	*p = x
+	return p
+}
+
+func (x HostingRuntimeType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HostingRuntimeType) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[14].Descriptor()
+}
+
+func (HostingRuntimeType) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[14]
+}
+
+func (x HostingRuntimeType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HostingRuntimeType.Descriptor instead.
+func (HostingRuntimeType) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+}
+
+type HostingBackupKind int32
+
+const (
+	HostingBackupKind_HOSTING_BACKUP_KIND_UNSPECIFIED HostingBackupKind = 0
+	HostingBackupKind_HOSTING_BACKUP_KIND_FULL        HostingBackupKind = 1
+	HostingBackupKind_HOSTING_BACKUP_KIND_HOME        HostingBackupKind = 2
+	HostingBackupKind_HOSTING_BACKUP_KIND_DATABASES   HostingBackupKind = 3
+)
+
+// Enum value maps for HostingBackupKind.
+var (
+	HostingBackupKind_name = map[int32]string{
+		0: "HOSTING_BACKUP_KIND_UNSPECIFIED",
+		1: "HOSTING_BACKUP_KIND_FULL",
+		2: "HOSTING_BACKUP_KIND_HOME",
+		3: "HOSTING_BACKUP_KIND_DATABASES",
+	}
+	HostingBackupKind_value = map[string]int32{
+		"HOSTING_BACKUP_KIND_UNSPECIFIED": 0,
+		"HOSTING_BACKUP_KIND_FULL":        1,
+		"HOSTING_BACKUP_KIND_HOME":        2,
+		"HOSTING_BACKUP_KIND_DATABASES":   3,
+	}
+)
+
+func (x HostingBackupKind) Enum() *HostingBackupKind {
+	p := new(HostingBackupKind)
+	*p = x
+	return p
+}
+
+func (x HostingBackupKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HostingBackupKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[15].Descriptor()
+}
+
+func (HostingBackupKind) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[15]
+}
+
+func (x HostingBackupKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HostingBackupKind.Descriptor instead.
+func (HostingBackupKind) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+}
+
 type CgroupLimits struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// CPU quota expressed as percentage (e.g. 100 = 1 vCPU, 200 = 2 vCPUs).
@@ -10695,6 +10961,2990 @@ func (*TunnelMessage_StreamData) isTunnelMessage_Frame() {}
 
 func (*TunnelMessage_Cancel) isTunnelMessage_Frame() {}
 
+// Two-tier LVE-equivalent systemd cgroup v2 slice limits:
+// hoist-hosting.slice -> hoist-reseller-<reseller>.slice -> hoist-user-<user>.slice.
+type HostingSliceLimits struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Optional reseller owner username; empty places the user slice directly under hoist-hosting.slice.
+	ResellerUsername string `protobuf:"bytes,1,opt,name=reseller_username,json=resellerUsername,proto3" json:"reseller_username,omitempty"`
+	// CPU quota in millicores (1000 = 100% = 1 vCPU); must be >= 100.
+	CpuMillicores int32 `protobuf:"varint,2,opt,name=cpu_millicores,json=cpuMillicores,proto3" json:"cpu_millicores,omitempty"`
+	// Hard memory limit (MemoryMax) in MiB; must be >= 128.
+	MemoryMb int64 `protobuf:"varint,3,opt,name=memory_mb,json=memoryMb,proto3" json:"memory_mb,omitempty"`
+	// Optional soft memory threshold (MemoryHigh) in MiB; 0 derives 85% of memory_mb.
+	MemoryHighMb int64 `protobuf:"varint,4,opt,name=memory_high_mb,json=memoryHighMb,proto3" json:"memory_high_mb,omitempty"`
+	// Disk I/O bandwidth cap in MB/s; must be >= 5.
+	IoMbps int32 `protobuf:"varint,5,opt,name=io_mbps,json=ioMbps,proto3" json:"io_mbps,omitempty"`
+	// Maximum concurrent processes/threads (TasksMax / NPROC); must be >= 16.
+	MaxProcesses int32 `protobuf:"varint,6,opt,name=max_processes,json=maxProcesses,proto3" json:"max_processes,omitempty"`
+	// Optional aggregate CPU cap in millicores for hoist-reseller-<r>.slice (0 = uncapped).
+	ResellerCpuMillicores int32 `protobuf:"varint,7,opt,name=reseller_cpu_millicores,json=resellerCpuMillicores,proto3" json:"reseller_cpu_millicores,omitempty"`
+	// Optional aggregate memory cap in MiB for hoist-reseller-<r>.slice (0 = uncapped).
+	ResellerMemoryMb int64 `protobuf:"varint,8,opt,name=reseller_memory_mb,json=resellerMemoryMb,proto3" json:"reseller_memory_mb,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *HostingSliceLimits) Reset() {
+	*x = HostingSliceLimits{}
+	mi := &file_agent_v1_agent_proto_msgTypes[127]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostingSliceLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostingSliceLimits) ProtoMessage() {}
+
+func (x *HostingSliceLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[127]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostingSliceLimits.ProtoReflect.Descriptor instead.
+func (*HostingSliceLimits) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{127}
+}
+
+func (x *HostingSliceLimits) GetResellerUsername() string {
+	if x != nil {
+		return x.ResellerUsername
+	}
+	return ""
+}
+
+func (x *HostingSliceLimits) GetCpuMillicores() int32 {
+	if x != nil {
+		return x.CpuMillicores
+	}
+	return 0
+}
+
+func (x *HostingSliceLimits) GetMemoryMb() int64 {
+	if x != nil {
+		return x.MemoryMb
+	}
+	return 0
+}
+
+func (x *HostingSliceLimits) GetMemoryHighMb() int64 {
+	if x != nil {
+		return x.MemoryHighMb
+	}
+	return 0
+}
+
+func (x *HostingSliceLimits) GetIoMbps() int32 {
+	if x != nil {
+		return x.IoMbps
+	}
+	return 0
+}
+
+func (x *HostingSliceLimits) GetMaxProcesses() int32 {
+	if x != nil {
+		return x.MaxProcesses
+	}
+	return 0
+}
+
+func (x *HostingSliceLimits) GetResellerCpuMillicores() int32 {
+	if x != nil {
+		return x.ResellerCpuMillicores
+	}
+	return 0
+}
+
+func (x *HostingSliceLimits) GetResellerMemoryMb() int64 {
+	if x != nil {
+		return x.ResellerMemoryMb
+	}
+	return 0
+}
+
+// Kernel usrquota limits (ext4/XFS bytes and inodes) applied via setquota -u.
+type HostingQuotaLimits struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Hard filesystem byte quota; must be > 0.
+	DiskQuotaBytes int64 `protobuf:"varint,1,opt,name=disk_quota_bytes,json=diskQuotaBytes,proto3" json:"disk_quota_bytes,omitempty"`
+	// Hard inode quota; must be > 0.
+	MaxInodes int64 `protobuf:"varint,2,opt,name=max_inodes,json=maxInodes,proto3" json:"max_inodes,omitempty"`
+	// Optional soft filesystem byte quota; 0 defaults to 90% of disk_quota_bytes.
+	DiskSoftBytes int64 `protobuf:"varint,3,opt,name=disk_soft_bytes,json=diskSoftBytes,proto3" json:"disk_soft_bytes,omitempty"`
+	// Optional soft inode quota; 0 defaults to 90% of max_inodes.
+	InodeSoftLimit int64 `protobuf:"varint,4,opt,name=inode_soft_limit,json=inodeSoftLimit,proto3" json:"inode_soft_limit,omitempty"`
+	// Optional mountpoint for quota enforcement; defaults to "/home".
+	QuotaMount    string `protobuf:"bytes,5,opt,name=quota_mount,json=quotaMount,proto3" json:"quota_mount,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostingQuotaLimits) Reset() {
+	*x = HostingQuotaLimits{}
+	mi := &file_agent_v1_agent_proto_msgTypes[128]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostingQuotaLimits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostingQuotaLimits) ProtoMessage() {}
+
+func (x *HostingQuotaLimits) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[128]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostingQuotaLimits.ProtoReflect.Descriptor instead.
+func (*HostingQuotaLimits) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{128}
+}
+
+func (x *HostingQuotaLimits) GetDiskQuotaBytes() int64 {
+	if x != nil {
+		return x.DiskQuotaBytes
+	}
+	return 0
+}
+
+func (x *HostingQuotaLimits) GetMaxInodes() int64 {
+	if x != nil {
+		return x.MaxInodes
+	}
+	return 0
+}
+
+func (x *HostingQuotaLimits) GetDiskSoftBytes() int64 {
+	if x != nil {
+		return x.DiskSoftBytes
+	}
+	return 0
+}
+
+func (x *HostingQuotaLimits) GetInodeSoftLimit() int64 {
+	if x != nil {
+		return x.InodeSoftLimit
+	}
+	return 0
+}
+
+func (x *HostingQuotaLimits) GetQuotaMount() string {
+	if x != nil {
+		return x.QuotaMount
+	}
+	return ""
+}
+
+// Reseller-customizable branding rendered (HTML-escaped) in 503/509 suspended templates.
+type HostingSuspendBranding struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	CompanyName   string                 `protobuf:"bytes,1,opt,name=company_name,json=companyName,proto3" json:"company_name,omitempty"`
+	SupportUrl    string                 `protobuf:"bytes,2,opt,name=support_url,json=supportUrl,proto3" json:"support_url,omitempty"`
+	SupportEmail  string                 `protobuf:"bytes,3,opt,name=support_email,json=supportEmail,proto3" json:"support_email,omitempty"`
+	LogoUrl       string                 `protobuf:"bytes,4,opt,name=logo_url,json=logoUrl,proto3" json:"logo_url,omitempty"`
+	PrimaryColor  string                 `protobuf:"bytes,5,opt,name=primary_color,json=primaryColor,proto3" json:"primary_color,omitempty"`
+	Reason        string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostingSuspendBranding) Reset() {
+	*x = HostingSuspendBranding{}
+	mi := &file_agent_v1_agent_proto_msgTypes[129]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostingSuspendBranding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostingSuspendBranding) ProtoMessage() {}
+
+func (x *HostingSuspendBranding) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[129]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostingSuspendBranding.ProtoReflect.Descriptor instead.
+func (*HostingSuspendBranding) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{129}
+}
+
+func (x *HostingSuspendBranding) GetCompanyName() string {
+	if x != nil {
+		return x.CompanyName
+	}
+	return ""
+}
+
+func (x *HostingSuspendBranding) GetSupportUrl() string {
+	if x != nil {
+		return x.SupportUrl
+	}
+	return ""
+}
+
+func (x *HostingSuspendBranding) GetSupportEmail() string {
+	if x != nil {
+		return x.SupportEmail
+	}
+	return ""
+}
+
+func (x *HostingSuspendBranding) GetLogoUrl() string {
+	if x != nil {
+		return x.LogoUrl
+	}
+	return ""
+}
+
+func (x *HostingSuspendBranding) GetPrimaryColor() string {
+	if x != nil {
+		return x.PrimaryColor
+	}
+	return ""
+}
+
+func (x *HostingSuspendBranding) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type HostingDomainRedirect struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SourcePath    string                 `protobuf:"bytes,1,opt,name=source_path,json=sourcePath,proto3" json:"source_path,omitempty"`
+	TargetUrl     string                 `protobuf:"bytes,2,opt,name=target_url,json=targetUrl,proto3" json:"target_url,omitempty"`
+	StatusCode    int32                  `protobuf:"varint,3,opt,name=status_code,json=statusCode,proto3" json:"status_code,omitempty"`
+	PreserveQuery bool                   `protobuf:"varint,4,opt,name=preserve_query,json=preserveQuery,proto3" json:"preserve_query,omitempty"`
+	Enabled       bool                   `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostingDomainRedirect) Reset() {
+	*x = HostingDomainRedirect{}
+	mi := &file_agent_v1_agent_proto_msgTypes[130]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostingDomainRedirect) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostingDomainRedirect) ProtoMessage() {}
+
+func (x *HostingDomainRedirect) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[130]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostingDomainRedirect.ProtoReflect.Descriptor instead.
+func (*HostingDomainRedirect) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{130}
+}
+
+func (x *HostingDomainRedirect) GetSourcePath() string {
+	if x != nil {
+		return x.SourcePath
+	}
+	return ""
+}
+
+func (x *HostingDomainRedirect) GetTargetUrl() string {
+	if x != nil {
+		return x.TargetUrl
+	}
+	return ""
+}
+
+func (x *HostingDomainRedirect) GetStatusCode() int32 {
+	if x != nil {
+		return x.StatusCode
+	}
+	return 0
+}
+
+func (x *HostingDomainRedirect) GetPreserveQuery() bool {
+	if x != nil {
+		return x.PreserveQuery
+	}
+	return false
+}
+
+func (x *HostingDomainRedirect) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+type HostingDomainSecurityRule struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// One of "ip_deny", "ip_allow", "dir_privacy".
+	Kind       string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	PathPrefix string `protobuf:"bytes,2,opt,name=path_prefix,json=pathPrefix,proto3" json:"path_prefix,omitempty"`
+	// IP/CIDR for ip_deny/ip_allow, or htpasswd entry for dir_privacy.
+	Value         string `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`
+	Enabled       bool   `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostingDomainSecurityRule) Reset() {
+	*x = HostingDomainSecurityRule{}
+	mi := &file_agent_v1_agent_proto_msgTypes[131]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostingDomainSecurityRule) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostingDomainSecurityRule) ProtoMessage() {}
+
+func (x *HostingDomainSecurityRule) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[131]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostingDomainSecurityRule.ProtoReflect.Descriptor instead.
+func (*HostingDomainSecurityRule) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{131}
+}
+
+func (x *HostingDomainSecurityRule) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *HostingDomainSecurityRule) GetPathPrefix() string {
+	if x != nil {
+		return x.PathPrefix
+	}
+	return ""
+}
+
+func (x *HostingDomainSecurityRule) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *HostingDomainSecurityRule) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+// Per-UID loopback TCP port allowlist binding enforced in nftables inet hoist_user_isolation.
+type LoopbackPortBinding struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Uid           int32                  `protobuf:"varint,1,opt,name=uid,proto3" json:"uid,omitempty"`
+	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Port          int32                  `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	DomainId      string                 `protobuf:"bytes,4,opt,name=domain_id,json=domainId,proto3" json:"domain_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *LoopbackPortBinding) Reset() {
+	*x = LoopbackPortBinding{}
+	mi := &file_agent_v1_agent_proto_msgTypes[132]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *LoopbackPortBinding) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*LoopbackPortBinding) ProtoMessage() {}
+
+func (x *LoopbackPortBinding) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[132]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use LoopbackPortBinding.ProtoReflect.Descriptor instead.
+func (*LoopbackPortBinding) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{132}
+}
+
+func (x *LoopbackPortBinding) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *LoopbackPortBinding) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *LoopbackPortBinding) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *LoopbackPortBinding) GetDomainId() string {
+	if x != nil {
+		return x.DomainId
+	}
+	return ""
+}
+
+// HKDF-SHA256 + AES-256-GCM AAD metadata binding encrypted backups to one account.
+type HostingBackupAAD struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username  string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	// Optional explicit HKDF salt; defaults to "hosting-panel:backup-archive-key:v1:account:<account_id>".
+	HkdfSalt string `protobuf:"bytes,3,opt,name=hkdf_salt,json=hkdfSalt,proto3" json:"hkdf_salt,omitempty"`
+	// Optional explicit AES-GCM AAD; defaults to "account:<account_id>:<username>".
+	Aad           string `protobuf:"bytes,4,opt,name=aad,proto3" json:"aad,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HostingBackupAAD) Reset() {
+	*x = HostingBackupAAD{}
+	mi := &file_agent_v1_agent_proto_msgTypes[133]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostingBackupAAD) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostingBackupAAD) ProtoMessage() {}
+
+func (x *HostingBackupAAD) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[133]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostingBackupAAD.ProtoReflect.Descriptor instead.
+func (*HostingBackupAAD) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{133}
+}
+
+func (x *HostingBackupAAD) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *HostingBackupAAD) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *HostingBackupAAD) GetHkdfSalt() string {
+	if x != nil {
+		return x.HkdfSalt
+	}
+	return ""
+}
+
+func (x *HostingBackupAAD) GetAad() string {
+	if x != nil {
+		return x.Aad
+	}
+	return ""
+}
+
+type ProvisionHostingUserRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username  string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	// Explicit POSIX UID strictly within [2000, 60000].
+	Uid int32 `protobuf:"varint,3,opt,name=uid,proto3" json:"uid,omitempty"`
+	// Explicit POSIX GID; must equal uid and be within [2000, 60000].
+	Gid           int32               `protobuf:"varint,4,opt,name=gid,proto3" json:"gid,omitempty"`
+	PrimaryDomain string              `protobuf:"bytes,5,opt,name=primary_domain,json=primaryDomain,proto3" json:"primary_domain,omitempty"`
+	PasswordHash  string              `protobuf:"bytes,6,opt,name=password_hash,json=passwordHash,proto3" json:"password_hash,omitempty"`
+	ShellAccess   HostingShellAccess  `protobuf:"varint,7,opt,name=shell_access,json=shellAccess,proto3,enum=agent.v1.HostingShellAccess" json:"shell_access,omitempty"`
+	SliceLimits   *HostingSliceLimits `protobuf:"bytes,8,opt,name=slice_limits,json=sliceLimits,proto3" json:"slice_limits,omitempty"`
+	QuotaLimits   *HostingQuotaLimits `protobuf:"bytes,9,opt,name=quota_limits,json=quotaLimits,proto3" json:"quota_limits,omitempty"`
+	EnableCage    bool                `protobuf:"varint,10,opt,name=enable_cage,json=enableCage,proto3" json:"enable_cage,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionHostingUserRequest) Reset() {
+	*x = ProvisionHostingUserRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[134]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionHostingUserRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionHostingUserRequest) ProtoMessage() {}
+
+func (x *ProvisionHostingUserRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[134]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionHostingUserRequest.ProtoReflect.Descriptor instead.
+func (*ProvisionHostingUserRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{134}
+}
+
+func (x *ProvisionHostingUserRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *ProvisionHostingUserRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *ProvisionHostingUserRequest) GetPrimaryDomain() string {
+	if x != nil {
+		return x.PrimaryDomain
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserRequest) GetPasswordHash() string {
+	if x != nil {
+		return x.PasswordHash
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserRequest) GetShellAccess() HostingShellAccess {
+	if x != nil {
+		return x.ShellAccess
+	}
+	return HostingShellAccess_HOSTING_SHELL_ACCESS_UNSPECIFIED
+}
+
+func (x *ProvisionHostingUserRequest) GetSliceLimits() *HostingSliceLimits {
+	if x != nil {
+		return x.SliceLimits
+	}
+	return nil
+}
+
+func (x *ProvisionHostingUserRequest) GetQuotaLimits() *HostingQuotaLimits {
+	if x != nil {
+		return x.QuotaLimits
+	}
+	return nil
+}
+
+func (x *ProvisionHostingUserRequest) GetEnableCage() bool {
+	if x != nil {
+		return x.EnableCage
+	}
+	return false
+}
+
+type ProvisionHostingUserResponse struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Username             string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	Uid                  int32                  `protobuf:"varint,2,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid                  int32                  `protobuf:"varint,3,opt,name=gid,proto3" json:"gid,omitempty"`
+	HomeDir              string                 `protobuf:"bytes,4,opt,name=home_dir,json=homeDir,proto3" json:"home_dir,omitempty"`
+	PublicHtmlDir        string                 `protobuf:"bytes,5,opt,name=public_html_dir,json=publicHtmlDir,proto3" json:"public_html_dir,omitempty"`
+	SocketDir            string                 `protobuf:"bytes,6,opt,name=socket_dir,json=socketDir,proto3" json:"socket_dir,omitempty"`
+	BackupDir            string                 `protobuf:"bytes,7,opt,name=backup_dir,json=backupDir,proto3" json:"backup_dir,omitempty"`
+	UserSliceUnit        string                 `protobuf:"bytes,8,opt,name=user_slice_unit,json=userSliceUnit,proto3" json:"user_slice_unit,omitempty"`
+	ResellerSliceUnit    string                 `protobuf:"bytes,9,opt,name=reseller_slice_unit,json=resellerSliceUnit,proto3" json:"reseller_slice_unit,omitempty"`
+	CageDir              string                 `protobuf:"bytes,10,opt,name=cage_dir,json=cageDir,proto3" json:"cage_dir,omitempty"`
+	KernelUsrquotaActive bool                   `protobuf:"varint,11,opt,name=kernel_usrquota_active,json=kernelUsrquotaActive,proto3" json:"kernel_usrquota_active,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *ProvisionHostingUserResponse) Reset() {
+	*x = ProvisionHostingUserResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[135]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionHostingUserResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionHostingUserResponse) ProtoMessage() {}
+
+func (x *ProvisionHostingUserResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[135]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionHostingUserResponse.ProtoReflect.Descriptor instead.
+func (*ProvisionHostingUserResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{135}
+}
+
+func (x *ProvisionHostingUserResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserResponse) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *ProvisionHostingUserResponse) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *ProvisionHostingUserResponse) GetHomeDir() string {
+	if x != nil {
+		return x.HomeDir
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserResponse) GetPublicHtmlDir() string {
+	if x != nil {
+		return x.PublicHtmlDir
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserResponse) GetSocketDir() string {
+	if x != nil {
+		return x.SocketDir
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserResponse) GetBackupDir() string {
+	if x != nil {
+		return x.BackupDir
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserResponse) GetUserSliceUnit() string {
+	if x != nil {
+		return x.UserSliceUnit
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserResponse) GetResellerSliceUnit() string {
+	if x != nil {
+		return x.ResellerSliceUnit
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserResponse) GetCageDir() string {
+	if x != nil {
+		return x.CageDir
+	}
+	return ""
+}
+
+func (x *ProvisionHostingUserResponse) GetKernelUsrquotaActive() bool {
+	if x != nil {
+		return x.KernelUsrquotaActive
+	}
+	return false
+}
+
+type UpdateHostingUserLimitsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Uid           int32                  `protobuf:"varint,3,opt,name=uid,proto3" json:"uid,omitempty"`
+	SliceLimits   *HostingSliceLimits    `protobuf:"bytes,4,opt,name=slice_limits,json=sliceLimits,proto3" json:"slice_limits,omitempty"`
+	QuotaLimits   *HostingQuotaLimits    `protobuf:"bytes,5,opt,name=quota_limits,json=quotaLimits,proto3" json:"quota_limits,omitempty"`
+	ShellAccess   HostingShellAccess     `protobuf:"varint,6,opt,name=shell_access,json=shellAccess,proto3,enum=agent.v1.HostingShellAccess" json:"shell_access,omitempty"`
+	PhpVersions   []string               `protobuf:"bytes,7,rep,name=php_versions,json=phpVersions,proto3" json:"php_versions,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *UpdateHostingUserLimitsRequest) Reset() {
+	*x = UpdateHostingUserLimitsRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[136]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateHostingUserLimitsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateHostingUserLimitsRequest) ProtoMessage() {}
+
+func (x *UpdateHostingUserLimitsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[136]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateHostingUserLimitsRequest.ProtoReflect.Descriptor instead.
+func (*UpdateHostingUserLimitsRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{136}
+}
+
+func (x *UpdateHostingUserLimitsRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *UpdateHostingUserLimitsRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *UpdateHostingUserLimitsRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *UpdateHostingUserLimitsRequest) GetSliceLimits() *HostingSliceLimits {
+	if x != nil {
+		return x.SliceLimits
+	}
+	return nil
+}
+
+func (x *UpdateHostingUserLimitsRequest) GetQuotaLimits() *HostingQuotaLimits {
+	if x != nil {
+		return x.QuotaLimits
+	}
+	return nil
+}
+
+func (x *UpdateHostingUserLimitsRequest) GetShellAccess() HostingShellAccess {
+	if x != nil {
+		return x.ShellAccess
+	}
+	return HostingShellAccess_HOSTING_SHELL_ACCESS_UNSPECIFIED
+}
+
+func (x *UpdateHostingUserLimitsRequest) GetPhpVersions() []string {
+	if x != nil {
+		return x.PhpVersions
+	}
+	return nil
+}
+
+type UpdateHostingUserLimitsResponse struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	Username             string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	UserSliceUnit        string                 `protobuf:"bytes,2,opt,name=user_slice_unit,json=userSliceUnit,proto3" json:"user_slice_unit,omitempty"`
+	SliceUpdated         bool                   `protobuf:"varint,3,opt,name=slice_updated,json=sliceUpdated,proto3" json:"slice_updated,omitempty"`
+	QuotaUpdated         bool                   `protobuf:"varint,4,opt,name=quota_updated,json=quotaUpdated,proto3" json:"quota_updated,omitempty"`
+	KernelUsrquotaActive bool                   `protobuf:"varint,5,opt,name=kernel_usrquota_active,json=kernelUsrquotaActive,proto3" json:"kernel_usrquota_active,omitempty"`
+	UpdatedPhpPools      []string               `protobuf:"bytes,6,rep,name=updated_php_pools,json=updatedPhpPools,proto3" json:"updated_php_pools,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *UpdateHostingUserLimitsResponse) Reset() {
+	*x = UpdateHostingUserLimitsResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[137]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *UpdateHostingUserLimitsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*UpdateHostingUserLimitsResponse) ProtoMessage() {}
+
+func (x *UpdateHostingUserLimitsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[137]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use UpdateHostingUserLimitsResponse.ProtoReflect.Descriptor instead.
+func (*UpdateHostingUserLimitsResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{137}
+}
+
+func (x *UpdateHostingUserLimitsResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *UpdateHostingUserLimitsResponse) GetUserSliceUnit() string {
+	if x != nil {
+		return x.UserSliceUnit
+	}
+	return ""
+}
+
+func (x *UpdateHostingUserLimitsResponse) GetSliceUpdated() bool {
+	if x != nil {
+		return x.SliceUpdated
+	}
+	return false
+}
+
+func (x *UpdateHostingUserLimitsResponse) GetQuotaUpdated() bool {
+	if x != nil {
+		return x.QuotaUpdated
+	}
+	return false
+}
+
+func (x *UpdateHostingUserLimitsResponse) GetKernelUsrquotaActive() bool {
+	if x != nil {
+		return x.KernelUsrquotaActive
+	}
+	return false
+}
+
+func (x *UpdateHostingUserLimitsResponse) GetUpdatedPhpPools() []string {
+	if x != nil {
+		return x.UpdatedPhpPools
+	}
+	return nil
+}
+
+type SetHostingUserSuspendedRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username  string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Uid       int32                  `protobuf:"varint,3,opt,name=uid,proto3" json:"uid,omitempty"`
+	Suspended bool                   `protobuf:"varint,4,opt,name=suspended,proto3" json:"suspended,omitempty"`
+	// Required (503 or 509) when suspended is true.
+	TemplateKind    HostingSuspendTemplateKind `protobuf:"varint,5,opt,name=template_kind,json=templateKind,proto3,enum=agent.v1.HostingSuspendTemplateKind" json:"template_kind,omitempty"`
+	Domains         []string                   `protobuf:"bytes,6,rep,name=domains,proto3" json:"domains,omitempty"`
+	Branding        *HostingSuspendBranding    `protobuf:"bytes,7,opt,name=branding,proto3" json:"branding,omitempty"`
+	LockShellAndFtp bool                       `protobuf:"varint,8,opt,name=lock_shell_and_ftp,json=lockShellAndFtp,proto3" json:"lock_shell_and_ftp,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SetHostingUserSuspendedRequest) Reset() {
+	*x = SetHostingUserSuspendedRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[138]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetHostingUserSuspendedRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetHostingUserSuspendedRequest) ProtoMessage() {}
+
+func (x *SetHostingUserSuspendedRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[138]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetHostingUserSuspendedRequest.ProtoReflect.Descriptor instead.
+func (*SetHostingUserSuspendedRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{138}
+}
+
+func (x *SetHostingUserSuspendedRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *SetHostingUserSuspendedRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *SetHostingUserSuspendedRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *SetHostingUserSuspendedRequest) GetSuspended() bool {
+	if x != nil {
+		return x.Suspended
+	}
+	return false
+}
+
+func (x *SetHostingUserSuspendedRequest) GetTemplateKind() HostingSuspendTemplateKind {
+	if x != nil {
+		return x.TemplateKind
+	}
+	return HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_UNSPECIFIED
+}
+
+func (x *SetHostingUserSuspendedRequest) GetDomains() []string {
+	if x != nil {
+		return x.Domains
+	}
+	return nil
+}
+
+func (x *SetHostingUserSuspendedRequest) GetBranding() *HostingSuspendBranding {
+	if x != nil {
+		return x.Branding
+	}
+	return nil
+}
+
+func (x *SetHostingUserSuspendedRequest) GetLockShellAndFtp() bool {
+	if x != nil {
+		return x.LockShellAndFtp
+	}
+	return false
+}
+
+type SetHostingUserSuspendedResponse struct {
+	state         protoimpl.MessageState     `protogen:"open.v1"`
+	Username      string                     `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	Suspended     bool                       `protobuf:"varint,2,opt,name=suspended,proto3" json:"suspended,omitempty"`
+	TemplateKind  HostingSuspendTemplateKind `protobuf:"varint,3,opt,name=template_kind,json=templateKind,proto3,enum=agent.v1.HostingSuspendTemplateKind" json:"template_kind,omitempty"`
+	VhostsUpdated int32                      `protobuf:"varint,4,opt,name=vhosts_updated,json=vhostsUpdated,proto3" json:"vhosts_updated,omitempty"`
+	UnitsAffected int32                      `protobuf:"varint,5,opt,name=units_affected,json=unitsAffected,proto3" json:"units_affected,omitempty"`
+	UserLocked    bool                       `protobuf:"varint,6,opt,name=user_locked,json=userLocked,proto3" json:"user_locked,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetHostingUserSuspendedResponse) Reset() {
+	*x = SetHostingUserSuspendedResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[139]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetHostingUserSuspendedResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetHostingUserSuspendedResponse) ProtoMessage() {}
+
+func (x *SetHostingUserSuspendedResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[139]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetHostingUserSuspendedResponse.ProtoReflect.Descriptor instead.
+func (*SetHostingUserSuspendedResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{139}
+}
+
+func (x *SetHostingUserSuspendedResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *SetHostingUserSuspendedResponse) GetSuspended() bool {
+	if x != nil {
+		return x.Suspended
+	}
+	return false
+}
+
+func (x *SetHostingUserSuspendedResponse) GetTemplateKind() HostingSuspendTemplateKind {
+	if x != nil {
+		return x.TemplateKind
+	}
+	return HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_UNSPECIFIED
+}
+
+func (x *SetHostingUserSuspendedResponse) GetVhostsUpdated() int32 {
+	if x != nil {
+		return x.VhostsUpdated
+	}
+	return 0
+}
+
+func (x *SetHostingUserSuspendedResponse) GetUnitsAffected() int32 {
+	if x != nil {
+		return x.UnitsAffected
+	}
+	return 0
+}
+
+func (x *SetHostingUserSuspendedResponse) GetUserLocked() bool {
+	if x != nil {
+		return x.UserLocked
+	}
+	return false
+}
+
+type TerminateHostingUserRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	AccountId        string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username         string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Uid              int32                  `protobuf:"varint,3,opt,name=uid,proto3" json:"uid,omitempty"`
+	ResellerUsername string                 `protobuf:"bytes,4,opt,name=reseller_username,json=resellerUsername,proto3" json:"reseller_username,omitempty"`
+	Domains          []string               `protobuf:"bytes,5,rep,name=domains,proto3" json:"domains,omitempty"`
+	RemoveHomeDir    bool                   `protobuf:"varint,6,opt,name=remove_home_dir,json=removeHomeDir,proto3" json:"remove_home_dir,omitempty"`
+	RemoveBackups    bool                   `protobuf:"varint,7,opt,name=remove_backups,json=removeBackups,proto3" json:"remove_backups,omitempty"`
+	DropValkeyAcl    bool                   `protobuf:"varint,8,opt,name=drop_valkey_acl,json=dropValkeyAcl,proto3" json:"drop_valkey_acl,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *TerminateHostingUserRequest) Reset() {
+	*x = TerminateHostingUserRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[140]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminateHostingUserRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminateHostingUserRequest) ProtoMessage() {}
+
+func (x *TerminateHostingUserRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[140]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminateHostingUserRequest.ProtoReflect.Descriptor instead.
+func (*TerminateHostingUserRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{140}
+}
+
+func (x *TerminateHostingUserRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *TerminateHostingUserRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *TerminateHostingUserRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *TerminateHostingUserRequest) GetResellerUsername() string {
+	if x != nil {
+		return x.ResellerUsername
+	}
+	return ""
+}
+
+func (x *TerminateHostingUserRequest) GetDomains() []string {
+	if x != nil {
+		return x.Domains
+	}
+	return nil
+}
+
+func (x *TerminateHostingUserRequest) GetRemoveHomeDir() bool {
+	if x != nil {
+		return x.RemoveHomeDir
+	}
+	return false
+}
+
+func (x *TerminateHostingUserRequest) GetRemoveBackups() bool {
+	if x != nil {
+		return x.RemoveBackups
+	}
+	return false
+}
+
+func (x *TerminateHostingUserRequest) GetDropValkeyAcl() bool {
+	if x != nil {
+		return x.DropValkeyAcl
+	}
+	return false
+}
+
+type TerminateHostingUserResponse struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Username         string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	Terminated       bool                   `protobuf:"varint,2,opt,name=terminated,proto3" json:"terminated,omitempty"`
+	UnitsRemoved     int32                  `protobuf:"varint,3,opt,name=units_removed,json=unitsRemoved,proto3" json:"units_removed,omitempty"`
+	VhostsRemoved    int32                  `protobuf:"varint,4,opt,name=vhosts_removed,json=vhostsRemoved,proto3" json:"vhosts_removed,omitempty"`
+	HomeRemoved      bool                   `protobuf:"varint,5,opt,name=home_removed,json=homeRemoved,proto3" json:"home_removed,omitempty"`
+	CageRemoved      bool                   `protobuf:"varint,6,opt,name=cage_removed,json=cageRemoved,proto3" json:"cage_removed,omitempty"`
+	ValkeyAclRemoved bool                   `protobuf:"varint,7,opt,name=valkey_acl_removed,json=valkeyAclRemoved,proto3" json:"valkey_acl_removed,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *TerminateHostingUserResponse) Reset() {
+	*x = TerminateHostingUserResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[141]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TerminateHostingUserResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TerminateHostingUserResponse) ProtoMessage() {}
+
+func (x *TerminateHostingUserResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[141]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TerminateHostingUserResponse.ProtoReflect.Descriptor instead.
+func (*TerminateHostingUserResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{141}
+}
+
+func (x *TerminateHostingUserResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *TerminateHostingUserResponse) GetTerminated() bool {
+	if x != nil {
+		return x.Terminated
+	}
+	return false
+}
+
+func (x *TerminateHostingUserResponse) GetUnitsRemoved() int32 {
+	if x != nil {
+		return x.UnitsRemoved
+	}
+	return 0
+}
+
+func (x *TerminateHostingUserResponse) GetVhostsRemoved() int32 {
+	if x != nil {
+		return x.VhostsRemoved
+	}
+	return 0
+}
+
+func (x *TerminateHostingUserResponse) GetHomeRemoved() bool {
+	if x != nil {
+		return x.HomeRemoved
+	}
+	return false
+}
+
+func (x *TerminateHostingUserResponse) GetCageRemoved() bool {
+	if x != nil {
+		return x.CageRemoved
+	}
+	return false
+}
+
+func (x *TerminateHostingUserResponse) GetValkeyAclRemoved() bool {
+	if x != nil {
+		return x.ValkeyAclRemoved
+	}
+	return false
+}
+
+type ApplyHostingDomainVhostRequest struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	AccountId    string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	DomainId     string                 `protobuf:"bytes,2,opt,name=domain_id,json=domainId,proto3" json:"domain_id,omitempty"`
+	Username     string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	Uid          int32                  `protobuf:"varint,4,opt,name=uid,proto3" json:"uid,omitempty"`
+	Domain       string                 `protobuf:"bytes,5,opt,name=domain,proto3" json:"domain,omitempty"`
+	AliasDomains []string               `protobuf:"bytes,6,rep,name=alias_domains,json=aliasDomains,proto3" json:"alias_domains,omitempty"`
+	Kind         HostingDomainKind      `protobuf:"varint,7,opt,name=kind,proto3,enum=agent.v1.HostingDomainKind" json:"kind,omitempty"`
+	// Relative docroot path strictly beneath /home/<username> (must not be absolute or contain "..").
+	DocrootRelpath string             `protobuf:"bytes,8,opt,name=docroot_relpath,json=docrootRelpath,proto3" json:"docroot_relpath,omitempty"`
+	RuntimeType    HostingRuntimeType `protobuf:"varint,9,opt,name=runtime_type,json=runtimeType,proto3,enum=agent.v1.HostingRuntimeType" json:"runtime_type,omitempty"`
+	RuntimeVersion string             `protobuf:"bytes,10,opt,name=runtime_version,json=runtimeVersion,proto3" json:"runtime_version,omitempty"`
+	// Strict argv command slice for non-PHP/non-static runtimes (no shell invocation).
+	EntryArgv []string `protobuf:"bytes,11,rep,name=entry_argv,json=entryArgv,proto3" json:"entry_argv,omitempty"`
+	// Optional Unix domain socket strictly beneath /run/hoist-users/<username>/.
+	SocketPath string `protobuf:"bytes,12,opt,name=socket_path,json=socketPath,proto3" json:"socket_path,omitempty"`
+	// Optional dedicated localhost port within [10000, 60000].
+	ListenPort    int32                        `protobuf:"varint,13,opt,name=listen_port,json=listenPort,proto3" json:"listen_port,omitempty"`
+	Env           map[string]string            `protobuf:"bytes,14,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	ForceHttps    bool                         `protobuf:"varint,15,opt,name=force_https,json=forceHttps,proto3" json:"force_https,omitempty"`
+	TlsEnabled    bool                         `protobuf:"varint,16,opt,name=tls_enabled,json=tlsEnabled,proto3" json:"tls_enabled,omitempty"`
+	TlsCertPath   string                       `protobuf:"bytes,17,opt,name=tls_cert_path,json=tlsCertPath,proto3" json:"tls_cert_path,omitempty"`
+	TlsKeyPath    string                       `protobuf:"bytes,18,opt,name=tls_key_path,json=tlsKeyPath,proto3" json:"tls_key_path,omitempty"`
+	Redirects     []*HostingDomainRedirect     `protobuf:"bytes,19,rep,name=redirects,proto3" json:"redirects,omitempty"`
+	SecurityRules []*HostingDomainSecurityRule `protobuf:"bytes,20,rep,name=security_rules,json=securityRules,proto3" json:"security_rules,omitempty"`
+	ShellAccess   HostingShellAccess           `protobuf:"varint,21,opt,name=shell_access,json=shellAccess,proto3,enum=agent.v1.HostingShellAccess" json:"shell_access,omitempty"`
+	SliceLimits   *HostingSliceLimits          `protobuf:"bytes,22,opt,name=slice_limits,json=sliceLimits,proto3" json:"slice_limits,omitempty"`
+	Remove        bool                         `protobuf:"varint,23,opt,name=remove,proto3" json:"remove,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ApplyHostingDomainVhostRequest) Reset() {
+	*x = ApplyHostingDomainVhostRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[142]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyHostingDomainVhostRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyHostingDomainVhostRequest) ProtoMessage() {}
+
+func (x *ApplyHostingDomainVhostRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[142]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyHostingDomainVhostRequest.ProtoReflect.Descriptor instead.
+func (*ApplyHostingDomainVhostRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{142}
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetDomainId() string {
+	if x != nil {
+		return x.DomainId
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetDomain() string {
+	if x != nil {
+		return x.Domain
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetAliasDomains() []string {
+	if x != nil {
+		return x.AliasDomains
+	}
+	return nil
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetKind() HostingDomainKind {
+	if x != nil {
+		return x.Kind
+	}
+	return HostingDomainKind_HOSTING_DOMAIN_KIND_UNSPECIFIED
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetDocrootRelpath() string {
+	if x != nil {
+		return x.DocrootRelpath
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetRuntimeType() HostingRuntimeType {
+	if x != nil {
+		return x.RuntimeType
+	}
+	return HostingRuntimeType_HOSTING_RUNTIME_TYPE_UNSPECIFIED
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetRuntimeVersion() string {
+	if x != nil {
+		return x.RuntimeVersion
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetEntryArgv() []string {
+	if x != nil {
+		return x.EntryArgv
+	}
+	return nil
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetSocketPath() string {
+	if x != nil {
+		return x.SocketPath
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetListenPort() int32 {
+	if x != nil {
+		return x.ListenPort
+	}
+	return 0
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetEnv() map[string]string {
+	if x != nil {
+		return x.Env
+	}
+	return nil
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetForceHttps() bool {
+	if x != nil {
+		return x.ForceHttps
+	}
+	return false
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetTlsEnabled() bool {
+	if x != nil {
+		return x.TlsEnabled
+	}
+	return false
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetTlsCertPath() string {
+	if x != nil {
+		return x.TlsCertPath
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetTlsKeyPath() string {
+	if x != nil {
+		return x.TlsKeyPath
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetRedirects() []*HostingDomainRedirect {
+	if x != nil {
+		return x.Redirects
+	}
+	return nil
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetSecurityRules() []*HostingDomainSecurityRule {
+	if x != nil {
+		return x.SecurityRules
+	}
+	return nil
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetShellAccess() HostingShellAccess {
+	if x != nil {
+		return x.ShellAccess
+	}
+	return HostingShellAccess_HOSTING_SHELL_ACCESS_UNSPECIFIED
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetSliceLimits() *HostingSliceLimits {
+	if x != nil {
+		return x.SliceLimits
+	}
+	return nil
+}
+
+func (x *ApplyHostingDomainVhostRequest) GetRemove() bool {
+	if x != nil {
+		return x.Remove
+	}
+	return false
+}
+
+type ApplyHostingDomainVhostResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	DomainId        string                 `protobuf:"bytes,1,opt,name=domain_id,json=domainId,proto3" json:"domain_id,omitempty"`
+	Domain          string                 `protobuf:"bytes,2,opt,name=domain,proto3" json:"domain,omitempty"`
+	VhostPath       string                 `protobuf:"bytes,3,opt,name=vhost_path,json=vhostPath,proto3" json:"vhost_path,omitempty"`
+	ConfigSha256    string                 `protobuf:"bytes,4,opt,name=config_sha256,json=configSha256,proto3" json:"config_sha256,omitempty"`
+	RuntimeUnitName string                 `protobuf:"bytes,5,opt,name=runtime_unit_name,json=runtimeUnitName,proto3" json:"runtime_unit_name,omitempty"`
+	SocketPath      string                 `protobuf:"bytes,6,opt,name=socket_path,json=socketPath,proto3" json:"socket_path,omitempty"`
+	ListenPort      int32                  `protobuf:"varint,7,opt,name=listen_port,json=listenPort,proto3" json:"listen_port,omitempty"`
+	Applied         bool                   `protobuf:"varint,8,opt,name=applied,proto3" json:"applied,omitempty"`
+	Removed         bool                   `protobuf:"varint,9,opt,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ApplyHostingDomainVhostResponse) Reset() {
+	*x = ApplyHostingDomainVhostResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[143]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ApplyHostingDomainVhostResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ApplyHostingDomainVhostResponse) ProtoMessage() {}
+
+func (x *ApplyHostingDomainVhostResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[143]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ApplyHostingDomainVhostResponse.ProtoReflect.Descriptor instead.
+func (*ApplyHostingDomainVhostResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{143}
+}
+
+func (x *ApplyHostingDomainVhostResponse) GetDomainId() string {
+	if x != nil {
+		return x.DomainId
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostResponse) GetDomain() string {
+	if x != nil {
+		return x.Domain
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostResponse) GetVhostPath() string {
+	if x != nil {
+		return x.VhostPath
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostResponse) GetConfigSha256() string {
+	if x != nil {
+		return x.ConfigSha256
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostResponse) GetRuntimeUnitName() string {
+	if x != nil {
+		return x.RuntimeUnitName
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostResponse) GetSocketPath() string {
+	if x != nil {
+		return x.SocketPath
+	}
+	return ""
+}
+
+func (x *ApplyHostingDomainVhostResponse) GetListenPort() int32 {
+	if x != nil {
+		return x.ListenPort
+	}
+	return 0
+}
+
+func (x *ApplyHostingDomainVhostResponse) GetApplied() bool {
+	if x != nil {
+		return x.Applied
+	}
+	return false
+}
+
+func (x *ApplyHostingDomainVhostResponse) GetRemoved() bool {
+	if x != nil {
+		return x.Removed
+	}
+	return false
+}
+
+type ProvisionUserDatabaseRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username  string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Engine    DatabaseEngine         `protobuf:"varint,3,opt,name=engine,proto3,enum=agent.v1.DatabaseEngine" json:"engine,omitempty"`
+	// Must strictly carry the "<username>_" prefix.
+	DatabaseName string `protobuf:"bytes,4,opt,name=database_name,json=databaseName,proto3" json:"database_name,omitempty"`
+	// Must strictly carry the "<username>_" prefix.
+	DbUsername     string   `protobuf:"bytes,5,opt,name=db_username,json=dbUsername,proto3" json:"db_username,omitempty"`
+	DbPassword     string   `protobuf:"bytes,6,opt,name=db_password,json=dbPassword,proto3" json:"db_password,omitempty"`
+	MaxConnections int32    `protobuf:"varint,7,opt,name=max_connections,json=maxConnections,proto3" json:"max_connections,omitempty"`
+	Privileges     []string `protobuf:"bytes,8,rep,name=privileges,proto3" json:"privileges,omitempty"`
+	Host           string   `protobuf:"bytes,9,opt,name=host,proto3" json:"host,omitempty"`
+	Port           int32    `protobuf:"varint,10,opt,name=port,proto3" json:"port,omitempty"`
+	AdminDsn       string   `protobuf:"bytes,11,opt,name=admin_dsn,json=adminDsn,proto3" json:"admin_dsn,omitempty"`
+	Drop           bool     `protobuf:"varint,12,opt,name=drop,proto3" json:"drop,omitempty"`
+	DropUser       bool     `protobuf:"varint,13,opt,name=drop_user,json=dropUser,proto3" json:"drop_user,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ProvisionUserDatabaseRequest) Reset() {
+	*x = ProvisionUserDatabaseRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[144]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionUserDatabaseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionUserDatabaseRequest) ProtoMessage() {}
+
+func (x *ProvisionUserDatabaseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[144]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionUserDatabaseRequest.ProtoReflect.Descriptor instead.
+func (*ProvisionUserDatabaseRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{144}
+}
+
+func (x *ProvisionUserDatabaseRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ProvisionUserDatabaseRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ProvisionUserDatabaseRequest) GetEngine() DatabaseEngine {
+	if x != nil {
+		return x.Engine
+	}
+	return DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED
+}
+
+func (x *ProvisionUserDatabaseRequest) GetDatabaseName() string {
+	if x != nil {
+		return x.DatabaseName
+	}
+	return ""
+}
+
+func (x *ProvisionUserDatabaseRequest) GetDbUsername() string {
+	if x != nil {
+		return x.DbUsername
+	}
+	return ""
+}
+
+func (x *ProvisionUserDatabaseRequest) GetDbPassword() string {
+	if x != nil {
+		return x.DbPassword
+	}
+	return ""
+}
+
+func (x *ProvisionUserDatabaseRequest) GetMaxConnections() int32 {
+	if x != nil {
+		return x.MaxConnections
+	}
+	return 0
+}
+
+func (x *ProvisionUserDatabaseRequest) GetPrivileges() []string {
+	if x != nil {
+		return x.Privileges
+	}
+	return nil
+}
+
+func (x *ProvisionUserDatabaseRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *ProvisionUserDatabaseRequest) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *ProvisionUserDatabaseRequest) GetAdminDsn() string {
+	if x != nil {
+		return x.AdminDsn
+	}
+	return ""
+}
+
+func (x *ProvisionUserDatabaseRequest) GetDrop() bool {
+	if x != nil {
+		return x.Drop
+	}
+	return false
+}
+
+func (x *ProvisionUserDatabaseRequest) GetDropUser() bool {
+	if x != nil {
+		return x.DropUser
+	}
+	return false
+}
+
+type ProvisionUserDatabaseResponse struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	DatabaseName   string                 `protobuf:"bytes,1,opt,name=database_name,json=databaseName,proto3" json:"database_name,omitempty"`
+	DbUsername     string                 `protobuf:"bytes,2,opt,name=db_username,json=dbUsername,proto3" json:"db_username,omitempty"`
+	Engine         DatabaseEngine         `protobuf:"varint,3,opt,name=engine,proto3,enum=agent.v1.DatabaseEngine" json:"engine,omitempty"`
+	Host           string                 `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
+	Port           int32                  `protobuf:"varint,5,opt,name=port,proto3" json:"port,omitempty"`
+	MaxConnections int32                  `protobuf:"varint,6,opt,name=max_connections,json=maxConnections,proto3" json:"max_connections,omitempty"`
+	Created        bool                   `protobuf:"varint,7,opt,name=created,proto3" json:"created,omitempty"`
+	Dropped        bool                   `protobuf:"varint,8,opt,name=dropped,proto3" json:"dropped,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ProvisionUserDatabaseResponse) Reset() {
+	*x = ProvisionUserDatabaseResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[145]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionUserDatabaseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionUserDatabaseResponse) ProtoMessage() {}
+
+func (x *ProvisionUserDatabaseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[145]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionUserDatabaseResponse.ProtoReflect.Descriptor instead.
+func (*ProvisionUserDatabaseResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{145}
+}
+
+func (x *ProvisionUserDatabaseResponse) GetDatabaseName() string {
+	if x != nil {
+		return x.DatabaseName
+	}
+	return ""
+}
+
+func (x *ProvisionUserDatabaseResponse) GetDbUsername() string {
+	if x != nil {
+		return x.DbUsername
+	}
+	return ""
+}
+
+func (x *ProvisionUserDatabaseResponse) GetEngine() DatabaseEngine {
+	if x != nil {
+		return x.Engine
+	}
+	return DatabaseEngine_DATABASE_ENGINE_UNSPECIFIED
+}
+
+func (x *ProvisionUserDatabaseResponse) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *ProvisionUserDatabaseResponse) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *ProvisionUserDatabaseResponse) GetMaxConnections() int32 {
+	if x != nil {
+		return x.MaxConnections
+	}
+	return 0
+}
+
+func (x *ProvisionUserDatabaseResponse) GetCreated() bool {
+	if x != nil {
+		return x.Created
+	}
+	return false
+}
+
+func (x *ProvisionUserDatabaseResponse) GetDropped() bool {
+	if x != nil {
+		return x.Dropped
+	}
+	return false
+}
+
+type ProvisionValkeyACLRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username  string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Password  string                 `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
+	// Optional explicit key namespace prefix; defaults to "<username>:" and must begin with "<username>:".
+	KeyPrefix string `protobuf:"bytes,4,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
+	Enabled   bool   `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Remove    bool   `protobuf:"varint,6,opt,name=remove,proto3" json:"remove,omitempty"`
+	Host      string `protobuf:"bytes,7,opt,name=host,proto3" json:"host,omitempty"`
+	// Tenant Valkey port (defaults to 6379; control-plane ports 16379/16380 are forbidden).
+	Port          int32 `protobuf:"varint,8,opt,name=port,proto3" json:"port,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionValkeyACLRequest) Reset() {
+	*x = ProvisionValkeyACLRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[146]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionValkeyACLRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionValkeyACLRequest) ProtoMessage() {}
+
+func (x *ProvisionValkeyACLRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[146]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionValkeyACLRequest.ProtoReflect.Descriptor instead.
+func (*ProvisionValkeyACLRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{146}
+}
+
+func (x *ProvisionValkeyACLRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ProvisionValkeyACLRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ProvisionValkeyACLRequest) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
+func (x *ProvisionValkeyACLRequest) GetKeyPrefix() string {
+	if x != nil {
+		return x.KeyPrefix
+	}
+	return ""
+}
+
+func (x *ProvisionValkeyACLRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *ProvisionValkeyACLRequest) GetRemove() bool {
+	if x != nil {
+		return x.Remove
+	}
+	return false
+}
+
+func (x *ProvisionValkeyACLRequest) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *ProvisionValkeyACLRequest) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+type ProvisionValkeyACLResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Username      string                 `protobuf:"bytes,1,opt,name=username,proto3" json:"username,omitempty"`
+	KeyPrefix     string                 `protobuf:"bytes,2,opt,name=key_prefix,json=keyPrefix,proto3" json:"key_prefix,omitempty"`
+	Host          string                 `protobuf:"bytes,3,opt,name=host,proto3" json:"host,omitempty"`
+	Port          int32                  `protobuf:"varint,4,opt,name=port,proto3" json:"port,omitempty"`
+	Enabled       bool                   `protobuf:"varint,5,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Removed       bool                   `protobuf:"varint,6,opt,name=removed,proto3" json:"removed,omitempty"`
+	AclSaved      bool                   `protobuf:"varint,7,opt,name=acl_saved,json=aclSaved,proto3" json:"acl_saved,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProvisionValkeyACLResponse) Reset() {
+	*x = ProvisionValkeyACLResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[147]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProvisionValkeyACLResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProvisionValkeyACLResponse) ProtoMessage() {}
+
+func (x *ProvisionValkeyACLResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[147]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProvisionValkeyACLResponse.ProtoReflect.Descriptor instead.
+func (*ProvisionValkeyACLResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{147}
+}
+
+func (x *ProvisionValkeyACLResponse) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ProvisionValkeyACLResponse) GetKeyPrefix() string {
+	if x != nil {
+		return x.KeyPrefix
+	}
+	return ""
+}
+
+func (x *ProvisionValkeyACLResponse) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *ProvisionValkeyACLResponse) GetPort() int32 {
+	if x != nil {
+		return x.Port
+	}
+	return 0
+}
+
+func (x *ProvisionValkeyACLResponse) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *ProvisionValkeyACLResponse) GetRemoved() bool {
+	if x != nil {
+		return x.Removed
+	}
+	return false
+}
+
+func (x *ProvisionValkeyACLResponse) GetAclSaved() bool {
+	if x != nil {
+		return x.AclSaved
+	}
+	return false
+}
+
+type SyncLoopbackFirewallRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Hosting UID range enforced in nftables meta skuid rules; defaults to [2000, 60000].
+	UidRangeMin               int32                  `protobuf:"varint,1,opt,name=uid_range_min,json=uidRangeMin,proto3" json:"uid_range_min,omitempty"`
+	UidRangeMax               int32                  `protobuf:"varint,2,opt,name=uid_range_max,json=uidRangeMax,proto3" json:"uid_range_max,omitempty"`
+	BlockedControlPlanePorts  []int32                `protobuf:"varint,3,rep,packed,name=blocked_control_plane_ports,json=blockedControlPlanePorts,proto3" json:"blocked_control_plane_ports,omitempty"`
+	AllowedSharedServicePorts []int32                `protobuf:"varint,4,rep,packed,name=allowed_shared_service_ports,json=allowedSharedServicePorts,proto3" json:"allowed_shared_service_ports,omitempty"`
+	PortBindings              []*LoopbackPortBinding `protobuf:"bytes,5,rep,name=port_bindings,json=portBindings,proto3" json:"port_bindings,omitempty"`
+	BlockCloudMetadata        bool                   `protobuf:"varint,6,opt,name=block_cloud_metadata,json=blockCloudMetadata,proto3" json:"block_cloud_metadata,omitempty"`
+	NginxUid                  int32                  `protobuf:"varint,7,opt,name=nginx_uid,json=nginxUid,proto3" json:"nginx_uid,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
+}
+
+func (x *SyncLoopbackFirewallRequest) Reset() {
+	*x = SyncLoopbackFirewallRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[148]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncLoopbackFirewallRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncLoopbackFirewallRequest) ProtoMessage() {}
+
+func (x *SyncLoopbackFirewallRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[148]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncLoopbackFirewallRequest.ProtoReflect.Descriptor instead.
+func (*SyncLoopbackFirewallRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{148}
+}
+
+func (x *SyncLoopbackFirewallRequest) GetUidRangeMin() int32 {
+	if x != nil {
+		return x.UidRangeMin
+	}
+	return 0
+}
+
+func (x *SyncLoopbackFirewallRequest) GetUidRangeMax() int32 {
+	if x != nil {
+		return x.UidRangeMax
+	}
+	return 0
+}
+
+func (x *SyncLoopbackFirewallRequest) GetBlockedControlPlanePorts() []int32 {
+	if x != nil {
+		return x.BlockedControlPlanePorts
+	}
+	return nil
+}
+
+func (x *SyncLoopbackFirewallRequest) GetAllowedSharedServicePorts() []int32 {
+	if x != nil {
+		return x.AllowedSharedServicePorts
+	}
+	return nil
+}
+
+func (x *SyncLoopbackFirewallRequest) GetPortBindings() []*LoopbackPortBinding {
+	if x != nil {
+		return x.PortBindings
+	}
+	return nil
+}
+
+func (x *SyncLoopbackFirewallRequest) GetBlockCloudMetadata() bool {
+	if x != nil {
+		return x.BlockCloudMetadata
+	}
+	return false
+}
+
+func (x *SyncLoopbackFirewallRequest) GetNginxUid() int32 {
+	if x != nil {
+		return x.NginxUid
+	}
+	return 0
+}
+
+type SyncLoopbackFirewallResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TableName     string                 `protobuf:"bytes,1,opt,name=table_name,json=tableName,proto3" json:"table_name,omitempty"`
+	RulesCount    int32                  `protobuf:"varint,2,opt,name=rules_count,json=rulesCount,proto3" json:"rules_count,omitempty"`
+	RulesetSha256 string                 `protobuf:"bytes,3,opt,name=ruleset_sha256,json=rulesetSha256,proto3" json:"ruleset_sha256,omitempty"`
+	Applied       bool                   `protobuf:"varint,4,opt,name=applied,proto3" json:"applied,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SyncLoopbackFirewallResponse) Reset() {
+	*x = SyncLoopbackFirewallResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[149]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SyncLoopbackFirewallResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SyncLoopbackFirewallResponse) ProtoMessage() {}
+
+func (x *SyncLoopbackFirewallResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[149]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SyncLoopbackFirewallResponse.ProtoReflect.Descriptor instead.
+func (*SyncLoopbackFirewallResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{149}
+}
+
+func (x *SyncLoopbackFirewallResponse) GetTableName() string {
+	if x != nil {
+		return x.TableName
+	}
+	return ""
+}
+
+func (x *SyncLoopbackFirewallResponse) GetRulesCount() int32 {
+	if x != nil {
+		return x.RulesCount
+	}
+	return 0
+}
+
+func (x *SyncLoopbackFirewallResponse) GetRulesetSha256() string {
+	if x != nil {
+		return x.RulesetSha256
+	}
+	return ""
+}
+
+func (x *SyncLoopbackFirewallResponse) GetApplied() bool {
+	if x != nil {
+		return x.Applied
+	}
+	return false
+}
+
+type MeasureHostingUsageRequest struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	AccountId  string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username   string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Usernames  []string               `protobuf:"bytes,3,rep,name=usernames,proto3" json:"usernames,omitempty"`
+	MeasureAll bool                   `protobuf:"varint,4,opt,name=measure_all,json=measureAll,proto3" json:"measure_all,omitempty"`
+	// Optional UTC billing month formatted "YYYY-MM".
+	BandwidthMonth   string `protobuf:"bytes,5,opt,name=bandwidth_month,json=bandwidthMonth,proto3" json:"bandwidth_month,omitempty"`
+	IncludeDatabases bool   `protobuf:"varint,6,opt,name=include_databases,json=includeDatabases,proto3" json:"include_databases,omitempty"`
+	IncludeBackups   bool   `protobuf:"varint,7,opt,name=include_backups,json=includeBackups,proto3" json:"include_backups,omitempty"`
+	IncludeBandwidth bool   `protobuf:"varint,8,opt,name=include_bandwidth,json=includeBandwidth,proto3" json:"include_bandwidth,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *MeasureHostingUsageRequest) Reset() {
+	*x = MeasureHostingUsageRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[150]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeasureHostingUsageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeasureHostingUsageRequest) ProtoMessage() {}
+
+func (x *MeasureHostingUsageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[150]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeasureHostingUsageRequest.ProtoReflect.Descriptor instead.
+func (*MeasureHostingUsageRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{150}
+}
+
+func (x *MeasureHostingUsageRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *MeasureHostingUsageRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *MeasureHostingUsageRequest) GetUsernames() []string {
+	if x != nil {
+		return x.Usernames
+	}
+	return nil
+}
+
+func (x *MeasureHostingUsageRequest) GetMeasureAll() bool {
+	if x != nil {
+		return x.MeasureAll
+	}
+	return false
+}
+
+func (x *MeasureHostingUsageRequest) GetBandwidthMonth() string {
+	if x != nil {
+		return x.BandwidthMonth
+	}
+	return ""
+}
+
+func (x *MeasureHostingUsageRequest) GetIncludeDatabases() bool {
+	if x != nil {
+		return x.IncludeDatabases
+	}
+	return false
+}
+
+func (x *MeasureHostingUsageRequest) GetIncludeBackups() bool {
+	if x != nil {
+		return x.IncludeBackups
+	}
+	return false
+}
+
+func (x *MeasureHostingUsageRequest) GetIncludeBandwidth() bool {
+	if x != nil {
+		return x.IncludeBandwidth
+	}
+	return false
+}
+
+type HostingAccountUsageReport struct {
+	state                protoimpl.MessageState `protogen:"open.v1"`
+	AccountId            string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username             string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Uid                  int32                  `protobuf:"varint,3,opt,name=uid,proto3" json:"uid,omitempty"`
+	FsDiskBytes          int64                  `protobuf:"varint,4,opt,name=fs_disk_bytes,json=fsDiskBytes,proto3" json:"fs_disk_bytes,omitempty"`
+	DbDiskBytes          int64                  `protobuf:"varint,5,opt,name=db_disk_bytes,json=dbDiskBytes,proto3" json:"db_disk_bytes,omitempty"`
+	BackupDiskBytes      int64                  `protobuf:"varint,6,opt,name=backup_disk_bytes,json=backupDiskBytes,proto3" json:"backup_disk_bytes,omitempty"`
+	InodesUsed           int64                  `protobuf:"varint,7,opt,name=inodes_used,json=inodesUsed,proto3" json:"inodes_used,omitempty"`
+	BandwidthMonth       string                 `protobuf:"bytes,8,opt,name=bandwidth_month,json=bandwidthMonth,proto3" json:"bandwidth_month,omitempty"`
+	BandwidthBytes       int64                  `protobuf:"varint,9,opt,name=bandwidth_bytes,json=bandwidthBytes,proto3" json:"bandwidth_bytes,omitempty"`
+	KernelUsrquotaActive bool                   `protobuf:"varint,10,opt,name=kernel_usrquota_active,json=kernelUsrquotaActive,proto3" json:"kernel_usrquota_active,omitempty"`
+	MeasuredAtUnixMs     int64                  `protobuf:"varint,11,opt,name=measured_at_unix_ms,json=measuredAtUnixMs,proto3" json:"measured_at_unix_ms,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *HostingAccountUsageReport) Reset() {
+	*x = HostingAccountUsageReport{}
+	mi := &file_agent_v1_agent_proto_msgTypes[151]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HostingAccountUsageReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HostingAccountUsageReport) ProtoMessage() {}
+
+func (x *HostingAccountUsageReport) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[151]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HostingAccountUsageReport.ProtoReflect.Descriptor instead.
+func (*HostingAccountUsageReport) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{151}
+}
+
+func (x *HostingAccountUsageReport) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *HostingAccountUsageReport) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *HostingAccountUsageReport) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *HostingAccountUsageReport) GetFsDiskBytes() int64 {
+	if x != nil {
+		return x.FsDiskBytes
+	}
+	return 0
+}
+
+func (x *HostingAccountUsageReport) GetDbDiskBytes() int64 {
+	if x != nil {
+		return x.DbDiskBytes
+	}
+	return 0
+}
+
+func (x *HostingAccountUsageReport) GetBackupDiskBytes() int64 {
+	if x != nil {
+		return x.BackupDiskBytes
+	}
+	return 0
+}
+
+func (x *HostingAccountUsageReport) GetInodesUsed() int64 {
+	if x != nil {
+		return x.InodesUsed
+	}
+	return 0
+}
+
+func (x *HostingAccountUsageReport) GetBandwidthMonth() string {
+	if x != nil {
+		return x.BandwidthMonth
+	}
+	return ""
+}
+
+func (x *HostingAccountUsageReport) GetBandwidthBytes() int64 {
+	if x != nil {
+		return x.BandwidthBytes
+	}
+	return 0
+}
+
+func (x *HostingAccountUsageReport) GetKernelUsrquotaActive() bool {
+	if x != nil {
+		return x.KernelUsrquotaActive
+	}
+	return false
+}
+
+func (x *HostingAccountUsageReport) GetMeasuredAtUnixMs() int64 {
+	if x != nil {
+		return x.MeasuredAtUnixMs
+	}
+	return 0
+}
+
+type MeasureHostingUsageResponse struct {
+	state             protoimpl.MessageState       `protogen:"open.v1"`
+	Reports           []*HostingAccountUsageReport `protobuf:"bytes,1,rep,name=reports,proto3" json:"reports,omitempty"`
+	CollectedAtUnixMs int64                        `protobuf:"varint,2,opt,name=collected_at_unix_ms,json=collectedAtUnixMs,proto3" json:"collected_at_unix_ms,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *MeasureHostingUsageResponse) Reset() {
+	*x = MeasureHostingUsageResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[152]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *MeasureHostingUsageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*MeasureHostingUsageResponse) ProtoMessage() {}
+
+func (x *MeasureHostingUsageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[152]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use MeasureHostingUsageResponse.ProtoReflect.Descriptor instead.
+func (*MeasureHostingUsageResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{152}
+}
+
+func (x *MeasureHostingUsageResponse) GetReports() []*HostingAccountUsageReport {
+	if x != nil {
+		return x.Reports
+	}
+	return nil
+}
+
+func (x *MeasureHostingUsageResponse) GetCollectedAtUnixMs() int64 {
+	if x != nil {
+		return x.CollectedAtUnixMs
+	}
+	return 0
+}
+
+type RunAccountBackupRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	BackupId  string                 `protobuf:"bytes,2,opt,name=backup_id,json=backupId,proto3" json:"backup_id,omitempty"`
+	Username  string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	Uid       int32                  `protobuf:"varint,4,opt,name=uid,proto3" json:"uid,omitempty"`
+	Kind      HostingBackupKind      `protobuf:"varint,5,opt,name=kind,proto3,enum=agent.v1.HostingBackupKind" json:"kind,omitempty"`
+	Databases []*BackupDatabaseSpec  `protobuf:"bytes,6,rep,name=databases,proto3" json:"databases,omitempty"`
+	// Local destination strictly beneath /var/lib/hosting-panel/account-backups/<username>/.
+	LocalDestPath string          `protobuf:"bytes,7,opt,name=local_dest_path,json=localDestPath,proto3" json:"local_dest_path,omitempty"`
+	S3Target      *BackupS3Target `protobuf:"bytes,8,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
+	// 32-byte HKDF-derived per-account AES-256-GCM encryption key.
+	EncryptionKey []byte            `protobuf:"bytes,9,opt,name=encryption_key,json=encryptionKey,proto3" json:"encryption_key,omitempty"`
+	AadMetadata   *HostingBackupAAD `protobuf:"bytes,10,opt,name=aad_metadata,json=aadMetadata,proto3" json:"aad_metadata,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunAccountBackupRequest) Reset() {
+	*x = RunAccountBackupRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[153]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunAccountBackupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunAccountBackupRequest) ProtoMessage() {}
+
+func (x *RunAccountBackupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[153]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunAccountBackupRequest.ProtoReflect.Descriptor instead.
+func (*RunAccountBackupRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{153}
+}
+
+func (x *RunAccountBackupRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *RunAccountBackupRequest) GetBackupId() string {
+	if x != nil {
+		return x.BackupId
+	}
+	return ""
+}
+
+func (x *RunAccountBackupRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *RunAccountBackupRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *RunAccountBackupRequest) GetKind() HostingBackupKind {
+	if x != nil {
+		return x.Kind
+	}
+	return HostingBackupKind_HOSTING_BACKUP_KIND_UNSPECIFIED
+}
+
+func (x *RunAccountBackupRequest) GetDatabases() []*BackupDatabaseSpec {
+	if x != nil {
+		return x.Databases
+	}
+	return nil
+}
+
+func (x *RunAccountBackupRequest) GetLocalDestPath() string {
+	if x != nil {
+		return x.LocalDestPath
+	}
+	return ""
+}
+
+func (x *RunAccountBackupRequest) GetS3Target() *BackupS3Target {
+	if x != nil {
+		return x.S3Target
+	}
+	return nil
+}
+
+func (x *RunAccountBackupRequest) GetEncryptionKey() []byte {
+	if x != nil {
+		return x.EncryptionKey
+	}
+	return nil
+}
+
+func (x *RunAccountBackupRequest) GetAadMetadata() *HostingBackupAAD {
+	if x != nil {
+		return x.AadMetadata
+	}
+	return nil
+}
+
+type RunAccountBackupResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	BackupId          string                 `protobuf:"bytes,1,opt,name=backup_id,json=backupId,proto3" json:"backup_id,omitempty"`
+	StoragePath       string                 `protobuf:"bytes,2,opt,name=storage_path,json=storagePath,proto3" json:"storage_path,omitempty"`
+	SizeBytes         int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Sha256            string                 `protobuf:"bytes,4,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	Encrypted         bool                   `protobuf:"varint,5,opt,name=encrypted,proto3" json:"encrypted,omitempty"`
+	AadUsed           string                 `protobuf:"bytes,6,opt,name=aad_used,json=aadUsed,proto3" json:"aad_used,omitempty"`
+	CompletedAtUnixMs int64                  `protobuf:"varint,7,opt,name=completed_at_unix_ms,json=completedAtUnixMs,proto3" json:"completed_at_unix_ms,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *RunAccountBackupResponse) Reset() {
+	*x = RunAccountBackupResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[154]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunAccountBackupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunAccountBackupResponse) ProtoMessage() {}
+
+func (x *RunAccountBackupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[154]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunAccountBackupResponse.ProtoReflect.Descriptor instead.
+func (*RunAccountBackupResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{154}
+}
+
+func (x *RunAccountBackupResponse) GetBackupId() string {
+	if x != nil {
+		return x.BackupId
+	}
+	return ""
+}
+
+func (x *RunAccountBackupResponse) GetStoragePath() string {
+	if x != nil {
+		return x.StoragePath
+	}
+	return ""
+}
+
+func (x *RunAccountBackupResponse) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *RunAccountBackupResponse) GetSha256() string {
+	if x != nil {
+		return x.Sha256
+	}
+	return ""
+}
+
+func (x *RunAccountBackupResponse) GetEncrypted() bool {
+	if x != nil {
+		return x.Encrypted
+	}
+	return false
+}
+
+func (x *RunAccountBackupResponse) GetAadUsed() string {
+	if x != nil {
+		return x.AadUsed
+	}
+	return ""
+}
+
+func (x *RunAccountBackupResponse) GetCompletedAtUnixMs() int64 {
+	if x != nil {
+		return x.CompletedAtUnixMs
+	}
+	return 0
+}
+
+type RestoreAccountBackupRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	BackupId  string                 `protobuf:"bytes,2,opt,name=backup_id,json=backupId,proto3" json:"backup_id,omitempty"`
+	Username  string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	Uid       int32                  `protobuf:"varint,4,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid       int32                  `protobuf:"varint,5,opt,name=gid,proto3" json:"gid,omitempty"`
+	Kind      HostingBackupKind      `protobuf:"varint,6,opt,name=kind,proto3,enum=agent.v1.HostingBackupKind" json:"kind,omitempty"`
+	// Local path strictly beneath /var/lib/hosting-panel/account-backups/<username>/ or S3 object key.
+	StoragePath string                `protobuf:"bytes,7,opt,name=storage_path,json=storagePath,proto3" json:"storage_path,omitempty"`
+	S3Target    *BackupS3Target       `protobuf:"bytes,8,opt,name=s3_target,json=s3Target,proto3" json:"s3_target,omitempty"`
+	Databases   []*BackupDatabaseSpec `protobuf:"bytes,9,rep,name=databases,proto3" json:"databases,omitempty"`
+	// 32-byte HKDF-derived per-account AES-256-GCM encryption key.
+	EncryptionKey  []byte            `protobuf:"bytes,10,opt,name=encryption_key,json=encryptionKey,proto3" json:"encryption_key,omitempty"`
+	AadMetadata    *HostingBackupAAD `protobuf:"bytes,11,opt,name=aad_metadata,json=aadMetadata,proto3" json:"aad_metadata,omitempty"`
+	ExpectedSha256 string            `protobuf:"bytes,12,opt,name=expected_sha256,json=expectedSha256,proto3" json:"expected_sha256,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RestoreAccountBackupRequest) Reset() {
+	*x = RestoreAccountBackupRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[155]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreAccountBackupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreAccountBackupRequest) ProtoMessage() {}
+
+func (x *RestoreAccountBackupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[155]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreAccountBackupRequest.ProtoReflect.Descriptor instead.
+func (*RestoreAccountBackupRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{155}
+}
+
+func (x *RestoreAccountBackupRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *RestoreAccountBackupRequest) GetBackupId() string {
+	if x != nil {
+		return x.BackupId
+	}
+	return ""
+}
+
+func (x *RestoreAccountBackupRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *RestoreAccountBackupRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *RestoreAccountBackupRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *RestoreAccountBackupRequest) GetKind() HostingBackupKind {
+	if x != nil {
+		return x.Kind
+	}
+	return HostingBackupKind_HOSTING_BACKUP_KIND_UNSPECIFIED
+}
+
+func (x *RestoreAccountBackupRequest) GetStoragePath() string {
+	if x != nil {
+		return x.StoragePath
+	}
+	return ""
+}
+
+func (x *RestoreAccountBackupRequest) GetS3Target() *BackupS3Target {
+	if x != nil {
+		return x.S3Target
+	}
+	return nil
+}
+
+func (x *RestoreAccountBackupRequest) GetDatabases() []*BackupDatabaseSpec {
+	if x != nil {
+		return x.Databases
+	}
+	return nil
+}
+
+func (x *RestoreAccountBackupRequest) GetEncryptionKey() []byte {
+	if x != nil {
+		return x.EncryptionKey
+	}
+	return nil
+}
+
+func (x *RestoreAccountBackupRequest) GetAadMetadata() *HostingBackupAAD {
+	if x != nil {
+		return x.AadMetadata
+	}
+	return nil
+}
+
+func (x *RestoreAccountBackupRequest) GetExpectedSha256() string {
+	if x != nil {
+		return x.ExpectedSha256
+	}
+	return ""
+}
+
+type RestoreAccountBackupResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Restored          bool                   `protobuf:"varint,1,opt,name=restored,proto3" json:"restored,omitempty"`
+	FilesRestored     int32                  `protobuf:"varint,2,opt,name=files_restored,json=filesRestored,proto3" json:"files_restored,omitempty"`
+	DatabasesRestored int32                  `protobuf:"varint,3,opt,name=databases_restored,json=databasesRestored,proto3" json:"databases_restored,omitempty"`
+	CompletedAtUnixMs int64                  `protobuf:"varint,4,opt,name=completed_at_unix_ms,json=completedAtUnixMs,proto3" json:"completed_at_unix_ms,omitempty"`
+	Message           string                 `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *RestoreAccountBackupResponse) Reset() {
+	*x = RestoreAccountBackupResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[156]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RestoreAccountBackupResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RestoreAccountBackupResponse) ProtoMessage() {}
+
+func (x *RestoreAccountBackupResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[156]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RestoreAccountBackupResponse.ProtoReflect.Descriptor instead.
+func (*RestoreAccountBackupResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{156}
+}
+
+func (x *RestoreAccountBackupResponse) GetRestored() bool {
+	if x != nil {
+		return x.Restored
+	}
+	return false
+}
+
+func (x *RestoreAccountBackupResponse) GetFilesRestored() int32 {
+	if x != nil {
+		return x.FilesRestored
+	}
+	return 0
+}
+
+func (x *RestoreAccountBackupResponse) GetDatabasesRestored() int32 {
+	if x != nil {
+		return x.DatabasesRestored
+	}
+	return 0
+}
+
+func (x *RestoreAccountBackupResponse) GetCompletedAtUnixMs() int64 {
+	if x != nil {
+		return x.CompletedAtUnixMs
+	}
+	return 0
+}
+
+func (x *RestoreAccountBackupResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
 var File_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_agent_v1_agent_proto_rawDesc = "" +
@@ -11650,7 +14900,326 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\vstream_data\x18\x06 \x01(\v2\x1a.agent.v1.TunnelStreamDataH\x00R\n" +
 	"streamData\x120\n" +
 	"\x06cancel\x18\a \x01(\v2\x16.agent.v1.TunnelCancelH\x00R\x06cancelB\a\n" +
-	"\x05frame*\xb7\x01\n" +
+	"\x05frame\"\xcf\x02\n" +
+	"\x12HostingSliceLimits\x12+\n" +
+	"\x11reseller_username\x18\x01 \x01(\tR\x10resellerUsername\x12%\n" +
+	"\x0ecpu_millicores\x18\x02 \x01(\x05R\rcpuMillicores\x12\x1b\n" +
+	"\tmemory_mb\x18\x03 \x01(\x03R\bmemoryMb\x12$\n" +
+	"\x0ememory_high_mb\x18\x04 \x01(\x03R\fmemoryHighMb\x12\x17\n" +
+	"\aio_mbps\x18\x05 \x01(\x05R\x06ioMbps\x12#\n" +
+	"\rmax_processes\x18\x06 \x01(\x05R\fmaxProcesses\x126\n" +
+	"\x17reseller_cpu_millicores\x18\a \x01(\x05R\x15resellerCpuMillicores\x12,\n" +
+	"\x12reseller_memory_mb\x18\b \x01(\x03R\x10resellerMemoryMb\"\xd0\x01\n" +
+	"\x12HostingQuotaLimits\x12(\n" +
+	"\x10disk_quota_bytes\x18\x01 \x01(\x03R\x0ediskQuotaBytes\x12\x1d\n" +
+	"\n" +
+	"max_inodes\x18\x02 \x01(\x03R\tmaxInodes\x12&\n" +
+	"\x0fdisk_soft_bytes\x18\x03 \x01(\x03R\rdiskSoftBytes\x12(\n" +
+	"\x10inode_soft_limit\x18\x04 \x01(\x03R\x0einodeSoftLimit\x12\x1f\n" +
+	"\vquota_mount\x18\x05 \x01(\tR\n" +
+	"quotaMount\"\xd9\x01\n" +
+	"\x16HostingSuspendBranding\x12!\n" +
+	"\fcompany_name\x18\x01 \x01(\tR\vcompanyName\x12\x1f\n" +
+	"\vsupport_url\x18\x02 \x01(\tR\n" +
+	"supportUrl\x12#\n" +
+	"\rsupport_email\x18\x03 \x01(\tR\fsupportEmail\x12\x19\n" +
+	"\blogo_url\x18\x04 \x01(\tR\alogoUrl\x12#\n" +
+	"\rprimary_color\x18\x05 \x01(\tR\fprimaryColor\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\"\xb9\x01\n" +
+	"\x15HostingDomainRedirect\x12\x1f\n" +
+	"\vsource_path\x18\x01 \x01(\tR\n" +
+	"sourcePath\x12\x1d\n" +
+	"\n" +
+	"target_url\x18\x02 \x01(\tR\ttargetUrl\x12\x1f\n" +
+	"\vstatus_code\x18\x03 \x01(\x05R\n" +
+	"statusCode\x12%\n" +
+	"\x0epreserve_query\x18\x04 \x01(\bR\rpreserveQuery\x12\x18\n" +
+	"\aenabled\x18\x05 \x01(\bR\aenabled\"\x80\x01\n" +
+	"\x19HostingDomainSecurityRule\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1f\n" +
+	"\vpath_prefix\x18\x02 \x01(\tR\n" +
+	"pathPrefix\x12\x14\n" +
+	"\x05value\x18\x03 \x01(\tR\x05value\x12\x18\n" +
+	"\aenabled\x18\x04 \x01(\bR\aenabled\"t\n" +
+	"\x13LoopbackPortBinding\x12\x10\n" +
+	"\x03uid\x18\x01 \x01(\x05R\x03uid\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x12\n" +
+	"\x04port\x18\x03 \x01(\x05R\x04port\x12\x1b\n" +
+	"\tdomain_id\x18\x04 \x01(\tR\bdomainId\"|\n" +
+	"\x10HostingBackupAAD\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x1b\n" +
+	"\thkdf_salt\x18\x03 \x01(\tR\bhkdfSalt\x12\x10\n" +
+	"\x03aad\x18\x04 \x01(\tR\x03aad\"\xac\x03\n" +
+	"\x1bProvisionHostingUserRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x03 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x04 \x01(\x05R\x03gid\x12%\n" +
+	"\x0eprimary_domain\x18\x05 \x01(\tR\rprimaryDomain\x12#\n" +
+	"\rpassword_hash\x18\x06 \x01(\tR\fpasswordHash\x12?\n" +
+	"\fshell_access\x18\a \x01(\x0e2\x1c.agent.v1.HostingShellAccessR\vshellAccess\x12?\n" +
+	"\fslice_limits\x18\b \x01(\v2\x1c.agent.v1.HostingSliceLimitsR\vsliceLimits\x12?\n" +
+	"\fquota_limits\x18\t \x01(\v2\x1c.agent.v1.HostingQuotaLimitsR\vquotaLimits\x12\x1f\n" +
+	"\venable_cage\x18\n" +
+	" \x01(\bR\n" +
+	"enableCage\"\x88\x03\n" +
+	"\x1cProvisionHostingUserResponse\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x02 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x03 \x01(\x05R\x03gid\x12\x19\n" +
+	"\bhome_dir\x18\x04 \x01(\tR\ahomeDir\x12&\n" +
+	"\x0fpublic_html_dir\x18\x05 \x01(\tR\rpublicHtmlDir\x12\x1d\n" +
+	"\n" +
+	"socket_dir\x18\x06 \x01(\tR\tsocketDir\x12\x1d\n" +
+	"\n" +
+	"backup_dir\x18\a \x01(\tR\tbackupDir\x12&\n" +
+	"\x0fuser_slice_unit\x18\b \x01(\tR\ruserSliceUnit\x12.\n" +
+	"\x13reseller_slice_unit\x18\t \x01(\tR\x11resellerSliceUnit\x12\x19\n" +
+	"\bcage_dir\x18\n" +
+	" \x01(\tR\acageDir\x124\n" +
+	"\x16kernel_usrquota_active\x18\v \x01(\bR\x14kernelUsrquotaActive\"\xd3\x02\n" +
+	"\x1eUpdateHostingUserLimitsRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x03 \x01(\x05R\x03uid\x12?\n" +
+	"\fslice_limits\x18\x04 \x01(\v2\x1c.agent.v1.HostingSliceLimitsR\vsliceLimits\x12?\n" +
+	"\fquota_limits\x18\x05 \x01(\v2\x1c.agent.v1.HostingQuotaLimitsR\vquotaLimits\x12?\n" +
+	"\fshell_access\x18\x06 \x01(\x0e2\x1c.agent.v1.HostingShellAccessR\vshellAccess\x12!\n" +
+	"\fphp_versions\x18\a \x03(\tR\vphpVersions\"\x91\x02\n" +
+	"\x1fUpdateHostingUserLimitsResponse\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12&\n" +
+	"\x0fuser_slice_unit\x18\x02 \x01(\tR\ruserSliceUnit\x12#\n" +
+	"\rslice_updated\x18\x03 \x01(\bR\fsliceUpdated\x12#\n" +
+	"\rquota_updated\x18\x04 \x01(\bR\fquotaUpdated\x124\n" +
+	"\x16kernel_usrquota_active\x18\x05 \x01(\bR\x14kernelUsrquotaActive\x12*\n" +
+	"\x11updated_php_pools\x18\x06 \x03(\tR\x0fupdatedPhpPools\"\xdb\x02\n" +
+	"\x1eSetHostingUserSuspendedRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x03 \x01(\x05R\x03uid\x12\x1c\n" +
+	"\tsuspended\x18\x04 \x01(\bR\tsuspended\x12I\n" +
+	"\rtemplate_kind\x18\x05 \x01(\x0e2$.agent.v1.HostingSuspendTemplateKindR\ftemplateKind\x12\x18\n" +
+	"\adomains\x18\x06 \x03(\tR\adomains\x12<\n" +
+	"\bbranding\x18\a \x01(\v2 .agent.v1.HostingSuspendBrandingR\bbranding\x12+\n" +
+	"\x12lock_shell_and_ftp\x18\b \x01(\bR\x0flockShellAndFtp\"\x95\x02\n" +
+	"\x1fSetHostingUserSuspendedResponse\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12\x1c\n" +
+	"\tsuspended\x18\x02 \x01(\bR\tsuspended\x12I\n" +
+	"\rtemplate_kind\x18\x03 \x01(\x0e2$.agent.v1.HostingSuspendTemplateKindR\ftemplateKind\x12%\n" +
+	"\x0evhosts_updated\x18\x04 \x01(\x05R\rvhostsUpdated\x12%\n" +
+	"\x0eunits_affected\x18\x05 \x01(\x05R\runitsAffected\x12\x1f\n" +
+	"\vuser_locked\x18\x06 \x01(\bR\n" +
+	"userLocked\"\xa8\x02\n" +
+	"\x1bTerminateHostingUserRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x03 \x01(\x05R\x03uid\x12+\n" +
+	"\x11reseller_username\x18\x04 \x01(\tR\x10resellerUsername\x12\x18\n" +
+	"\adomains\x18\x05 \x03(\tR\adomains\x12&\n" +
+	"\x0fremove_home_dir\x18\x06 \x01(\bR\rremoveHomeDir\x12%\n" +
+	"\x0eremove_backups\x18\a \x01(\bR\rremoveBackups\x12&\n" +
+	"\x0fdrop_valkey_acl\x18\b \x01(\bR\rdropValkeyAcl\"\x9a\x02\n" +
+	"\x1cTerminateHostingUserResponse\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12\x1e\n" +
+	"\n" +
+	"terminated\x18\x02 \x01(\bR\n" +
+	"terminated\x12#\n" +
+	"\runits_removed\x18\x03 \x01(\x05R\funitsRemoved\x12%\n" +
+	"\x0evhosts_removed\x18\x04 \x01(\x05R\rvhostsRemoved\x12!\n" +
+	"\fhome_removed\x18\x05 \x01(\bR\vhomeRemoved\x12!\n" +
+	"\fcage_removed\x18\x06 \x01(\bR\vcageRemoved\x12,\n" +
+	"\x12valkey_acl_removed\x18\a \x01(\bR\x10valkeyAclRemoved\"\x96\b\n" +
+	"\x1eApplyHostingDomainVhostRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1b\n" +
+	"\tdomain_id\x18\x02 \x01(\tR\bdomainId\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x04 \x01(\x05R\x03uid\x12\x16\n" +
+	"\x06domain\x18\x05 \x01(\tR\x06domain\x12#\n" +
+	"\ralias_domains\x18\x06 \x03(\tR\faliasDomains\x12/\n" +
+	"\x04kind\x18\a \x01(\x0e2\x1b.agent.v1.HostingDomainKindR\x04kind\x12'\n" +
+	"\x0fdocroot_relpath\x18\b \x01(\tR\x0edocrootRelpath\x12?\n" +
+	"\fruntime_type\x18\t \x01(\x0e2\x1c.agent.v1.HostingRuntimeTypeR\vruntimeType\x12'\n" +
+	"\x0fruntime_version\x18\n" +
+	" \x01(\tR\x0eruntimeVersion\x12\x1d\n" +
+	"\n" +
+	"entry_argv\x18\v \x03(\tR\tentryArgv\x12\x1f\n" +
+	"\vsocket_path\x18\f \x01(\tR\n" +
+	"socketPath\x12\x1f\n" +
+	"\vlisten_port\x18\r \x01(\x05R\n" +
+	"listenPort\x12C\n" +
+	"\x03env\x18\x0e \x03(\v21.agent.v1.ApplyHostingDomainVhostRequest.EnvEntryR\x03env\x12\x1f\n" +
+	"\vforce_https\x18\x0f \x01(\bR\n" +
+	"forceHttps\x12\x1f\n" +
+	"\vtls_enabled\x18\x10 \x01(\bR\n" +
+	"tlsEnabled\x12\"\n" +
+	"\rtls_cert_path\x18\x11 \x01(\tR\vtlsCertPath\x12 \n" +
+	"\ftls_key_path\x18\x12 \x01(\tR\n" +
+	"tlsKeyPath\x12=\n" +
+	"\tredirects\x18\x13 \x03(\v2\x1f.agent.v1.HostingDomainRedirectR\tredirects\x12J\n" +
+	"\x0esecurity_rules\x18\x14 \x03(\v2#.agent.v1.HostingDomainSecurityRuleR\rsecurityRules\x12?\n" +
+	"\fshell_access\x18\x15 \x01(\x0e2\x1c.agent.v1.HostingShellAccessR\vshellAccess\x12?\n" +
+	"\fslice_limits\x18\x16 \x01(\v2\x1c.agent.v1.HostingSliceLimitsR\vsliceLimits\x12\x16\n" +
+	"\x06remove\x18\x17 \x01(\bR\x06remove\x1a6\n" +
+	"\bEnvEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbc\x02\n" +
+	"\x1fApplyHostingDomainVhostResponse\x12\x1b\n" +
+	"\tdomain_id\x18\x01 \x01(\tR\bdomainId\x12\x16\n" +
+	"\x06domain\x18\x02 \x01(\tR\x06domain\x12\x1d\n" +
+	"\n" +
+	"vhost_path\x18\x03 \x01(\tR\tvhostPath\x12#\n" +
+	"\rconfig_sha256\x18\x04 \x01(\tR\fconfigSha256\x12*\n" +
+	"\x11runtime_unit_name\x18\x05 \x01(\tR\x0fruntimeUnitName\x12\x1f\n" +
+	"\vsocket_path\x18\x06 \x01(\tR\n" +
+	"socketPath\x12\x1f\n" +
+	"\vlisten_port\x18\a \x01(\x05R\n" +
+	"listenPort\x12\x18\n" +
+	"\aapplied\x18\b \x01(\bR\aapplied\x12\x18\n" +
+	"\aremoved\x18\t \x01(\bR\aremoved\"\xb1\x03\n" +
+	"\x1cProvisionUserDatabaseRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x120\n" +
+	"\x06engine\x18\x03 \x01(\x0e2\x18.agent.v1.DatabaseEngineR\x06engine\x12#\n" +
+	"\rdatabase_name\x18\x04 \x01(\tR\fdatabaseName\x12\x1f\n" +
+	"\vdb_username\x18\x05 \x01(\tR\n" +
+	"dbUsername\x12\x1f\n" +
+	"\vdb_password\x18\x06 \x01(\tR\n" +
+	"dbPassword\x12'\n" +
+	"\x0fmax_connections\x18\a \x01(\x05R\x0emaxConnections\x12\x1e\n" +
+	"\n" +
+	"privileges\x18\b \x03(\tR\n" +
+	"privileges\x12\x12\n" +
+	"\x04host\x18\t \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\n" +
+	" \x01(\x05R\x04port\x12\x1b\n" +
+	"\tadmin_dsn\x18\v \x01(\tR\badminDsn\x12\x12\n" +
+	"\x04drop\x18\f \x01(\bR\x04drop\x12\x1b\n" +
+	"\tdrop_user\x18\r \x01(\bR\bdropUser\"\x9c\x02\n" +
+	"\x1dProvisionUserDatabaseResponse\x12#\n" +
+	"\rdatabase_name\x18\x01 \x01(\tR\fdatabaseName\x12\x1f\n" +
+	"\vdb_username\x18\x02 \x01(\tR\n" +
+	"dbUsername\x120\n" +
+	"\x06engine\x18\x03 \x01(\x0e2\x18.agent.v1.DatabaseEngineR\x06engine\x12\x12\n" +
+	"\x04host\x18\x04 \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\x05 \x01(\x05R\x04port\x12'\n" +
+	"\x0fmax_connections\x18\x06 \x01(\x05R\x0emaxConnections\x12\x18\n" +
+	"\acreated\x18\a \x01(\bR\acreated\x12\x18\n" +
+	"\adropped\x18\b \x01(\bR\adropped\"\xeb\x01\n" +
+	"\x19ProvisionValkeyACLRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x1a\n" +
+	"\bpassword\x18\x03 \x01(\tR\bpassword\x12\x1d\n" +
+	"\n" +
+	"key_prefix\x18\x04 \x01(\tR\tkeyPrefix\x12\x18\n" +
+	"\aenabled\x18\x05 \x01(\bR\aenabled\x12\x16\n" +
+	"\x06remove\x18\x06 \x01(\bR\x06remove\x12\x12\n" +
+	"\x04host\x18\a \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\b \x01(\x05R\x04port\"\xd0\x01\n" +
+	"\x1aProvisionValkeyACLResponse\x12\x1a\n" +
+	"\busername\x18\x01 \x01(\tR\busername\x12\x1d\n" +
+	"\n" +
+	"key_prefix\x18\x02 \x01(\tR\tkeyPrefix\x12\x12\n" +
+	"\x04host\x18\x03 \x01(\tR\x04host\x12\x12\n" +
+	"\x04port\x18\x04 \x01(\x05R\x04port\x12\x18\n" +
+	"\aenabled\x18\x05 \x01(\bR\aenabled\x12\x18\n" +
+	"\aremoved\x18\x06 \x01(\bR\aremoved\x12\x1b\n" +
+	"\tacl_saved\x18\a \x01(\bR\baclSaved\"\xf8\x02\n" +
+	"\x1bSyncLoopbackFirewallRequest\x12\"\n" +
+	"\ruid_range_min\x18\x01 \x01(\x05R\vuidRangeMin\x12\"\n" +
+	"\ruid_range_max\x18\x02 \x01(\x05R\vuidRangeMax\x12=\n" +
+	"\x1bblocked_control_plane_ports\x18\x03 \x03(\x05R\x18blockedControlPlanePorts\x12?\n" +
+	"\x1callowed_shared_service_ports\x18\x04 \x03(\x05R\x19allowedSharedServicePorts\x12B\n" +
+	"\rport_bindings\x18\x05 \x03(\v2\x1d.agent.v1.LoopbackPortBindingR\fportBindings\x120\n" +
+	"\x14block_cloud_metadata\x18\x06 \x01(\bR\x12blockCloudMetadata\x12\x1b\n" +
+	"\tnginx_uid\x18\a \x01(\x05R\bnginxUid\"\x9f\x01\n" +
+	"\x1cSyncLoopbackFirewallResponse\x12\x1d\n" +
+	"\n" +
+	"table_name\x18\x01 \x01(\tR\ttableName\x12\x1f\n" +
+	"\vrules_count\x18\x02 \x01(\x05R\n" +
+	"rulesCount\x12%\n" +
+	"\x0eruleset_sha256\x18\x03 \x01(\tR\rrulesetSha256\x12\x18\n" +
+	"\aapplied\x18\x04 \x01(\bR\aapplied\"\xc2\x02\n" +
+	"\x1aMeasureHostingUsageRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x1c\n" +
+	"\tusernames\x18\x03 \x03(\tR\tusernames\x12\x1f\n" +
+	"\vmeasure_all\x18\x04 \x01(\bR\n" +
+	"measureAll\x12'\n" +
+	"\x0fbandwidth_month\x18\x05 \x01(\tR\x0ebandwidthMonth\x12+\n" +
+	"\x11include_databases\x18\x06 \x01(\bR\x10includeDatabases\x12'\n" +
+	"\x0finclude_backups\x18\a \x01(\bR\x0eincludeBackups\x12+\n" +
+	"\x11include_bandwidth\x18\b \x01(\bR\x10includeBandwidth\"\xb4\x03\n" +
+	"\x19HostingAccountUsageReport\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x03 \x01(\x05R\x03uid\x12\"\n" +
+	"\rfs_disk_bytes\x18\x04 \x01(\x03R\vfsDiskBytes\x12\"\n" +
+	"\rdb_disk_bytes\x18\x05 \x01(\x03R\vdbDiskBytes\x12*\n" +
+	"\x11backup_disk_bytes\x18\x06 \x01(\x03R\x0fbackupDiskBytes\x12\x1f\n" +
+	"\vinodes_used\x18\a \x01(\x03R\n" +
+	"inodesUsed\x12'\n" +
+	"\x0fbandwidth_month\x18\b \x01(\tR\x0ebandwidthMonth\x12'\n" +
+	"\x0fbandwidth_bytes\x18\t \x01(\x03R\x0ebandwidthBytes\x124\n" +
+	"\x16kernel_usrquota_active\x18\n" +
+	" \x01(\bR\x14kernelUsrquotaActive\x12-\n" +
+	"\x13measured_at_unix_ms\x18\v \x01(\x03R\x10measuredAtUnixMs\"\x8d\x01\n" +
+	"\x1bMeasureHostingUsageResponse\x12=\n" +
+	"\areports\x18\x01 \x03(\v2#.agent.v1.HostingAccountUsageReportR\areports\x12/\n" +
+	"\x14collected_at_unix_ms\x18\x02 \x01(\x03R\x11collectedAtUnixMs\"\xb5\x03\n" +
+	"\x17RunAccountBackupRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1b\n" +
+	"\tbackup_id\x18\x02 \x01(\tR\bbackupId\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x04 \x01(\x05R\x03uid\x12/\n" +
+	"\x04kind\x18\x05 \x01(\x0e2\x1b.agent.v1.HostingBackupKindR\x04kind\x12:\n" +
+	"\tdatabases\x18\x06 \x03(\v2\x1c.agent.v1.BackupDatabaseSpecR\tdatabases\x12&\n" +
+	"\x0flocal_dest_path\x18\a \x01(\tR\rlocalDestPath\x125\n" +
+	"\ts3_target\x18\b \x01(\v2\x18.agent.v1.BackupS3TargetR\bs3Target\x12%\n" +
+	"\x0eencryption_key\x18\t \x01(\fR\rencryptionKey\x12=\n" +
+	"\faad_metadata\x18\n" +
+	" \x01(\v2\x1a.agent.v1.HostingBackupAADR\vaadMetadata\"\xfb\x01\n" +
+	"\x18RunAccountBackupResponse\x12\x1b\n" +
+	"\tbackup_id\x18\x01 \x01(\tR\bbackupId\x12!\n" +
+	"\fstorage_path\x18\x02 \x01(\tR\vstoragePath\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x16\n" +
+	"\x06sha256\x18\x04 \x01(\tR\x06sha256\x12\x1c\n" +
+	"\tencrypted\x18\x05 \x01(\bR\tencrypted\x12\x19\n" +
+	"\baad_used\x18\x06 \x01(\tR\aaadUsed\x12/\n" +
+	"\x14completed_at_unix_ms\x18\a \x01(\x03R\x11completedAtUnixMs\"\xef\x03\n" +
+	"\x1bRestoreAccountBackupRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1b\n" +
+	"\tbackup_id\x18\x02 \x01(\tR\bbackupId\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x04 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x05 \x01(\x05R\x03gid\x12/\n" +
+	"\x04kind\x18\x06 \x01(\x0e2\x1b.agent.v1.HostingBackupKindR\x04kind\x12!\n" +
+	"\fstorage_path\x18\a \x01(\tR\vstoragePath\x125\n" +
+	"\ts3_target\x18\b \x01(\v2\x18.agent.v1.BackupS3TargetR\bs3Target\x12:\n" +
+	"\tdatabases\x18\t \x03(\v2\x1c.agent.v1.BackupDatabaseSpecR\tdatabases\x12%\n" +
+	"\x0eencryption_key\x18\n" +
+	" \x01(\fR\rencryptionKey\x12=\n" +
+	"\faad_metadata\x18\v \x01(\v2\x1a.agent.v1.HostingBackupAADR\vaadMetadata\x12'\n" +
+	"\x0fexpected_sha256\x18\f \x01(\tR\x0eexpectedSha256\"\xdb\x01\n" +
+	"\x1cRestoreAccountBackupResponse\x12\x1a\n" +
+	"\brestored\x18\x01 \x01(\bR\brestored\x12%\n" +
+	"\x0efiles_restored\x18\x02 \x01(\x05R\rfilesRestored\x12-\n" +
+	"\x12databases_restored\x18\x03 \x01(\x05R\x11databasesRestored\x12/\n" +
+	"\x14completed_at_unix_ms\x18\x04 \x01(\x03R\x11completedAtUnixMs\x12\x18\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage*\xb7\x01\n" +
 	"\fUpstreamKind\x12\x1d\n" +
 	"\x19UPSTREAM_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12UPSTREAM_KIND_HTTP\x10\x01\x12\x19\n" +
@@ -11719,7 +15288,34 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x1cTUNNEL_CALL_KIND_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16TUNNEL_CALL_KIND_UNARY\x10\x01\x12\"\n" +
 	"\x1eTUNNEL_CALL_KIND_SERVER_STREAM\x10\x02\x12 \n" +
-	"\x1cTUNNEL_CALL_KIND_BIDI_STREAM\x10\x032\xd9\x1f\n" +
+	"\x1cTUNNEL_CALL_KIND_BIDI_STREAM\x10\x03*\x84\x01\n" +
+	"\x12HostingShellAccess\x12$\n" +
+	" HOSTING_SHELL_ACCESS_UNSPECIFIED\x10\x00\x12!\n" +
+	"\x1dHOSTING_SHELL_ACCESS_DISABLED\x10\x01\x12%\n" +
+	"!HOSTING_SHELL_ACCESS_JAILED_SHELL\x10\x02*\xbe\x01\n" +
+	"\x1aHostingSuspendTemplateKind\x12-\n" +
+	")HOSTING_SUSPEND_TEMPLATE_KIND_UNSPECIFIED\x10\x00\x127\n" +
+	"3HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503\x10\x01\x128\n" +
+	"4HOSTING_SUSPEND_TEMPLATE_KIND_BANDWIDTH_EXCEEDED_509\x10\x02*\xba\x01\n" +
+	"\x11HostingDomainKind\x12#\n" +
+	"\x1fHOSTING_DOMAIN_KIND_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bHOSTING_DOMAIN_KIND_PRIMARY\x10\x01\x12\x1d\n" +
+	"\x19HOSTING_DOMAIN_KIND_ADDON\x10\x02\x12!\n" +
+	"\x1dHOSTING_DOMAIN_KIND_SUBDOMAIN\x10\x03\x12\x1d\n" +
+	"\x19HOSTING_DOMAIN_KIND_ALIAS\x10\x04*\xf9\x01\n" +
+	"\x12HostingRuntimeType\x12$\n" +
+	" HOSTING_RUNTIME_TYPE_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bHOSTING_RUNTIME_TYPE_STATIC\x10\x01\x12\x1c\n" +
+	"\x18HOSTING_RUNTIME_TYPE_PHP\x10\x02\x12\x1f\n" +
+	"\x1bHOSTING_RUNTIME_TYPE_NODEJS\x10\x03\x12\x1f\n" +
+	"\x1bHOSTING_RUNTIME_TYPE_PYTHON\x10\x04\x12\x1b\n" +
+	"\x17HOSTING_RUNTIME_TYPE_GO\x10\x05\x12\x1f\n" +
+	"\x1bHOSTING_RUNTIME_TYPE_DOTNET\x10\x06*\x97\x01\n" +
+	"\x11HostingBackupKind\x12#\n" +
+	"\x1fHOSTING_BACKUP_KIND_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18HOSTING_BACKUP_KIND_FULL\x10\x01\x12\x1c\n" +
+	"\x18HOSTING_BACKUP_KIND_HOME\x10\x02\x12!\n" +
+	"\x1dHOSTING_BACKUP_KIND_DATABASES\x10\x032\xcf(\n" +
 	"\x10NodeAgentService\x12J\n" +
 	"\vGetHostInfo\x12\x1c.agent.v1.GetHostInfoRequest\x1a\x1d.agent.v1.GetHostInfoResponse\x12P\n" +
 	"\rEnsureAppUser\x12\x1e.agent.v1.EnsureAppUserRequest\x1a\x1f.agent.v1.EnsureAppUserResponse\x12M\n" +
@@ -11772,7 +15368,18 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x11ListFail2BanJails\x12\".agent.v1.ListFail2BanJailsRequest\x1a#.agent.v1.ListFail2BanJailsResponse\x12>\n" +
 	"\aUnbanIP\x12\x18.agent.v1.UnbanIPRequest\x1a\x19.agent.v1.UnbanIPResponse\x12Y\n" +
 	"\x10ListHostServices\x12!.agent.v1.ListHostServicesRequest\x1a\".agent.v1.ListHostServicesResponse\x12\\\n" +
-	"\x11ManageHostService\x12\".agent.v1.ManageHostServiceRequest\x1a#.agent.v1.ManageHostServiceResponse2\x8e\x02\n" +
+	"\x11ManageHostService\x12\".agent.v1.ManageHostServiceRequest\x1a#.agent.v1.ManageHostServiceResponse\x12e\n" +
+	"\x14ProvisionHostingUser\x12%.agent.v1.ProvisionHostingUserRequest\x1a&.agent.v1.ProvisionHostingUserResponse\x12n\n" +
+	"\x17UpdateHostingUserLimits\x12(.agent.v1.UpdateHostingUserLimitsRequest\x1a).agent.v1.UpdateHostingUserLimitsResponse\x12n\n" +
+	"\x17SetHostingUserSuspended\x12(.agent.v1.SetHostingUserSuspendedRequest\x1a).agent.v1.SetHostingUserSuspendedResponse\x12e\n" +
+	"\x14TerminateHostingUser\x12%.agent.v1.TerminateHostingUserRequest\x1a&.agent.v1.TerminateHostingUserResponse\x12n\n" +
+	"\x17ApplyHostingDomainVhost\x12(.agent.v1.ApplyHostingDomainVhostRequest\x1a).agent.v1.ApplyHostingDomainVhostResponse\x12h\n" +
+	"\x15ProvisionUserDatabase\x12&.agent.v1.ProvisionUserDatabaseRequest\x1a'.agent.v1.ProvisionUserDatabaseResponse\x12_\n" +
+	"\x12ProvisionValkeyACL\x12#.agent.v1.ProvisionValkeyACLRequest\x1a$.agent.v1.ProvisionValkeyACLResponse\x12e\n" +
+	"\x14SyncLoopbackFirewall\x12%.agent.v1.SyncLoopbackFirewallRequest\x1a&.agent.v1.SyncLoopbackFirewallResponse\x12b\n" +
+	"\x13MeasureHostingUsage\x12$.agent.v1.MeasureHostingUsageRequest\x1a%.agent.v1.MeasureHostingUsageResponse\x12Y\n" +
+	"\x10RunAccountBackup\x12!.agent.v1.RunAccountBackupRequest\x1a\".agent.v1.RunAccountBackupResponse\x12e\n" +
+	"\x14RestoreAccountBackup\x12%.agent.v1.RestoreAccountBackupRequest\x1a&.agent.v1.RestoreAccountBackupResponse2\x8e\x02\n" +
 	"\x11AgentAddonService\x12P\n" +
 	"\rInvokeAddonOp\x12\x1e.agent.v1.InvokeAddonOpRequest\x1a\x1f.agent.v1.InvokeAddonOpResponse\x12O\n" +
 	"\rStreamAddonOp\x12\x1e.agent.v1.InvokeAddonOpRequest\x1a\x1c.agent.v1.StreamAddonOpChunk0\x01\x12V\n" +
@@ -11792,8 +15399,8 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_agent_v1_agent_proto_rawDescData
 }
 
-var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 140)
+var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 171)
 var file_agent_v1_agent_proto_goTypes = []any{
 	(UpstreamKind)(0),                        // 0: agent.v1.UpstreamKind
 	(ReleaseSourceType)(0),                   // 1: agent.v1.ReleaseSourceType
@@ -11806,324 +15413,410 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(AccessProtocol)(0),                      // 8: agent.v1.AccessProtocol
 	(DatabaseEngine)(0),                      // 9: agent.v1.DatabaseEngine
 	(TunnelCallKind)(0),                      // 10: agent.v1.TunnelCallKind
-	(*CgroupLimits)(nil),                     // 11: agent.v1.CgroupLimits
-	(*HardeningOptions)(nil),                 // 12: agent.v1.HardeningOptions
-	(*UpstreamTarget)(nil),                   // 13: agent.v1.UpstreamTarget
-	(*GetHostInfoRequest)(nil),               // 14: agent.v1.GetHostInfoRequest
-	(*InstalledRuntimeInfo)(nil),             // 15: agent.v1.InstalledRuntimeInfo
-	(*GetHostInfoResponse)(nil),              // 16: agent.v1.GetHostInfoResponse
-	(*EnsureAppUserRequest)(nil),             // 17: agent.v1.EnsureAppUserRequest
-	(*EnsureAppUserResponse)(nil),            // 18: agent.v1.EnsureAppUserResponse
-	(*StageReleaseRequest)(nil),              // 19: agent.v1.StageReleaseRequest
-	(*StageReleaseResponse)(nil),             // 20: agent.v1.StageReleaseResponse
-	(*RunBuildRequest)(nil),                  // 21: agent.v1.RunBuildRequest
-	(*BuildLogChunk)(nil),                    // 22: agent.v1.BuildLogChunk
-	(*WriteSecretsFileRequest)(nil),          // 23: agent.v1.WriteSecretsFileRequest
-	(*WriteSecretsFileResponse)(nil),         // 24: agent.v1.WriteSecretsFileResponse
-	(*ApplyServiceUnitRequest)(nil),          // 25: agent.v1.ApplyServiceUnitRequest
-	(*ApplyServiceUnitResponse)(nil),         // 26: agent.v1.ApplyServiceUnitResponse
-	(*StageAndValidateNginxRequest)(nil),     // 27: agent.v1.StageAndValidateNginxRequest
-	(*StageAndValidateNginxResponse)(nil),    // 28: agent.v1.StageAndValidateNginxResponse
-	(*RemoveNginxSiteRequest)(nil),           // 29: agent.v1.RemoveNginxSiteRequest
-	(*RemoveNginxSiteResponse)(nil),          // 30: agent.v1.RemoveNginxSiteResponse
-	(*AtomicCutoverRequest)(nil),             // 31: agent.v1.AtomicCutoverRequest
-	(*AtomicCutoverResponse)(nil),            // 32: agent.v1.AtomicCutoverResponse
-	(*ManageProcessRequest)(nil),             // 33: agent.v1.ManageProcessRequest
-	(*ManageProcessResponse)(nil),            // 34: agent.v1.ManageProcessResponse
-	(*RunHealthProbeRequest)(nil),            // 35: agent.v1.RunHealthProbeRequest
-	(*RunHealthProbeResponse)(nil),           // 36: agent.v1.RunHealthProbeResponse
-	(*GetMetricsRequest)(nil),                // 37: agent.v1.GetMetricsRequest
-	(*GetMetricsResponse)(nil),               // 38: agent.v1.GetMetricsResponse
-	(*StreamLogsRequest)(nil),                // 39: agent.v1.StreamLogsRequest
-	(*LogChunk)(nil),                         // 40: agent.v1.LogChunk
-	(*ManagedAsset)(nil),                     // 41: agent.v1.ManagedAsset
-	(*DriftItem)(nil),                        // 42: agent.v1.DriftItem
-	(*CheckDriftRequest)(nil),                // 43: agent.v1.CheckDriftRequest
-	(*CheckDriftResponse)(nil),               // 44: agent.v1.CheckDriftResponse
-	(*RunHostRuntimeCommandRequest)(nil),     // 45: agent.v1.RunHostRuntimeCommandRequest
-	(*RunHostRuntimeCommandResponse)(nil),    // 46: agent.v1.RunHostRuntimeCommandResponse
-	(*FileEntry)(nil),                        // 47: agent.v1.FileEntry
-	(*ListDirectoryRequest)(nil),             // 48: agent.v1.ListDirectoryRequest
-	(*ListDirectoryResponse)(nil),            // 49: agent.v1.ListDirectoryResponse
-	(*StatEntryRequest)(nil),                 // 50: agent.v1.StatEntryRequest
-	(*StatEntryResponse)(nil),                // 51: agent.v1.StatEntryResponse
-	(*ReadFileRequest)(nil),                  // 52: agent.v1.ReadFileRequest
-	(*ReadFileResponse)(nil),                 // 53: agent.v1.ReadFileResponse
-	(*WriteFileAtomicRequest)(nil),           // 54: agent.v1.WriteFileAtomicRequest
-	(*WriteFileAtomicResponse)(nil),          // 55: agent.v1.WriteFileAtomicResponse
-	(*CreateEntryRequest)(nil),               // 56: agent.v1.CreateEntryRequest
-	(*CreateEntryResponse)(nil),              // 57: agent.v1.CreateEntryResponse
-	(*MoveEntryRequest)(nil),                 // 58: agent.v1.MoveEntryRequest
-	(*MoveEntryResponse)(nil),                // 59: agent.v1.MoveEntryResponse
-	(*CopyEntryRequest)(nil),                 // 60: agent.v1.CopyEntryRequest
-	(*CopyEntryResponse)(nil),                // 61: agent.v1.CopyEntryResponse
-	(*DeleteEntriesRequest)(nil),             // 62: agent.v1.DeleteEntriesRequest
-	(*DeleteEntriesResponse)(nil),            // 63: agent.v1.DeleteEntriesResponse
-	(*ChmodEntriesRequest)(nil),              // 64: agent.v1.ChmodEntriesRequest
-	(*ChmodEntriesResponse)(nil),             // 65: agent.v1.ChmodEntriesResponse
-	(*CompressEntriesRequest)(nil),           // 66: agent.v1.CompressEntriesRequest
-	(*CompressEntriesResponse)(nil),          // 67: agent.v1.CompressEntriesResponse
-	(*ExtractArchiveFileRequest)(nil),        // 68: agent.v1.ExtractArchiveFileRequest
-	(*ExtractArchiveFileResponse)(nil),       // 69: agent.v1.ExtractArchiveFileResponse
-	(*SearchFilesRequest)(nil),               // 70: agent.v1.SearchFilesRequest
-	(*FileSearchMatch)(nil),                  // 71: agent.v1.FileSearchMatch
-	(*SearchFilesResponse)(nil),              // 72: agent.v1.SearchFilesResponse
-	(*SyncAccessAccountRequest)(nil),         // 73: agent.v1.SyncAccessAccountRequest
-	(*SyncAccessAccountResponse)(nil),        // 74: agent.v1.SyncAccessAccountResponse
-	(*DeleteAccessAccountRequest)(nil),       // 75: agent.v1.DeleteAccessAccountRequest
-	(*DeleteAccessAccountResponse)(nil),      // 76: agent.v1.DeleteAccessAccountResponse
-	(*SSHAuthorizedKey)(nil),                 // 77: agent.v1.SSHAuthorizedKey
-	(*SyncSSHKeysRequest)(nil),               // 78: agent.v1.SyncSSHKeysRequest
-	(*SyncSSHKeysResponse)(nil),              // 79: agent.v1.SyncSSHKeysResponse
-	(*ActiveAccessSession)(nil),              // 80: agent.v1.ActiveAccessSession
-	(*ListActiveAccessSessionsRequest)(nil),  // 81: agent.v1.ListActiveAccessSessionsRequest
-	(*ListActiveAccessSessionsResponse)(nil), // 82: agent.v1.ListActiveAccessSessionsResponse
-	(*KickAccessSessionRequest)(nil),         // 83: agent.v1.KickAccessSessionRequest
-	(*KickAccessSessionResponse)(nil),        // 84: agent.v1.KickAccessSessionResponse
-	(*TerminalInit)(nil),                     // 85: agent.v1.TerminalInit
-	(*TerminalResize)(nil),                   // 86: agent.v1.TerminalResize
-	(*TerminalInput)(nil),                    // 87: agent.v1.TerminalInput
-	(*TerminalOutput)(nil),                   // 88: agent.v1.TerminalOutput
-	(*ApplyCronUnitRequest)(nil),             // 89: agent.v1.ApplyCronUnitRequest
-	(*ApplyCronUnitResponse)(nil),            // 90: agent.v1.ApplyCronUnitResponse
-	(*RemoveCronUnitRequest)(nil),            // 91: agent.v1.RemoveCronUnitRequest
-	(*RemoveCronUnitResponse)(nil),           // 92: agent.v1.RemoveCronUnitResponse
-	(*RunCronNowRequest)(nil),                // 93: agent.v1.RunCronNowRequest
-	(*RunCronNowResponse)(nil),               // 94: agent.v1.RunCronNowResponse
-	(*ProvisionDatabaseRequest)(nil),         // 95: agent.v1.ProvisionDatabaseRequest
-	(*ProvisionDatabaseResponse)(nil),        // 96: agent.v1.ProvisionDatabaseResponse
-	(*DropDatabaseRequest)(nil),              // 97: agent.v1.DropDatabaseRequest
-	(*DropDatabaseResponse)(nil),             // 98: agent.v1.DropDatabaseResponse
-	(*DumpDatabaseRequest)(nil),              // 99: agent.v1.DumpDatabaseRequest
-	(*DumpDatabaseResponse)(nil),             // 100: agent.v1.DumpDatabaseResponse
-	(*RestoreDatabaseRequest)(nil),           // 101: agent.v1.RestoreDatabaseRequest
-	(*RestoreDatabaseResponse)(nil),          // 102: agent.v1.RestoreDatabaseResponse
-	(*BackupDatabaseSpec)(nil),               // 103: agent.v1.BackupDatabaseSpec
-	(*BackupS3Target)(nil),                   // 104: agent.v1.BackupS3Target
-	(*CreateAppBackupRequest)(nil),           // 105: agent.v1.CreateAppBackupRequest
-	(*CreateAppBackupResponse)(nil),          // 106: agent.v1.CreateAppBackupResponse
-	(*RestoreAppBackupRequest)(nil),          // 107: agent.v1.RestoreAppBackupRequest
-	(*RestoreAppBackupResponse)(nil),         // 108: agent.v1.RestoreAppBackupResponse
-	(*ApplyFirewallRuleRequest)(nil),         // 109: agent.v1.ApplyFirewallRuleRequest
-	(*ApplyFirewallRuleResponse)(nil),        // 110: agent.v1.ApplyFirewallRuleResponse
-	(*DeleteFirewallRuleRequest)(nil),        // 111: agent.v1.DeleteFirewallRuleRequest
-	(*DeleteFirewallRuleResponse)(nil),       // 112: agent.v1.DeleteFirewallRuleResponse
-	(*Fail2BanJailInfo)(nil),                 // 113: agent.v1.Fail2BanJailInfo
-	(*ListFail2BanJailsRequest)(nil),         // 114: agent.v1.ListFail2BanJailsRequest
-	(*ListFail2BanJailsResponse)(nil),        // 115: agent.v1.ListFail2BanJailsResponse
-	(*UnbanIPRequest)(nil),                   // 116: agent.v1.UnbanIPRequest
-	(*UnbanIPResponse)(nil),                  // 117: agent.v1.UnbanIPResponse
-	(*HostServiceInfo)(nil),                  // 118: agent.v1.HostServiceInfo
-	(*ListHostServicesRequest)(nil),          // 119: agent.v1.ListHostServicesRequest
-	(*ListHostServicesResponse)(nil),         // 120: agent.v1.ListHostServicesResponse
-	(*ManageHostServiceRequest)(nil),         // 121: agent.v1.ManageHostServiceRequest
-	(*ManageHostServiceResponse)(nil),        // 122: agent.v1.ManageHostServiceResponse
-	(*InvokeAddonOpRequest)(nil),             // 123: agent.v1.InvokeAddonOpRequest
-	(*InvokeAddonOpResponse)(nil),            // 124: agent.v1.InvokeAddonOpResponse
-	(*StreamAddonOpChunk)(nil),               // 125: agent.v1.StreamAddonOpChunk
-	(*ListAgentAddonsRequest)(nil),           // 126: agent.v1.ListAgentAddonsRequest
-	(*AgentAddonCapabilityInfo)(nil),         // 127: agent.v1.AgentAddonCapabilityInfo
-	(*AgentAddonInfo)(nil),                   // 128: agent.v1.AgentAddonInfo
-	(*ListAgentAddonsResponse)(nil),          // 129: agent.v1.ListAgentAddonsResponse
-	(*TunnelRegister)(nil),                   // 130: agent.v1.TunnelRegister
-	(*TunnelRegisterAck)(nil),                // 131: agent.v1.TunnelRegisterAck
-	(*TunnelHeartbeat)(nil),                  // 132: agent.v1.TunnelHeartbeat
-	(*TunnelDispatchRequest)(nil),            // 133: agent.v1.TunnelDispatchRequest
-	(*TunnelDispatchResponse)(nil),           // 134: agent.v1.TunnelDispatchResponse
-	(*TunnelStreamData)(nil),                 // 135: agent.v1.TunnelStreamData
-	(*TunnelCancel)(nil),                     // 136: agent.v1.TunnelCancel
-	(*TunnelMessage)(nil),                    // 137: agent.v1.TunnelMessage
-	nil,                                      // 138: agent.v1.RunBuildRequest.EnvEntry
-	nil,                                      // 139: agent.v1.WriteSecretsFileRequest.EnvEntry
-	nil,                                      // 140: agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
-	nil,                                      // 141: agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
-	nil,                                      // 142: agent.v1.RunHealthProbeRequest.HeadersEntry
-	nil,                                      // 143: agent.v1.RunHostRuntimeCommandRequest.EnvEntry
-	nil,                                      // 144: agent.v1.TerminalInit.EnvEntry
-	nil,                                      // 145: agent.v1.InvokeAddonOpRequest.MetadataEntry
-	nil,                                      // 146: agent.v1.InvokeAddonOpResponse.MetadataEntry
-	nil,                                      // 147: agent.v1.StreamAddonOpChunk.MetadataEntry
-	nil,                                      // 148: agent.v1.TunnelRegister.MetadataEntry
-	nil,                                      // 149: agent.v1.TunnelDispatchRequest.MetadataEntry
-	nil,                                      // 150: agent.v1.TunnelDispatchResponse.MetadataEntry
+	(HostingShellAccess)(0),                  // 11: agent.v1.HostingShellAccess
+	(HostingSuspendTemplateKind)(0),          // 12: agent.v1.HostingSuspendTemplateKind
+	(HostingDomainKind)(0),                   // 13: agent.v1.HostingDomainKind
+	(HostingRuntimeType)(0),                  // 14: agent.v1.HostingRuntimeType
+	(HostingBackupKind)(0),                   // 15: agent.v1.HostingBackupKind
+	(*CgroupLimits)(nil),                     // 16: agent.v1.CgroupLimits
+	(*HardeningOptions)(nil),                 // 17: agent.v1.HardeningOptions
+	(*UpstreamTarget)(nil),                   // 18: agent.v1.UpstreamTarget
+	(*GetHostInfoRequest)(nil),               // 19: agent.v1.GetHostInfoRequest
+	(*InstalledRuntimeInfo)(nil),             // 20: agent.v1.InstalledRuntimeInfo
+	(*GetHostInfoResponse)(nil),              // 21: agent.v1.GetHostInfoResponse
+	(*EnsureAppUserRequest)(nil),             // 22: agent.v1.EnsureAppUserRequest
+	(*EnsureAppUserResponse)(nil),            // 23: agent.v1.EnsureAppUserResponse
+	(*StageReleaseRequest)(nil),              // 24: agent.v1.StageReleaseRequest
+	(*StageReleaseResponse)(nil),             // 25: agent.v1.StageReleaseResponse
+	(*RunBuildRequest)(nil),                  // 26: agent.v1.RunBuildRequest
+	(*BuildLogChunk)(nil),                    // 27: agent.v1.BuildLogChunk
+	(*WriteSecretsFileRequest)(nil),          // 28: agent.v1.WriteSecretsFileRequest
+	(*WriteSecretsFileResponse)(nil),         // 29: agent.v1.WriteSecretsFileResponse
+	(*ApplyServiceUnitRequest)(nil),          // 30: agent.v1.ApplyServiceUnitRequest
+	(*ApplyServiceUnitResponse)(nil),         // 31: agent.v1.ApplyServiceUnitResponse
+	(*StageAndValidateNginxRequest)(nil),     // 32: agent.v1.StageAndValidateNginxRequest
+	(*StageAndValidateNginxResponse)(nil),    // 33: agent.v1.StageAndValidateNginxResponse
+	(*RemoveNginxSiteRequest)(nil),           // 34: agent.v1.RemoveNginxSiteRequest
+	(*RemoveNginxSiteResponse)(nil),          // 35: agent.v1.RemoveNginxSiteResponse
+	(*AtomicCutoverRequest)(nil),             // 36: agent.v1.AtomicCutoverRequest
+	(*AtomicCutoverResponse)(nil),            // 37: agent.v1.AtomicCutoverResponse
+	(*ManageProcessRequest)(nil),             // 38: agent.v1.ManageProcessRequest
+	(*ManageProcessResponse)(nil),            // 39: agent.v1.ManageProcessResponse
+	(*RunHealthProbeRequest)(nil),            // 40: agent.v1.RunHealthProbeRequest
+	(*RunHealthProbeResponse)(nil),           // 41: agent.v1.RunHealthProbeResponse
+	(*GetMetricsRequest)(nil),                // 42: agent.v1.GetMetricsRequest
+	(*GetMetricsResponse)(nil),               // 43: agent.v1.GetMetricsResponse
+	(*StreamLogsRequest)(nil),                // 44: agent.v1.StreamLogsRequest
+	(*LogChunk)(nil),                         // 45: agent.v1.LogChunk
+	(*ManagedAsset)(nil),                     // 46: agent.v1.ManagedAsset
+	(*DriftItem)(nil),                        // 47: agent.v1.DriftItem
+	(*CheckDriftRequest)(nil),                // 48: agent.v1.CheckDriftRequest
+	(*CheckDriftResponse)(nil),               // 49: agent.v1.CheckDriftResponse
+	(*RunHostRuntimeCommandRequest)(nil),     // 50: agent.v1.RunHostRuntimeCommandRequest
+	(*RunHostRuntimeCommandResponse)(nil),    // 51: agent.v1.RunHostRuntimeCommandResponse
+	(*FileEntry)(nil),                        // 52: agent.v1.FileEntry
+	(*ListDirectoryRequest)(nil),             // 53: agent.v1.ListDirectoryRequest
+	(*ListDirectoryResponse)(nil),            // 54: agent.v1.ListDirectoryResponse
+	(*StatEntryRequest)(nil),                 // 55: agent.v1.StatEntryRequest
+	(*StatEntryResponse)(nil),                // 56: agent.v1.StatEntryResponse
+	(*ReadFileRequest)(nil),                  // 57: agent.v1.ReadFileRequest
+	(*ReadFileResponse)(nil),                 // 58: agent.v1.ReadFileResponse
+	(*WriteFileAtomicRequest)(nil),           // 59: agent.v1.WriteFileAtomicRequest
+	(*WriteFileAtomicResponse)(nil),          // 60: agent.v1.WriteFileAtomicResponse
+	(*CreateEntryRequest)(nil),               // 61: agent.v1.CreateEntryRequest
+	(*CreateEntryResponse)(nil),              // 62: agent.v1.CreateEntryResponse
+	(*MoveEntryRequest)(nil),                 // 63: agent.v1.MoveEntryRequest
+	(*MoveEntryResponse)(nil),                // 64: agent.v1.MoveEntryResponse
+	(*CopyEntryRequest)(nil),                 // 65: agent.v1.CopyEntryRequest
+	(*CopyEntryResponse)(nil),                // 66: agent.v1.CopyEntryResponse
+	(*DeleteEntriesRequest)(nil),             // 67: agent.v1.DeleteEntriesRequest
+	(*DeleteEntriesResponse)(nil),            // 68: agent.v1.DeleteEntriesResponse
+	(*ChmodEntriesRequest)(nil),              // 69: agent.v1.ChmodEntriesRequest
+	(*ChmodEntriesResponse)(nil),             // 70: agent.v1.ChmodEntriesResponse
+	(*CompressEntriesRequest)(nil),           // 71: agent.v1.CompressEntriesRequest
+	(*CompressEntriesResponse)(nil),          // 72: agent.v1.CompressEntriesResponse
+	(*ExtractArchiveFileRequest)(nil),        // 73: agent.v1.ExtractArchiveFileRequest
+	(*ExtractArchiveFileResponse)(nil),       // 74: agent.v1.ExtractArchiveFileResponse
+	(*SearchFilesRequest)(nil),               // 75: agent.v1.SearchFilesRequest
+	(*FileSearchMatch)(nil),                  // 76: agent.v1.FileSearchMatch
+	(*SearchFilesResponse)(nil),              // 77: agent.v1.SearchFilesResponse
+	(*SyncAccessAccountRequest)(nil),         // 78: agent.v1.SyncAccessAccountRequest
+	(*SyncAccessAccountResponse)(nil),        // 79: agent.v1.SyncAccessAccountResponse
+	(*DeleteAccessAccountRequest)(nil),       // 80: agent.v1.DeleteAccessAccountRequest
+	(*DeleteAccessAccountResponse)(nil),      // 81: agent.v1.DeleteAccessAccountResponse
+	(*SSHAuthorizedKey)(nil),                 // 82: agent.v1.SSHAuthorizedKey
+	(*SyncSSHKeysRequest)(nil),               // 83: agent.v1.SyncSSHKeysRequest
+	(*SyncSSHKeysResponse)(nil),              // 84: agent.v1.SyncSSHKeysResponse
+	(*ActiveAccessSession)(nil),              // 85: agent.v1.ActiveAccessSession
+	(*ListActiveAccessSessionsRequest)(nil),  // 86: agent.v1.ListActiveAccessSessionsRequest
+	(*ListActiveAccessSessionsResponse)(nil), // 87: agent.v1.ListActiveAccessSessionsResponse
+	(*KickAccessSessionRequest)(nil),         // 88: agent.v1.KickAccessSessionRequest
+	(*KickAccessSessionResponse)(nil),        // 89: agent.v1.KickAccessSessionResponse
+	(*TerminalInit)(nil),                     // 90: agent.v1.TerminalInit
+	(*TerminalResize)(nil),                   // 91: agent.v1.TerminalResize
+	(*TerminalInput)(nil),                    // 92: agent.v1.TerminalInput
+	(*TerminalOutput)(nil),                   // 93: agent.v1.TerminalOutput
+	(*ApplyCronUnitRequest)(nil),             // 94: agent.v1.ApplyCronUnitRequest
+	(*ApplyCronUnitResponse)(nil),            // 95: agent.v1.ApplyCronUnitResponse
+	(*RemoveCronUnitRequest)(nil),            // 96: agent.v1.RemoveCronUnitRequest
+	(*RemoveCronUnitResponse)(nil),           // 97: agent.v1.RemoveCronUnitResponse
+	(*RunCronNowRequest)(nil),                // 98: agent.v1.RunCronNowRequest
+	(*RunCronNowResponse)(nil),               // 99: agent.v1.RunCronNowResponse
+	(*ProvisionDatabaseRequest)(nil),         // 100: agent.v1.ProvisionDatabaseRequest
+	(*ProvisionDatabaseResponse)(nil),        // 101: agent.v1.ProvisionDatabaseResponse
+	(*DropDatabaseRequest)(nil),              // 102: agent.v1.DropDatabaseRequest
+	(*DropDatabaseResponse)(nil),             // 103: agent.v1.DropDatabaseResponse
+	(*DumpDatabaseRequest)(nil),              // 104: agent.v1.DumpDatabaseRequest
+	(*DumpDatabaseResponse)(nil),             // 105: agent.v1.DumpDatabaseResponse
+	(*RestoreDatabaseRequest)(nil),           // 106: agent.v1.RestoreDatabaseRequest
+	(*RestoreDatabaseResponse)(nil),          // 107: agent.v1.RestoreDatabaseResponse
+	(*BackupDatabaseSpec)(nil),               // 108: agent.v1.BackupDatabaseSpec
+	(*BackupS3Target)(nil),                   // 109: agent.v1.BackupS3Target
+	(*CreateAppBackupRequest)(nil),           // 110: agent.v1.CreateAppBackupRequest
+	(*CreateAppBackupResponse)(nil),          // 111: agent.v1.CreateAppBackupResponse
+	(*RestoreAppBackupRequest)(nil),          // 112: agent.v1.RestoreAppBackupRequest
+	(*RestoreAppBackupResponse)(nil),         // 113: agent.v1.RestoreAppBackupResponse
+	(*ApplyFirewallRuleRequest)(nil),         // 114: agent.v1.ApplyFirewallRuleRequest
+	(*ApplyFirewallRuleResponse)(nil),        // 115: agent.v1.ApplyFirewallRuleResponse
+	(*DeleteFirewallRuleRequest)(nil),        // 116: agent.v1.DeleteFirewallRuleRequest
+	(*DeleteFirewallRuleResponse)(nil),       // 117: agent.v1.DeleteFirewallRuleResponse
+	(*Fail2BanJailInfo)(nil),                 // 118: agent.v1.Fail2BanJailInfo
+	(*ListFail2BanJailsRequest)(nil),         // 119: agent.v1.ListFail2BanJailsRequest
+	(*ListFail2BanJailsResponse)(nil),        // 120: agent.v1.ListFail2BanJailsResponse
+	(*UnbanIPRequest)(nil),                   // 121: agent.v1.UnbanIPRequest
+	(*UnbanIPResponse)(nil),                  // 122: agent.v1.UnbanIPResponse
+	(*HostServiceInfo)(nil),                  // 123: agent.v1.HostServiceInfo
+	(*ListHostServicesRequest)(nil),          // 124: agent.v1.ListHostServicesRequest
+	(*ListHostServicesResponse)(nil),         // 125: agent.v1.ListHostServicesResponse
+	(*ManageHostServiceRequest)(nil),         // 126: agent.v1.ManageHostServiceRequest
+	(*ManageHostServiceResponse)(nil),        // 127: agent.v1.ManageHostServiceResponse
+	(*InvokeAddonOpRequest)(nil),             // 128: agent.v1.InvokeAddonOpRequest
+	(*InvokeAddonOpResponse)(nil),            // 129: agent.v1.InvokeAddonOpResponse
+	(*StreamAddonOpChunk)(nil),               // 130: agent.v1.StreamAddonOpChunk
+	(*ListAgentAddonsRequest)(nil),           // 131: agent.v1.ListAgentAddonsRequest
+	(*AgentAddonCapabilityInfo)(nil),         // 132: agent.v1.AgentAddonCapabilityInfo
+	(*AgentAddonInfo)(nil),                   // 133: agent.v1.AgentAddonInfo
+	(*ListAgentAddonsResponse)(nil),          // 134: agent.v1.ListAgentAddonsResponse
+	(*TunnelRegister)(nil),                   // 135: agent.v1.TunnelRegister
+	(*TunnelRegisterAck)(nil),                // 136: agent.v1.TunnelRegisterAck
+	(*TunnelHeartbeat)(nil),                  // 137: agent.v1.TunnelHeartbeat
+	(*TunnelDispatchRequest)(nil),            // 138: agent.v1.TunnelDispatchRequest
+	(*TunnelDispatchResponse)(nil),           // 139: agent.v1.TunnelDispatchResponse
+	(*TunnelStreamData)(nil),                 // 140: agent.v1.TunnelStreamData
+	(*TunnelCancel)(nil),                     // 141: agent.v1.TunnelCancel
+	(*TunnelMessage)(nil),                    // 142: agent.v1.TunnelMessage
+	(*HostingSliceLimits)(nil),               // 143: agent.v1.HostingSliceLimits
+	(*HostingQuotaLimits)(nil),               // 144: agent.v1.HostingQuotaLimits
+	(*HostingSuspendBranding)(nil),           // 145: agent.v1.HostingSuspendBranding
+	(*HostingDomainRedirect)(nil),            // 146: agent.v1.HostingDomainRedirect
+	(*HostingDomainSecurityRule)(nil),        // 147: agent.v1.HostingDomainSecurityRule
+	(*LoopbackPortBinding)(nil),              // 148: agent.v1.LoopbackPortBinding
+	(*HostingBackupAAD)(nil),                 // 149: agent.v1.HostingBackupAAD
+	(*ProvisionHostingUserRequest)(nil),      // 150: agent.v1.ProvisionHostingUserRequest
+	(*ProvisionHostingUserResponse)(nil),     // 151: agent.v1.ProvisionHostingUserResponse
+	(*UpdateHostingUserLimitsRequest)(nil),   // 152: agent.v1.UpdateHostingUserLimitsRequest
+	(*UpdateHostingUserLimitsResponse)(nil),  // 153: agent.v1.UpdateHostingUserLimitsResponse
+	(*SetHostingUserSuspendedRequest)(nil),   // 154: agent.v1.SetHostingUserSuspendedRequest
+	(*SetHostingUserSuspendedResponse)(nil),  // 155: agent.v1.SetHostingUserSuspendedResponse
+	(*TerminateHostingUserRequest)(nil),      // 156: agent.v1.TerminateHostingUserRequest
+	(*TerminateHostingUserResponse)(nil),     // 157: agent.v1.TerminateHostingUserResponse
+	(*ApplyHostingDomainVhostRequest)(nil),   // 158: agent.v1.ApplyHostingDomainVhostRequest
+	(*ApplyHostingDomainVhostResponse)(nil),  // 159: agent.v1.ApplyHostingDomainVhostResponse
+	(*ProvisionUserDatabaseRequest)(nil),     // 160: agent.v1.ProvisionUserDatabaseRequest
+	(*ProvisionUserDatabaseResponse)(nil),    // 161: agent.v1.ProvisionUserDatabaseResponse
+	(*ProvisionValkeyACLRequest)(nil),        // 162: agent.v1.ProvisionValkeyACLRequest
+	(*ProvisionValkeyACLResponse)(nil),       // 163: agent.v1.ProvisionValkeyACLResponse
+	(*SyncLoopbackFirewallRequest)(nil),      // 164: agent.v1.SyncLoopbackFirewallRequest
+	(*SyncLoopbackFirewallResponse)(nil),     // 165: agent.v1.SyncLoopbackFirewallResponse
+	(*MeasureHostingUsageRequest)(nil),       // 166: agent.v1.MeasureHostingUsageRequest
+	(*HostingAccountUsageReport)(nil),        // 167: agent.v1.HostingAccountUsageReport
+	(*MeasureHostingUsageResponse)(nil),      // 168: agent.v1.MeasureHostingUsageResponse
+	(*RunAccountBackupRequest)(nil),          // 169: agent.v1.RunAccountBackupRequest
+	(*RunAccountBackupResponse)(nil),         // 170: agent.v1.RunAccountBackupResponse
+	(*RestoreAccountBackupRequest)(nil),      // 171: agent.v1.RestoreAccountBackupRequest
+	(*RestoreAccountBackupResponse)(nil),     // 172: agent.v1.RestoreAccountBackupResponse
+	nil,                                      // 173: agent.v1.RunBuildRequest.EnvEntry
+	nil,                                      // 174: agent.v1.WriteSecretsFileRequest.EnvEntry
+	nil,                                      // 175: agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
+	nil,                                      // 176: agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
+	nil,                                      // 177: agent.v1.RunHealthProbeRequest.HeadersEntry
+	nil,                                      // 178: agent.v1.RunHostRuntimeCommandRequest.EnvEntry
+	nil,                                      // 179: agent.v1.TerminalInit.EnvEntry
+	nil,                                      // 180: agent.v1.InvokeAddonOpRequest.MetadataEntry
+	nil,                                      // 181: agent.v1.InvokeAddonOpResponse.MetadataEntry
+	nil,                                      // 182: agent.v1.StreamAddonOpChunk.MetadataEntry
+	nil,                                      // 183: agent.v1.TunnelRegister.MetadataEntry
+	nil,                                      // 184: agent.v1.TunnelDispatchRequest.MetadataEntry
+	nil,                                      // 185: agent.v1.TunnelDispatchResponse.MetadataEntry
+	nil,                                      // 186: agent.v1.ApplyHostingDomainVhostRequest.EnvEntry
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	0,   // 0: agent.v1.UpstreamTarget.kind:type_name -> agent.v1.UpstreamKind
-	15,  // 1: agent.v1.GetHostInfoResponse.installed_runtimes:type_name -> agent.v1.InstalledRuntimeInfo
+	20,  // 1: agent.v1.GetHostInfoResponse.installed_runtimes:type_name -> agent.v1.InstalledRuntimeInfo
 	1,   // 2: agent.v1.StageReleaseRequest.source_type:type_name -> agent.v1.ReleaseSourceType
-	138, // 3: agent.v1.RunBuildRequest.env:type_name -> agent.v1.RunBuildRequest.EnvEntry
-	11,  // 4: agent.v1.RunBuildRequest.limits:type_name -> agent.v1.CgroupLimits
-	139, // 5: agent.v1.WriteSecretsFileRequest.env:type_name -> agent.v1.WriteSecretsFileRequest.EnvEntry
-	11,  // 6: agent.v1.ApplyServiceUnitRequest.limits:type_name -> agent.v1.CgroupLimits
-	12,  // 7: agent.v1.ApplyServiceUnitRequest.hardening:type_name -> agent.v1.HardeningOptions
-	13,  // 8: agent.v1.StageAndValidateNginxRequest.upstream:type_name -> agent.v1.UpstreamTarget
-	140, // 9: agent.v1.StageAndValidateNginxRequest.static_locations:type_name -> agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
-	141, // 10: agent.v1.StageAndValidateNginxRequest.extra_headers:type_name -> agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
+	173, // 3: agent.v1.RunBuildRequest.env:type_name -> agent.v1.RunBuildRequest.EnvEntry
+	16,  // 4: agent.v1.RunBuildRequest.limits:type_name -> agent.v1.CgroupLimits
+	174, // 5: agent.v1.WriteSecretsFileRequest.env:type_name -> agent.v1.WriteSecretsFileRequest.EnvEntry
+	16,  // 6: agent.v1.ApplyServiceUnitRequest.limits:type_name -> agent.v1.CgroupLimits
+	17,  // 7: agent.v1.ApplyServiceUnitRequest.hardening:type_name -> agent.v1.HardeningOptions
+	18,  // 8: agent.v1.StageAndValidateNginxRequest.upstream:type_name -> agent.v1.UpstreamTarget
+	175, // 9: agent.v1.StageAndValidateNginxRequest.static_locations:type_name -> agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
+	176, // 10: agent.v1.StageAndValidateNginxRequest.extra_headers:type_name -> agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
 	2,   // 11: agent.v1.ManageProcessRequest.action:type_name -> agent.v1.ProcessAction
 	3,   // 12: agent.v1.ManageProcessResponse.status:type_name -> agent.v1.ProcessStatus
 	4,   // 13: agent.v1.RunHealthProbeRequest.probe_type:type_name -> agent.v1.ProbeType
-	142, // 14: agent.v1.RunHealthProbeRequest.headers:type_name -> agent.v1.RunHealthProbeRequest.HeadersEntry
+	177, // 14: agent.v1.RunHealthProbeRequest.headers:type_name -> agent.v1.RunHealthProbeRequest.HeadersEntry
 	5,   // 15: agent.v1.StreamLogsRequest.source:type_name -> agent.v1.LogSource
 	5,   // 16: agent.v1.LogChunk.source:type_name -> agent.v1.LogSource
 	6,   // 17: agent.v1.DriftItem.drift_kind:type_name -> agent.v1.DriftKind
-	41,  // 18: agent.v1.CheckDriftRequest.assets:type_name -> agent.v1.ManagedAsset
-	42,  // 19: agent.v1.CheckDriftResponse.items:type_name -> agent.v1.DriftItem
-	143, // 20: agent.v1.RunHostRuntimeCommandRequest.env:type_name -> agent.v1.RunHostRuntimeCommandRequest.EnvEntry
-	47,  // 21: agent.v1.ListDirectoryResponse.entries:type_name -> agent.v1.FileEntry
-	47,  // 22: agent.v1.StatEntryResponse.entry:type_name -> agent.v1.FileEntry
-	47,  // 23: agent.v1.CreateEntryResponse.entry:type_name -> agent.v1.FileEntry
-	47,  // 24: agent.v1.MoveEntryResponse.entry:type_name -> agent.v1.FileEntry
-	47,  // 25: agent.v1.CopyEntryResponse.entry:type_name -> agent.v1.FileEntry
+	46,  // 18: agent.v1.CheckDriftRequest.assets:type_name -> agent.v1.ManagedAsset
+	47,  // 19: agent.v1.CheckDriftResponse.items:type_name -> agent.v1.DriftItem
+	178, // 20: agent.v1.RunHostRuntimeCommandRequest.env:type_name -> agent.v1.RunHostRuntimeCommandRequest.EnvEntry
+	52,  // 21: agent.v1.ListDirectoryResponse.entries:type_name -> agent.v1.FileEntry
+	52,  // 22: agent.v1.StatEntryResponse.entry:type_name -> agent.v1.FileEntry
+	52,  // 23: agent.v1.CreateEntryResponse.entry:type_name -> agent.v1.FileEntry
+	52,  // 24: agent.v1.MoveEntryResponse.entry:type_name -> agent.v1.FileEntry
+	52,  // 25: agent.v1.CopyEntryResponse.entry:type_name -> agent.v1.FileEntry
 	7,   // 26: agent.v1.CompressEntriesRequest.format:type_name -> agent.v1.ArchiveFormat
-	47,  // 27: agent.v1.FileSearchMatch.entry:type_name -> agent.v1.FileEntry
-	71,  // 28: agent.v1.SearchFilesResponse.matches:type_name -> agent.v1.FileSearchMatch
+	52,  // 27: agent.v1.FileSearchMatch.entry:type_name -> agent.v1.FileEntry
+	76,  // 28: agent.v1.SearchFilesResponse.matches:type_name -> agent.v1.FileSearchMatch
 	8,   // 29: agent.v1.SyncAccessAccountRequest.protocol:type_name -> agent.v1.AccessProtocol
 	8,   // 30: agent.v1.DeleteAccessAccountRequest.protocol:type_name -> agent.v1.AccessProtocol
-	77,  // 31: agent.v1.SyncSSHKeysRequest.keys:type_name -> agent.v1.SSHAuthorizedKey
+	82,  // 31: agent.v1.SyncSSHKeysRequest.keys:type_name -> agent.v1.SSHAuthorizedKey
 	8,   // 32: agent.v1.ActiveAccessSession.protocol:type_name -> agent.v1.AccessProtocol
-	80,  // 33: agent.v1.ListActiveAccessSessionsResponse.sessions:type_name -> agent.v1.ActiveAccessSession
+	85,  // 33: agent.v1.ListActiveAccessSessionsResponse.sessions:type_name -> agent.v1.ActiveAccessSession
 	8,   // 34: agent.v1.KickAccessSessionRequest.protocol:type_name -> agent.v1.AccessProtocol
-	144, // 35: agent.v1.TerminalInit.env:type_name -> agent.v1.TerminalInit.EnvEntry
-	85,  // 36: agent.v1.TerminalInput.init:type_name -> agent.v1.TerminalInit
-	86,  // 37: agent.v1.TerminalInput.resize:type_name -> agent.v1.TerminalResize
+	179, // 35: agent.v1.TerminalInit.env:type_name -> agent.v1.TerminalInit.EnvEntry
+	90,  // 36: agent.v1.TerminalInput.init:type_name -> agent.v1.TerminalInit
+	91,  // 37: agent.v1.TerminalInput.resize:type_name -> agent.v1.TerminalResize
 	9,   // 38: agent.v1.ProvisionDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 39: agent.v1.DropDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 40: agent.v1.DumpDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 41: agent.v1.RestoreDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 42: agent.v1.BackupDatabaseSpec.engine:type_name -> agent.v1.DatabaseEngine
-	103, // 43: agent.v1.CreateAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
-	104, // 44: agent.v1.CreateAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
-	104, // 45: agent.v1.RestoreAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
-	103, // 46: agent.v1.RestoreAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
-	113, // 47: agent.v1.ListFail2BanJailsResponse.jails:type_name -> agent.v1.Fail2BanJailInfo
-	118, // 48: agent.v1.ListHostServicesResponse.services:type_name -> agent.v1.HostServiceInfo
+	108, // 43: agent.v1.CreateAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	109, // 44: agent.v1.CreateAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	109, // 45: agent.v1.RestoreAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	108, // 46: agent.v1.RestoreAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	118, // 47: agent.v1.ListFail2BanJailsResponse.jails:type_name -> agent.v1.Fail2BanJailInfo
+	123, // 48: agent.v1.ListHostServicesResponse.services:type_name -> agent.v1.HostServiceInfo
 	2,   // 49: agent.v1.ManageHostServiceRequest.action:type_name -> agent.v1.ProcessAction
-	118, // 50: agent.v1.ManageHostServiceResponse.service:type_name -> agent.v1.HostServiceInfo
-	145, // 51: agent.v1.InvokeAddonOpRequest.metadata:type_name -> agent.v1.InvokeAddonOpRequest.MetadataEntry
-	146, // 52: agent.v1.InvokeAddonOpResponse.metadata:type_name -> agent.v1.InvokeAddonOpResponse.MetadataEntry
-	147, // 53: agent.v1.StreamAddonOpChunk.metadata:type_name -> agent.v1.StreamAddonOpChunk.MetadataEntry
-	127, // 54: agent.v1.AgentAddonInfo.operations:type_name -> agent.v1.AgentAddonCapabilityInfo
-	128, // 55: agent.v1.ListAgentAddonsResponse.addons:type_name -> agent.v1.AgentAddonInfo
-	148, // 56: agent.v1.TunnelRegister.metadata:type_name -> agent.v1.TunnelRegister.MetadataEntry
+	123, // 50: agent.v1.ManageHostServiceResponse.service:type_name -> agent.v1.HostServiceInfo
+	180, // 51: agent.v1.InvokeAddonOpRequest.metadata:type_name -> agent.v1.InvokeAddonOpRequest.MetadataEntry
+	181, // 52: agent.v1.InvokeAddonOpResponse.metadata:type_name -> agent.v1.InvokeAddonOpResponse.MetadataEntry
+	182, // 53: agent.v1.StreamAddonOpChunk.metadata:type_name -> agent.v1.StreamAddonOpChunk.MetadataEntry
+	132, // 54: agent.v1.AgentAddonInfo.operations:type_name -> agent.v1.AgentAddonCapabilityInfo
+	133, // 55: agent.v1.ListAgentAddonsResponse.addons:type_name -> agent.v1.AgentAddonInfo
+	183, // 56: agent.v1.TunnelRegister.metadata:type_name -> agent.v1.TunnelRegister.MetadataEntry
 	10,  // 57: agent.v1.TunnelDispatchRequest.call_kind:type_name -> agent.v1.TunnelCallKind
-	149, // 58: agent.v1.TunnelDispatchRequest.metadata:type_name -> agent.v1.TunnelDispatchRequest.MetadataEntry
-	150, // 59: agent.v1.TunnelDispatchResponse.metadata:type_name -> agent.v1.TunnelDispatchResponse.MetadataEntry
-	130, // 60: agent.v1.TunnelMessage.register:type_name -> agent.v1.TunnelRegister
-	131, // 61: agent.v1.TunnelMessage.register_ack:type_name -> agent.v1.TunnelRegisterAck
-	132, // 62: agent.v1.TunnelMessage.heartbeat:type_name -> agent.v1.TunnelHeartbeat
-	133, // 63: agent.v1.TunnelMessage.dispatch_request:type_name -> agent.v1.TunnelDispatchRequest
-	134, // 64: agent.v1.TunnelMessage.dispatch_response:type_name -> agent.v1.TunnelDispatchResponse
-	135, // 65: agent.v1.TunnelMessage.stream_data:type_name -> agent.v1.TunnelStreamData
-	136, // 66: agent.v1.TunnelMessage.cancel:type_name -> agent.v1.TunnelCancel
-	14,  // 67: agent.v1.NodeAgentService.GetHostInfo:input_type -> agent.v1.GetHostInfoRequest
-	17,  // 68: agent.v1.NodeAgentService.EnsureAppUser:input_type -> agent.v1.EnsureAppUserRequest
-	19,  // 69: agent.v1.NodeAgentService.StageRelease:input_type -> agent.v1.StageReleaseRequest
-	21,  // 70: agent.v1.NodeAgentService.RunBuild:input_type -> agent.v1.RunBuildRequest
-	23,  // 71: agent.v1.NodeAgentService.WriteSecretsFile:input_type -> agent.v1.WriteSecretsFileRequest
-	25,  // 72: agent.v1.NodeAgentService.ApplyServiceUnit:input_type -> agent.v1.ApplyServiceUnitRequest
-	27,  // 73: agent.v1.NodeAgentService.StageAndValidateNginx:input_type -> agent.v1.StageAndValidateNginxRequest
-	29,  // 74: agent.v1.NodeAgentService.RemoveNginxSite:input_type -> agent.v1.RemoveNginxSiteRequest
-	31,  // 75: agent.v1.NodeAgentService.AtomicCutover:input_type -> agent.v1.AtomicCutoverRequest
-	33,  // 76: agent.v1.NodeAgentService.ManageProcess:input_type -> agent.v1.ManageProcessRequest
-	35,  // 77: agent.v1.NodeAgentService.RunHealthProbe:input_type -> agent.v1.RunHealthProbeRequest
-	37,  // 78: agent.v1.NodeAgentService.GetMetrics:input_type -> agent.v1.GetMetricsRequest
-	39,  // 79: agent.v1.NodeAgentService.StreamLogs:input_type -> agent.v1.StreamLogsRequest
-	43,  // 80: agent.v1.NodeAgentService.CheckDrift:input_type -> agent.v1.CheckDriftRequest
-	45,  // 81: agent.v1.NodeAgentService.RunHostRuntimeCommand:input_type -> agent.v1.RunHostRuntimeCommandRequest
-	48,  // 82: agent.v1.NodeAgentService.ListDirectory:input_type -> agent.v1.ListDirectoryRequest
-	50,  // 83: agent.v1.NodeAgentService.StatEntry:input_type -> agent.v1.StatEntryRequest
-	52,  // 84: agent.v1.NodeAgentService.ReadFile:input_type -> agent.v1.ReadFileRequest
-	54,  // 85: agent.v1.NodeAgentService.WriteFileAtomic:input_type -> agent.v1.WriteFileAtomicRequest
-	56,  // 86: agent.v1.NodeAgentService.CreateEntry:input_type -> agent.v1.CreateEntryRequest
-	58,  // 87: agent.v1.NodeAgentService.MoveEntry:input_type -> agent.v1.MoveEntryRequest
-	60,  // 88: agent.v1.NodeAgentService.CopyEntry:input_type -> agent.v1.CopyEntryRequest
-	62,  // 89: agent.v1.NodeAgentService.DeleteEntries:input_type -> agent.v1.DeleteEntriesRequest
-	64,  // 90: agent.v1.NodeAgentService.ChmodEntries:input_type -> agent.v1.ChmodEntriesRequest
-	66,  // 91: agent.v1.NodeAgentService.CompressEntries:input_type -> agent.v1.CompressEntriesRequest
-	68,  // 92: agent.v1.NodeAgentService.ExtractArchiveFile:input_type -> agent.v1.ExtractArchiveFileRequest
-	70,  // 93: agent.v1.NodeAgentService.SearchFiles:input_type -> agent.v1.SearchFilesRequest
-	73,  // 94: agent.v1.NodeAgentService.SyncAccessAccount:input_type -> agent.v1.SyncAccessAccountRequest
-	75,  // 95: agent.v1.NodeAgentService.DeleteAccessAccount:input_type -> agent.v1.DeleteAccessAccountRequest
-	78,  // 96: agent.v1.NodeAgentService.SyncSSHKeys:input_type -> agent.v1.SyncSSHKeysRequest
-	81,  // 97: agent.v1.NodeAgentService.ListActiveAccessSessions:input_type -> agent.v1.ListActiveAccessSessionsRequest
-	83,  // 98: agent.v1.NodeAgentService.KickAccessSession:input_type -> agent.v1.KickAccessSessionRequest
-	87,  // 99: agent.v1.NodeAgentService.OpenTerminalStream:input_type -> agent.v1.TerminalInput
-	89,  // 100: agent.v1.NodeAgentService.ApplyCronUnit:input_type -> agent.v1.ApplyCronUnitRequest
-	91,  // 101: agent.v1.NodeAgentService.RemoveCronUnit:input_type -> agent.v1.RemoveCronUnitRequest
-	93,  // 102: agent.v1.NodeAgentService.RunCronNow:input_type -> agent.v1.RunCronNowRequest
-	95,  // 103: agent.v1.NodeAgentService.ProvisionDatabase:input_type -> agent.v1.ProvisionDatabaseRequest
-	97,  // 104: agent.v1.NodeAgentService.DropDatabase:input_type -> agent.v1.DropDatabaseRequest
-	99,  // 105: agent.v1.NodeAgentService.DumpDatabase:input_type -> agent.v1.DumpDatabaseRequest
-	101, // 106: agent.v1.NodeAgentService.RestoreDatabase:input_type -> agent.v1.RestoreDatabaseRequest
-	105, // 107: agent.v1.NodeAgentService.CreateAppBackup:input_type -> agent.v1.CreateAppBackupRequest
-	107, // 108: agent.v1.NodeAgentService.RestoreAppBackup:input_type -> agent.v1.RestoreAppBackupRequest
-	109, // 109: agent.v1.NodeAgentService.ApplyFirewallRule:input_type -> agent.v1.ApplyFirewallRuleRequest
-	111, // 110: agent.v1.NodeAgentService.DeleteFirewallRule:input_type -> agent.v1.DeleteFirewallRuleRequest
-	114, // 111: agent.v1.NodeAgentService.ListFail2BanJails:input_type -> agent.v1.ListFail2BanJailsRequest
-	116, // 112: agent.v1.NodeAgentService.UnbanIP:input_type -> agent.v1.UnbanIPRequest
-	119, // 113: agent.v1.NodeAgentService.ListHostServices:input_type -> agent.v1.ListHostServicesRequest
-	121, // 114: agent.v1.NodeAgentService.ManageHostService:input_type -> agent.v1.ManageHostServiceRequest
-	123, // 115: agent.v1.AgentAddonService.InvokeAddonOp:input_type -> agent.v1.InvokeAddonOpRequest
-	123, // 116: agent.v1.AgentAddonService.StreamAddonOp:input_type -> agent.v1.InvokeAddonOpRequest
-	126, // 117: agent.v1.AgentAddonService.ListAgentAddons:input_type -> agent.v1.ListAgentAddonsRequest
-	137, // 118: agent.v1.AgentTunnelService.AgentConnect:input_type -> agent.v1.TunnelMessage
-	16,  // 119: agent.v1.NodeAgentService.GetHostInfo:output_type -> agent.v1.GetHostInfoResponse
-	18,  // 120: agent.v1.NodeAgentService.EnsureAppUser:output_type -> agent.v1.EnsureAppUserResponse
-	20,  // 121: agent.v1.NodeAgentService.StageRelease:output_type -> agent.v1.StageReleaseResponse
-	22,  // 122: agent.v1.NodeAgentService.RunBuild:output_type -> agent.v1.BuildLogChunk
-	24,  // 123: agent.v1.NodeAgentService.WriteSecretsFile:output_type -> agent.v1.WriteSecretsFileResponse
-	26,  // 124: agent.v1.NodeAgentService.ApplyServiceUnit:output_type -> agent.v1.ApplyServiceUnitResponse
-	28,  // 125: agent.v1.NodeAgentService.StageAndValidateNginx:output_type -> agent.v1.StageAndValidateNginxResponse
-	30,  // 126: agent.v1.NodeAgentService.RemoveNginxSite:output_type -> agent.v1.RemoveNginxSiteResponse
-	32,  // 127: agent.v1.NodeAgentService.AtomicCutover:output_type -> agent.v1.AtomicCutoverResponse
-	34,  // 128: agent.v1.NodeAgentService.ManageProcess:output_type -> agent.v1.ManageProcessResponse
-	36,  // 129: agent.v1.NodeAgentService.RunHealthProbe:output_type -> agent.v1.RunHealthProbeResponse
-	38,  // 130: agent.v1.NodeAgentService.GetMetrics:output_type -> agent.v1.GetMetricsResponse
-	40,  // 131: agent.v1.NodeAgentService.StreamLogs:output_type -> agent.v1.LogChunk
-	44,  // 132: agent.v1.NodeAgentService.CheckDrift:output_type -> agent.v1.CheckDriftResponse
-	46,  // 133: agent.v1.NodeAgentService.RunHostRuntimeCommand:output_type -> agent.v1.RunHostRuntimeCommandResponse
-	49,  // 134: agent.v1.NodeAgentService.ListDirectory:output_type -> agent.v1.ListDirectoryResponse
-	51,  // 135: agent.v1.NodeAgentService.StatEntry:output_type -> agent.v1.StatEntryResponse
-	53,  // 136: agent.v1.NodeAgentService.ReadFile:output_type -> agent.v1.ReadFileResponse
-	55,  // 137: agent.v1.NodeAgentService.WriteFileAtomic:output_type -> agent.v1.WriteFileAtomicResponse
-	57,  // 138: agent.v1.NodeAgentService.CreateEntry:output_type -> agent.v1.CreateEntryResponse
-	59,  // 139: agent.v1.NodeAgentService.MoveEntry:output_type -> agent.v1.MoveEntryResponse
-	61,  // 140: agent.v1.NodeAgentService.CopyEntry:output_type -> agent.v1.CopyEntryResponse
-	63,  // 141: agent.v1.NodeAgentService.DeleteEntries:output_type -> agent.v1.DeleteEntriesResponse
-	65,  // 142: agent.v1.NodeAgentService.ChmodEntries:output_type -> agent.v1.ChmodEntriesResponse
-	67,  // 143: agent.v1.NodeAgentService.CompressEntries:output_type -> agent.v1.CompressEntriesResponse
-	69,  // 144: agent.v1.NodeAgentService.ExtractArchiveFile:output_type -> agent.v1.ExtractArchiveFileResponse
-	72,  // 145: agent.v1.NodeAgentService.SearchFiles:output_type -> agent.v1.SearchFilesResponse
-	74,  // 146: agent.v1.NodeAgentService.SyncAccessAccount:output_type -> agent.v1.SyncAccessAccountResponse
-	76,  // 147: agent.v1.NodeAgentService.DeleteAccessAccount:output_type -> agent.v1.DeleteAccessAccountResponse
-	79,  // 148: agent.v1.NodeAgentService.SyncSSHKeys:output_type -> agent.v1.SyncSSHKeysResponse
-	82,  // 149: agent.v1.NodeAgentService.ListActiveAccessSessions:output_type -> agent.v1.ListActiveAccessSessionsResponse
-	84,  // 150: agent.v1.NodeAgentService.KickAccessSession:output_type -> agent.v1.KickAccessSessionResponse
-	88,  // 151: agent.v1.NodeAgentService.OpenTerminalStream:output_type -> agent.v1.TerminalOutput
-	90,  // 152: agent.v1.NodeAgentService.ApplyCronUnit:output_type -> agent.v1.ApplyCronUnitResponse
-	92,  // 153: agent.v1.NodeAgentService.RemoveCronUnit:output_type -> agent.v1.RemoveCronUnitResponse
-	94,  // 154: agent.v1.NodeAgentService.RunCronNow:output_type -> agent.v1.RunCronNowResponse
-	96,  // 155: agent.v1.NodeAgentService.ProvisionDatabase:output_type -> agent.v1.ProvisionDatabaseResponse
-	98,  // 156: agent.v1.NodeAgentService.DropDatabase:output_type -> agent.v1.DropDatabaseResponse
-	100, // 157: agent.v1.NodeAgentService.DumpDatabase:output_type -> agent.v1.DumpDatabaseResponse
-	102, // 158: agent.v1.NodeAgentService.RestoreDatabase:output_type -> agent.v1.RestoreDatabaseResponse
-	106, // 159: agent.v1.NodeAgentService.CreateAppBackup:output_type -> agent.v1.CreateAppBackupResponse
-	108, // 160: agent.v1.NodeAgentService.RestoreAppBackup:output_type -> agent.v1.RestoreAppBackupResponse
-	110, // 161: agent.v1.NodeAgentService.ApplyFirewallRule:output_type -> agent.v1.ApplyFirewallRuleResponse
-	112, // 162: agent.v1.NodeAgentService.DeleteFirewallRule:output_type -> agent.v1.DeleteFirewallRuleResponse
-	115, // 163: agent.v1.NodeAgentService.ListFail2BanJails:output_type -> agent.v1.ListFail2BanJailsResponse
-	117, // 164: agent.v1.NodeAgentService.UnbanIP:output_type -> agent.v1.UnbanIPResponse
-	120, // 165: agent.v1.NodeAgentService.ListHostServices:output_type -> agent.v1.ListHostServicesResponse
-	122, // 166: agent.v1.NodeAgentService.ManageHostService:output_type -> agent.v1.ManageHostServiceResponse
-	124, // 167: agent.v1.AgentAddonService.InvokeAddonOp:output_type -> agent.v1.InvokeAddonOpResponse
-	125, // 168: agent.v1.AgentAddonService.StreamAddonOp:output_type -> agent.v1.StreamAddonOpChunk
-	129, // 169: agent.v1.AgentAddonService.ListAgentAddons:output_type -> agent.v1.ListAgentAddonsResponse
-	137, // 170: agent.v1.AgentTunnelService.AgentConnect:output_type -> agent.v1.TunnelMessage
-	119, // [119:171] is the sub-list for method output_type
-	67,  // [67:119] is the sub-list for method input_type
-	67,  // [67:67] is the sub-list for extension type_name
-	67,  // [67:67] is the sub-list for extension extendee
-	0,   // [0:67] is the sub-list for field type_name
+	184, // 58: agent.v1.TunnelDispatchRequest.metadata:type_name -> agent.v1.TunnelDispatchRequest.MetadataEntry
+	185, // 59: agent.v1.TunnelDispatchResponse.metadata:type_name -> agent.v1.TunnelDispatchResponse.MetadataEntry
+	135, // 60: agent.v1.TunnelMessage.register:type_name -> agent.v1.TunnelRegister
+	136, // 61: agent.v1.TunnelMessage.register_ack:type_name -> agent.v1.TunnelRegisterAck
+	137, // 62: agent.v1.TunnelMessage.heartbeat:type_name -> agent.v1.TunnelHeartbeat
+	138, // 63: agent.v1.TunnelMessage.dispatch_request:type_name -> agent.v1.TunnelDispatchRequest
+	139, // 64: agent.v1.TunnelMessage.dispatch_response:type_name -> agent.v1.TunnelDispatchResponse
+	140, // 65: agent.v1.TunnelMessage.stream_data:type_name -> agent.v1.TunnelStreamData
+	141, // 66: agent.v1.TunnelMessage.cancel:type_name -> agent.v1.TunnelCancel
+	11,  // 67: agent.v1.ProvisionHostingUserRequest.shell_access:type_name -> agent.v1.HostingShellAccess
+	143, // 68: agent.v1.ProvisionHostingUserRequest.slice_limits:type_name -> agent.v1.HostingSliceLimits
+	144, // 69: agent.v1.ProvisionHostingUserRequest.quota_limits:type_name -> agent.v1.HostingQuotaLimits
+	143, // 70: agent.v1.UpdateHostingUserLimitsRequest.slice_limits:type_name -> agent.v1.HostingSliceLimits
+	144, // 71: agent.v1.UpdateHostingUserLimitsRequest.quota_limits:type_name -> agent.v1.HostingQuotaLimits
+	11,  // 72: agent.v1.UpdateHostingUserLimitsRequest.shell_access:type_name -> agent.v1.HostingShellAccess
+	12,  // 73: agent.v1.SetHostingUserSuspendedRequest.template_kind:type_name -> agent.v1.HostingSuspendTemplateKind
+	145, // 74: agent.v1.SetHostingUserSuspendedRequest.branding:type_name -> agent.v1.HostingSuspendBranding
+	12,  // 75: agent.v1.SetHostingUserSuspendedResponse.template_kind:type_name -> agent.v1.HostingSuspendTemplateKind
+	13,  // 76: agent.v1.ApplyHostingDomainVhostRequest.kind:type_name -> agent.v1.HostingDomainKind
+	14,  // 77: agent.v1.ApplyHostingDomainVhostRequest.runtime_type:type_name -> agent.v1.HostingRuntimeType
+	186, // 78: agent.v1.ApplyHostingDomainVhostRequest.env:type_name -> agent.v1.ApplyHostingDomainVhostRequest.EnvEntry
+	146, // 79: agent.v1.ApplyHostingDomainVhostRequest.redirects:type_name -> agent.v1.HostingDomainRedirect
+	147, // 80: agent.v1.ApplyHostingDomainVhostRequest.security_rules:type_name -> agent.v1.HostingDomainSecurityRule
+	11,  // 81: agent.v1.ApplyHostingDomainVhostRequest.shell_access:type_name -> agent.v1.HostingShellAccess
+	143, // 82: agent.v1.ApplyHostingDomainVhostRequest.slice_limits:type_name -> agent.v1.HostingSliceLimits
+	9,   // 83: agent.v1.ProvisionUserDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
+	9,   // 84: agent.v1.ProvisionUserDatabaseResponse.engine:type_name -> agent.v1.DatabaseEngine
+	148, // 85: agent.v1.SyncLoopbackFirewallRequest.port_bindings:type_name -> agent.v1.LoopbackPortBinding
+	167, // 86: agent.v1.MeasureHostingUsageResponse.reports:type_name -> agent.v1.HostingAccountUsageReport
+	15,  // 87: agent.v1.RunAccountBackupRequest.kind:type_name -> agent.v1.HostingBackupKind
+	108, // 88: agent.v1.RunAccountBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	109, // 89: agent.v1.RunAccountBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	149, // 90: agent.v1.RunAccountBackupRequest.aad_metadata:type_name -> agent.v1.HostingBackupAAD
+	15,  // 91: agent.v1.RestoreAccountBackupRequest.kind:type_name -> agent.v1.HostingBackupKind
+	109, // 92: agent.v1.RestoreAccountBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	108, // 93: agent.v1.RestoreAccountBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	149, // 94: agent.v1.RestoreAccountBackupRequest.aad_metadata:type_name -> agent.v1.HostingBackupAAD
+	19,  // 95: agent.v1.NodeAgentService.GetHostInfo:input_type -> agent.v1.GetHostInfoRequest
+	22,  // 96: agent.v1.NodeAgentService.EnsureAppUser:input_type -> agent.v1.EnsureAppUserRequest
+	24,  // 97: agent.v1.NodeAgentService.StageRelease:input_type -> agent.v1.StageReleaseRequest
+	26,  // 98: agent.v1.NodeAgentService.RunBuild:input_type -> agent.v1.RunBuildRequest
+	28,  // 99: agent.v1.NodeAgentService.WriteSecretsFile:input_type -> agent.v1.WriteSecretsFileRequest
+	30,  // 100: agent.v1.NodeAgentService.ApplyServiceUnit:input_type -> agent.v1.ApplyServiceUnitRequest
+	32,  // 101: agent.v1.NodeAgentService.StageAndValidateNginx:input_type -> agent.v1.StageAndValidateNginxRequest
+	34,  // 102: agent.v1.NodeAgentService.RemoveNginxSite:input_type -> agent.v1.RemoveNginxSiteRequest
+	36,  // 103: agent.v1.NodeAgentService.AtomicCutover:input_type -> agent.v1.AtomicCutoverRequest
+	38,  // 104: agent.v1.NodeAgentService.ManageProcess:input_type -> agent.v1.ManageProcessRequest
+	40,  // 105: agent.v1.NodeAgentService.RunHealthProbe:input_type -> agent.v1.RunHealthProbeRequest
+	42,  // 106: agent.v1.NodeAgentService.GetMetrics:input_type -> agent.v1.GetMetricsRequest
+	44,  // 107: agent.v1.NodeAgentService.StreamLogs:input_type -> agent.v1.StreamLogsRequest
+	48,  // 108: agent.v1.NodeAgentService.CheckDrift:input_type -> agent.v1.CheckDriftRequest
+	50,  // 109: agent.v1.NodeAgentService.RunHostRuntimeCommand:input_type -> agent.v1.RunHostRuntimeCommandRequest
+	53,  // 110: agent.v1.NodeAgentService.ListDirectory:input_type -> agent.v1.ListDirectoryRequest
+	55,  // 111: agent.v1.NodeAgentService.StatEntry:input_type -> agent.v1.StatEntryRequest
+	57,  // 112: agent.v1.NodeAgentService.ReadFile:input_type -> agent.v1.ReadFileRequest
+	59,  // 113: agent.v1.NodeAgentService.WriteFileAtomic:input_type -> agent.v1.WriteFileAtomicRequest
+	61,  // 114: agent.v1.NodeAgentService.CreateEntry:input_type -> agent.v1.CreateEntryRequest
+	63,  // 115: agent.v1.NodeAgentService.MoveEntry:input_type -> agent.v1.MoveEntryRequest
+	65,  // 116: agent.v1.NodeAgentService.CopyEntry:input_type -> agent.v1.CopyEntryRequest
+	67,  // 117: agent.v1.NodeAgentService.DeleteEntries:input_type -> agent.v1.DeleteEntriesRequest
+	69,  // 118: agent.v1.NodeAgentService.ChmodEntries:input_type -> agent.v1.ChmodEntriesRequest
+	71,  // 119: agent.v1.NodeAgentService.CompressEntries:input_type -> agent.v1.CompressEntriesRequest
+	73,  // 120: agent.v1.NodeAgentService.ExtractArchiveFile:input_type -> agent.v1.ExtractArchiveFileRequest
+	75,  // 121: agent.v1.NodeAgentService.SearchFiles:input_type -> agent.v1.SearchFilesRequest
+	78,  // 122: agent.v1.NodeAgentService.SyncAccessAccount:input_type -> agent.v1.SyncAccessAccountRequest
+	80,  // 123: agent.v1.NodeAgentService.DeleteAccessAccount:input_type -> agent.v1.DeleteAccessAccountRequest
+	83,  // 124: agent.v1.NodeAgentService.SyncSSHKeys:input_type -> agent.v1.SyncSSHKeysRequest
+	86,  // 125: agent.v1.NodeAgentService.ListActiveAccessSessions:input_type -> agent.v1.ListActiveAccessSessionsRequest
+	88,  // 126: agent.v1.NodeAgentService.KickAccessSession:input_type -> agent.v1.KickAccessSessionRequest
+	92,  // 127: agent.v1.NodeAgentService.OpenTerminalStream:input_type -> agent.v1.TerminalInput
+	94,  // 128: agent.v1.NodeAgentService.ApplyCronUnit:input_type -> agent.v1.ApplyCronUnitRequest
+	96,  // 129: agent.v1.NodeAgentService.RemoveCronUnit:input_type -> agent.v1.RemoveCronUnitRequest
+	98,  // 130: agent.v1.NodeAgentService.RunCronNow:input_type -> agent.v1.RunCronNowRequest
+	100, // 131: agent.v1.NodeAgentService.ProvisionDatabase:input_type -> agent.v1.ProvisionDatabaseRequest
+	102, // 132: agent.v1.NodeAgentService.DropDatabase:input_type -> agent.v1.DropDatabaseRequest
+	104, // 133: agent.v1.NodeAgentService.DumpDatabase:input_type -> agent.v1.DumpDatabaseRequest
+	106, // 134: agent.v1.NodeAgentService.RestoreDatabase:input_type -> agent.v1.RestoreDatabaseRequest
+	110, // 135: agent.v1.NodeAgentService.CreateAppBackup:input_type -> agent.v1.CreateAppBackupRequest
+	112, // 136: agent.v1.NodeAgentService.RestoreAppBackup:input_type -> agent.v1.RestoreAppBackupRequest
+	114, // 137: agent.v1.NodeAgentService.ApplyFirewallRule:input_type -> agent.v1.ApplyFirewallRuleRequest
+	116, // 138: agent.v1.NodeAgentService.DeleteFirewallRule:input_type -> agent.v1.DeleteFirewallRuleRequest
+	119, // 139: agent.v1.NodeAgentService.ListFail2BanJails:input_type -> agent.v1.ListFail2BanJailsRequest
+	121, // 140: agent.v1.NodeAgentService.UnbanIP:input_type -> agent.v1.UnbanIPRequest
+	124, // 141: agent.v1.NodeAgentService.ListHostServices:input_type -> agent.v1.ListHostServicesRequest
+	126, // 142: agent.v1.NodeAgentService.ManageHostService:input_type -> agent.v1.ManageHostServiceRequest
+	150, // 143: agent.v1.NodeAgentService.ProvisionHostingUser:input_type -> agent.v1.ProvisionHostingUserRequest
+	152, // 144: agent.v1.NodeAgentService.UpdateHostingUserLimits:input_type -> agent.v1.UpdateHostingUserLimitsRequest
+	154, // 145: agent.v1.NodeAgentService.SetHostingUserSuspended:input_type -> agent.v1.SetHostingUserSuspendedRequest
+	156, // 146: agent.v1.NodeAgentService.TerminateHostingUser:input_type -> agent.v1.TerminateHostingUserRequest
+	158, // 147: agent.v1.NodeAgentService.ApplyHostingDomainVhost:input_type -> agent.v1.ApplyHostingDomainVhostRequest
+	160, // 148: agent.v1.NodeAgentService.ProvisionUserDatabase:input_type -> agent.v1.ProvisionUserDatabaseRequest
+	162, // 149: agent.v1.NodeAgentService.ProvisionValkeyACL:input_type -> agent.v1.ProvisionValkeyACLRequest
+	164, // 150: agent.v1.NodeAgentService.SyncLoopbackFirewall:input_type -> agent.v1.SyncLoopbackFirewallRequest
+	166, // 151: agent.v1.NodeAgentService.MeasureHostingUsage:input_type -> agent.v1.MeasureHostingUsageRequest
+	169, // 152: agent.v1.NodeAgentService.RunAccountBackup:input_type -> agent.v1.RunAccountBackupRequest
+	171, // 153: agent.v1.NodeAgentService.RestoreAccountBackup:input_type -> agent.v1.RestoreAccountBackupRequest
+	128, // 154: agent.v1.AgentAddonService.InvokeAddonOp:input_type -> agent.v1.InvokeAddonOpRequest
+	128, // 155: agent.v1.AgentAddonService.StreamAddonOp:input_type -> agent.v1.InvokeAddonOpRequest
+	131, // 156: agent.v1.AgentAddonService.ListAgentAddons:input_type -> agent.v1.ListAgentAddonsRequest
+	142, // 157: agent.v1.AgentTunnelService.AgentConnect:input_type -> agent.v1.TunnelMessage
+	21,  // 158: agent.v1.NodeAgentService.GetHostInfo:output_type -> agent.v1.GetHostInfoResponse
+	23,  // 159: agent.v1.NodeAgentService.EnsureAppUser:output_type -> agent.v1.EnsureAppUserResponse
+	25,  // 160: agent.v1.NodeAgentService.StageRelease:output_type -> agent.v1.StageReleaseResponse
+	27,  // 161: agent.v1.NodeAgentService.RunBuild:output_type -> agent.v1.BuildLogChunk
+	29,  // 162: agent.v1.NodeAgentService.WriteSecretsFile:output_type -> agent.v1.WriteSecretsFileResponse
+	31,  // 163: agent.v1.NodeAgentService.ApplyServiceUnit:output_type -> agent.v1.ApplyServiceUnitResponse
+	33,  // 164: agent.v1.NodeAgentService.StageAndValidateNginx:output_type -> agent.v1.StageAndValidateNginxResponse
+	35,  // 165: agent.v1.NodeAgentService.RemoveNginxSite:output_type -> agent.v1.RemoveNginxSiteResponse
+	37,  // 166: agent.v1.NodeAgentService.AtomicCutover:output_type -> agent.v1.AtomicCutoverResponse
+	39,  // 167: agent.v1.NodeAgentService.ManageProcess:output_type -> agent.v1.ManageProcessResponse
+	41,  // 168: agent.v1.NodeAgentService.RunHealthProbe:output_type -> agent.v1.RunHealthProbeResponse
+	43,  // 169: agent.v1.NodeAgentService.GetMetrics:output_type -> agent.v1.GetMetricsResponse
+	45,  // 170: agent.v1.NodeAgentService.StreamLogs:output_type -> agent.v1.LogChunk
+	49,  // 171: agent.v1.NodeAgentService.CheckDrift:output_type -> agent.v1.CheckDriftResponse
+	51,  // 172: agent.v1.NodeAgentService.RunHostRuntimeCommand:output_type -> agent.v1.RunHostRuntimeCommandResponse
+	54,  // 173: agent.v1.NodeAgentService.ListDirectory:output_type -> agent.v1.ListDirectoryResponse
+	56,  // 174: agent.v1.NodeAgentService.StatEntry:output_type -> agent.v1.StatEntryResponse
+	58,  // 175: agent.v1.NodeAgentService.ReadFile:output_type -> agent.v1.ReadFileResponse
+	60,  // 176: agent.v1.NodeAgentService.WriteFileAtomic:output_type -> agent.v1.WriteFileAtomicResponse
+	62,  // 177: agent.v1.NodeAgentService.CreateEntry:output_type -> agent.v1.CreateEntryResponse
+	64,  // 178: agent.v1.NodeAgentService.MoveEntry:output_type -> agent.v1.MoveEntryResponse
+	66,  // 179: agent.v1.NodeAgentService.CopyEntry:output_type -> agent.v1.CopyEntryResponse
+	68,  // 180: agent.v1.NodeAgentService.DeleteEntries:output_type -> agent.v1.DeleteEntriesResponse
+	70,  // 181: agent.v1.NodeAgentService.ChmodEntries:output_type -> agent.v1.ChmodEntriesResponse
+	72,  // 182: agent.v1.NodeAgentService.CompressEntries:output_type -> agent.v1.CompressEntriesResponse
+	74,  // 183: agent.v1.NodeAgentService.ExtractArchiveFile:output_type -> agent.v1.ExtractArchiveFileResponse
+	77,  // 184: agent.v1.NodeAgentService.SearchFiles:output_type -> agent.v1.SearchFilesResponse
+	79,  // 185: agent.v1.NodeAgentService.SyncAccessAccount:output_type -> agent.v1.SyncAccessAccountResponse
+	81,  // 186: agent.v1.NodeAgentService.DeleteAccessAccount:output_type -> agent.v1.DeleteAccessAccountResponse
+	84,  // 187: agent.v1.NodeAgentService.SyncSSHKeys:output_type -> agent.v1.SyncSSHKeysResponse
+	87,  // 188: agent.v1.NodeAgentService.ListActiveAccessSessions:output_type -> agent.v1.ListActiveAccessSessionsResponse
+	89,  // 189: agent.v1.NodeAgentService.KickAccessSession:output_type -> agent.v1.KickAccessSessionResponse
+	93,  // 190: agent.v1.NodeAgentService.OpenTerminalStream:output_type -> agent.v1.TerminalOutput
+	95,  // 191: agent.v1.NodeAgentService.ApplyCronUnit:output_type -> agent.v1.ApplyCronUnitResponse
+	97,  // 192: agent.v1.NodeAgentService.RemoveCronUnit:output_type -> agent.v1.RemoveCronUnitResponse
+	99,  // 193: agent.v1.NodeAgentService.RunCronNow:output_type -> agent.v1.RunCronNowResponse
+	101, // 194: agent.v1.NodeAgentService.ProvisionDatabase:output_type -> agent.v1.ProvisionDatabaseResponse
+	103, // 195: agent.v1.NodeAgentService.DropDatabase:output_type -> agent.v1.DropDatabaseResponse
+	105, // 196: agent.v1.NodeAgentService.DumpDatabase:output_type -> agent.v1.DumpDatabaseResponse
+	107, // 197: agent.v1.NodeAgentService.RestoreDatabase:output_type -> agent.v1.RestoreDatabaseResponse
+	111, // 198: agent.v1.NodeAgentService.CreateAppBackup:output_type -> agent.v1.CreateAppBackupResponse
+	113, // 199: agent.v1.NodeAgentService.RestoreAppBackup:output_type -> agent.v1.RestoreAppBackupResponse
+	115, // 200: agent.v1.NodeAgentService.ApplyFirewallRule:output_type -> agent.v1.ApplyFirewallRuleResponse
+	117, // 201: agent.v1.NodeAgentService.DeleteFirewallRule:output_type -> agent.v1.DeleteFirewallRuleResponse
+	120, // 202: agent.v1.NodeAgentService.ListFail2BanJails:output_type -> agent.v1.ListFail2BanJailsResponse
+	122, // 203: agent.v1.NodeAgentService.UnbanIP:output_type -> agent.v1.UnbanIPResponse
+	125, // 204: agent.v1.NodeAgentService.ListHostServices:output_type -> agent.v1.ListHostServicesResponse
+	127, // 205: agent.v1.NodeAgentService.ManageHostService:output_type -> agent.v1.ManageHostServiceResponse
+	151, // 206: agent.v1.NodeAgentService.ProvisionHostingUser:output_type -> agent.v1.ProvisionHostingUserResponse
+	153, // 207: agent.v1.NodeAgentService.UpdateHostingUserLimits:output_type -> agent.v1.UpdateHostingUserLimitsResponse
+	155, // 208: agent.v1.NodeAgentService.SetHostingUserSuspended:output_type -> agent.v1.SetHostingUserSuspendedResponse
+	157, // 209: agent.v1.NodeAgentService.TerminateHostingUser:output_type -> agent.v1.TerminateHostingUserResponse
+	159, // 210: agent.v1.NodeAgentService.ApplyHostingDomainVhost:output_type -> agent.v1.ApplyHostingDomainVhostResponse
+	161, // 211: agent.v1.NodeAgentService.ProvisionUserDatabase:output_type -> agent.v1.ProvisionUserDatabaseResponse
+	163, // 212: agent.v1.NodeAgentService.ProvisionValkeyACL:output_type -> agent.v1.ProvisionValkeyACLResponse
+	165, // 213: agent.v1.NodeAgentService.SyncLoopbackFirewall:output_type -> agent.v1.SyncLoopbackFirewallResponse
+	168, // 214: agent.v1.NodeAgentService.MeasureHostingUsage:output_type -> agent.v1.MeasureHostingUsageResponse
+	170, // 215: agent.v1.NodeAgentService.RunAccountBackup:output_type -> agent.v1.RunAccountBackupResponse
+	172, // 216: agent.v1.NodeAgentService.RestoreAccountBackup:output_type -> agent.v1.RestoreAccountBackupResponse
+	129, // 217: agent.v1.AgentAddonService.InvokeAddonOp:output_type -> agent.v1.InvokeAddonOpResponse
+	130, // 218: agent.v1.AgentAddonService.StreamAddonOp:output_type -> agent.v1.StreamAddonOpChunk
+	134, // 219: agent.v1.AgentAddonService.ListAgentAddons:output_type -> agent.v1.ListAgentAddonsResponse
+	142, // 220: agent.v1.AgentTunnelService.AgentConnect:output_type -> agent.v1.TunnelMessage
+	158, // [158:221] is the sub-list for method output_type
+	95,  // [95:158] is the sub-list for method input_type
+	95,  // [95:95] is the sub-list for extension type_name
+	95,  // [95:95] is the sub-list for extension extendee
+	0,   // [0:95] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -12151,8 +15844,8 @@ func file_agent_v1_agent_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
-			NumEnums:      11,
-			NumMessages:   140,
+			NumEnums:      16,
+			NumMessages:   171,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

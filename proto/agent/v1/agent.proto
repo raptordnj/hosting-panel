@@ -62,6 +62,19 @@ service NodeAgentService {
   rpc UnbanIP(UnbanIPRequest) returns (UnbanIPResponse);
   rpc ListHostServices(ListHostServicesRequest) returns (ListHostServicesResponse);
   rpc ManageHostService(ManageHostServiceRequest) returns (ManageHostServiceResponse);
+
+  // --- cPanel/WHM Hosting User, Cage, Quota, Valkey ACL & Loopback Firewall RPCs (48-58) ---
+  rpc ProvisionHostingUser(ProvisionHostingUserRequest) returns (ProvisionHostingUserResponse);
+  rpc UpdateHostingUserLimits(UpdateHostingUserLimitsRequest) returns (UpdateHostingUserLimitsResponse);
+  rpc SetHostingUserSuspended(SetHostingUserSuspendedRequest) returns (SetHostingUserSuspendedResponse);
+  rpc TerminateHostingUser(TerminateHostingUserRequest) returns (TerminateHostingUserResponse);
+  rpc ApplyHostingDomainVhost(ApplyHostingDomainVhostRequest) returns (ApplyHostingDomainVhostResponse);
+  rpc ProvisionUserDatabase(ProvisionUserDatabaseRequest) returns (ProvisionUserDatabaseResponse);
+  rpc ProvisionValkeyACL(ProvisionValkeyACLRequest) returns (ProvisionValkeyACLResponse);
+  rpc SyncLoopbackFirewall(SyncLoopbackFirewallRequest) returns (SyncLoopbackFirewallResponse);
+  rpc MeasureHostingUsage(MeasureHostingUsageRequest) returns (MeasureHostingUsageResponse);
+  rpc RunAccountBackup(RunAccountBackupRequest) returns (RunAccountBackupResponse);
+  rpc RestoreAccountBackup(RestoreAccountBackupRequest) returns (RestoreAccountBackupResponse);
 }
 
 // --- Shared Resource, Hardening & Upstream Types ---
@@ -1353,4 +1366,430 @@ message TunnelMessage {
     TunnelStreamData stream_data = 6;
     TunnelCancel cancel = 7;
   }
+}
+
+// =============================================================================
+// CPANEL/WHM HOSTING USER, CAGE, QUOTA, VALKEY ACL & LOOPBACK FIREWALL (48-58)
+// =============================================================================
+
+enum HostingShellAccess {
+  HOSTING_SHELL_ACCESS_UNSPECIFIED = 0;
+  HOSTING_SHELL_ACCESS_DISABLED = 1;
+  HOSTING_SHELL_ACCESS_JAILED_SHELL = 2;
+}
+
+enum HostingSuspendTemplateKind {
+  HOSTING_SUSPEND_TEMPLATE_KIND_UNSPECIFIED = 0;
+  HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503 = 1;
+  HOSTING_SUSPEND_TEMPLATE_KIND_BANDWIDTH_EXCEEDED_509 = 2;
+}
+
+enum HostingDomainKind {
+  HOSTING_DOMAIN_KIND_UNSPECIFIED = 0;
+  HOSTING_DOMAIN_KIND_PRIMARY = 1;
+  HOSTING_DOMAIN_KIND_ADDON = 2;
+  HOSTING_DOMAIN_KIND_SUBDOMAIN = 3;
+  HOSTING_DOMAIN_KIND_ALIAS = 4;
+}
+
+enum HostingRuntimeType {
+  HOSTING_RUNTIME_TYPE_UNSPECIFIED = 0;
+  HOSTING_RUNTIME_TYPE_STATIC = 1;
+  HOSTING_RUNTIME_TYPE_PHP = 2;
+  HOSTING_RUNTIME_TYPE_NODEJS = 3;
+  HOSTING_RUNTIME_TYPE_PYTHON = 4;
+  HOSTING_RUNTIME_TYPE_GO = 5;
+  HOSTING_RUNTIME_TYPE_DOTNET = 6;
+}
+
+enum HostingBackupKind {
+  HOSTING_BACKUP_KIND_UNSPECIFIED = 0;
+  HOSTING_BACKUP_KIND_FULL = 1;
+  HOSTING_BACKUP_KIND_HOME = 2;
+  HOSTING_BACKUP_KIND_DATABASES = 3;
+}
+
+// Two-tier LVE-equivalent systemd cgroup v2 slice limits:
+// hoist-hosting.slice -> hoist-reseller-<reseller>.slice -> hoist-user-<user>.slice.
+message HostingSliceLimits {
+  // Optional reseller owner username; empty places the user slice directly under hoist-hosting.slice.
+  string reseller_username = 1;
+  // CPU quota in millicores (1000 = 100% = 1 vCPU); must be >= 100.
+  int32 cpu_millicores = 2;
+  // Hard memory limit (MemoryMax) in MiB; must be >= 128.
+  int64 memory_mb = 3;
+  // Optional soft memory threshold (MemoryHigh) in MiB; 0 derives 85% of memory_mb.
+  int64 memory_high_mb = 4;
+  // Disk I/O bandwidth cap in MB/s; must be >= 5.
+  int32 io_mbps = 5;
+  // Maximum concurrent processes/threads (TasksMax / NPROC); must be >= 16.
+  int32 max_processes = 6;
+  // Optional aggregate CPU cap in millicores for hoist-reseller-<r>.slice (0 = uncapped).
+  int32 reseller_cpu_millicores = 7;
+  // Optional aggregate memory cap in MiB for hoist-reseller-<r>.slice (0 = uncapped).
+  int64 reseller_memory_mb = 8;
+}
+
+// Kernel usrquota limits (ext4/XFS bytes and inodes) applied via setquota -u.
+message HostingQuotaLimits {
+  // Hard filesystem byte quota; must be > 0.
+  int64 disk_quota_bytes = 1;
+  // Hard inode quota; must be > 0.
+  int64 max_inodes = 2;
+  // Optional soft filesystem byte quota; 0 defaults to 90% of disk_quota_bytes.
+  int64 disk_soft_bytes = 3;
+  // Optional soft inode quota; 0 defaults to 90% of max_inodes.
+  int64 inode_soft_limit = 4;
+  // Optional mountpoint for quota enforcement; defaults to "/home".
+  string quota_mount = 5;
+}
+
+// Reseller-customizable branding rendered (HTML-escaped) in 503/509 suspended templates.
+message HostingSuspendBranding {
+  string company_name = 1;
+  string support_url = 2;
+  string support_email = 3;
+  string logo_url = 4;
+  string primary_color = 5;
+  string reason = 6;
+}
+
+message HostingDomainRedirect {
+  string source_path = 1;
+  string target_url = 2;
+  int32 status_code = 3;
+  bool preserve_query = 4;
+  bool enabled = 5;
+}
+
+message HostingDomainSecurityRule {
+  // One of "ip_deny", "ip_allow", "dir_privacy".
+  string kind = 1;
+  string path_prefix = 2;
+  // IP/CIDR for ip_deny/ip_allow, or htpasswd entry for dir_privacy.
+  string value = 3;
+  bool enabled = 4;
+}
+
+// Per-UID loopback TCP port allowlist binding enforced in nftables inet hoist_user_isolation.
+message LoopbackPortBinding {
+  int32 uid = 1;
+  string username = 2;
+  int32 port = 3;
+  string domain_id = 4;
+}
+
+// HKDF-SHA256 + AES-256-GCM AAD metadata binding encrypted backups to one account.
+message HostingBackupAAD {
+  string account_id = 1;
+  string username = 2;
+  // Optional explicit HKDF salt; defaults to "hosting-panel:backup-archive-key:v1:account:<account_id>".
+  string hkdf_salt = 3;
+  // Optional explicit AES-GCM AAD; defaults to "account:<account_id>:<username>".
+  string aad = 4;
+}
+
+// --- 48. ProvisionHostingUser ---
+
+message ProvisionHostingUserRequest {
+  string account_id = 1;
+  string username = 2;
+  // Explicit POSIX UID strictly within [2000, 60000].
+  int32 uid = 3;
+  // Explicit POSIX GID; must equal uid and be within [2000, 60000].
+  int32 gid = 4;
+  string primary_domain = 5;
+  string password_hash = 6;
+  HostingShellAccess shell_access = 7;
+  HostingSliceLimits slice_limits = 8;
+  HostingQuotaLimits quota_limits = 9;
+  bool enable_cage = 10;
+}
+
+message ProvisionHostingUserResponse {
+  string username = 1;
+  int32 uid = 2;
+  int32 gid = 3;
+  string home_dir = 4;
+  string public_html_dir = 5;
+  string socket_dir = 6;
+  string backup_dir = 7;
+  string user_slice_unit = 8;
+  string reseller_slice_unit = 9;
+  string cage_dir = 10;
+  bool kernel_usrquota_active = 11;
+}
+
+// --- 49. UpdateHostingUserLimits ---
+
+message UpdateHostingUserLimitsRequest {
+  string account_id = 1;
+  string username = 2;
+  int32 uid = 3;
+  HostingSliceLimits slice_limits = 4;
+  HostingQuotaLimits quota_limits = 5;
+  HostingShellAccess shell_access = 6;
+  repeated string php_versions = 7;
+}
+
+message UpdateHostingUserLimitsResponse {
+  string username = 1;
+  string user_slice_unit = 2;
+  bool slice_updated = 3;
+  bool quota_updated = 4;
+  bool kernel_usrquota_active = 5;
+  repeated string updated_php_pools = 6;
+}
+
+// --- 50. SetHostingUserSuspended ---
+
+message SetHostingUserSuspendedRequest {
+  string account_id = 1;
+  string username = 2;
+  int32 uid = 3;
+  bool suspended = 4;
+  // Required (503 or 509) when suspended is true.
+  HostingSuspendTemplateKind template_kind = 5;
+  repeated string domains = 6;
+  HostingSuspendBranding branding = 7;
+  bool lock_shell_and_ftp = 8;
+}
+
+message SetHostingUserSuspendedResponse {
+  string username = 1;
+  bool suspended = 2;
+  HostingSuspendTemplateKind template_kind = 3;
+  int32 vhosts_updated = 4;
+  int32 units_affected = 5;
+  bool user_locked = 6;
+}
+
+// --- 51. TerminateHostingUser ---
+
+message TerminateHostingUserRequest {
+  string account_id = 1;
+  string username = 2;
+  int32 uid = 3;
+  string reseller_username = 4;
+  repeated string domains = 5;
+  bool remove_home_dir = 6;
+  bool remove_backups = 7;
+  bool drop_valkey_acl = 8;
+}
+
+message TerminateHostingUserResponse {
+  string username = 1;
+  bool terminated = 2;
+  int32 units_removed = 3;
+  int32 vhosts_removed = 4;
+  bool home_removed = 5;
+  bool cage_removed = 6;
+  bool valkey_acl_removed = 7;
+}
+
+// --- 52. ApplyHostingDomainVhost ---
+
+message ApplyHostingDomainVhostRequest {
+  string account_id = 1;
+  string domain_id = 2;
+  string username = 3;
+  int32 uid = 4;
+  string domain = 5;
+  repeated string alias_domains = 6;
+  HostingDomainKind kind = 7;
+  // Relative docroot path strictly beneath /home/<username> (must not be absolute or contain "..").
+  string docroot_relpath = 8;
+  HostingRuntimeType runtime_type = 9;
+  string runtime_version = 10;
+  // Strict argv command slice for non-PHP/non-static runtimes (no shell invocation).
+  repeated string entry_argv = 11;
+  // Optional Unix domain socket strictly beneath /run/hoist-users/<username>/.
+  string socket_path = 12;
+  // Optional dedicated localhost port within [10000, 60000].
+  int32 listen_port = 13;
+  map<string, string> env = 14;
+  bool force_https = 15;
+  bool tls_enabled = 16;
+  string tls_cert_path = 17;
+  string tls_key_path = 18;
+  repeated HostingDomainRedirect redirects = 19;
+  repeated HostingDomainSecurityRule security_rules = 20;
+  HostingShellAccess shell_access = 21;
+  HostingSliceLimits slice_limits = 22;
+  bool remove = 23;
+}
+
+message ApplyHostingDomainVhostResponse {
+  string domain_id = 1;
+  string domain = 2;
+  string vhost_path = 3;
+  string config_sha256 = 4;
+  string runtime_unit_name = 5;
+  string socket_path = 6;
+  int32 listen_port = 7;
+  bool applied = 8;
+  bool removed = 9;
+}
+
+// --- 53. ProvisionUserDatabase ---
+
+message ProvisionUserDatabaseRequest {
+  string account_id = 1;
+  string username = 2;
+  DatabaseEngine engine = 3;
+  // Must strictly carry the "<username>_" prefix.
+  string database_name = 4;
+  // Must strictly carry the "<username>_" prefix.
+  string db_username = 5;
+  string db_password = 6;
+  int32 max_connections = 7;
+  repeated string privileges = 8;
+  string host = 9;
+  int32 port = 10;
+  string admin_dsn = 11;
+  bool drop = 12;
+  bool drop_user = 13;
+}
+
+message ProvisionUserDatabaseResponse {
+  string database_name = 1;
+  string db_username = 2;
+  DatabaseEngine engine = 3;
+  string host = 4;
+  int32 port = 5;
+  int32 max_connections = 6;
+  bool created = 7;
+  bool dropped = 8;
+}
+
+// --- 54. ProvisionValkeyACL ---
+
+message ProvisionValkeyACLRequest {
+  string account_id = 1;
+  string username = 2;
+  string password = 3;
+  // Optional explicit key namespace prefix; defaults to "<username>:" and must begin with "<username>:".
+  string key_prefix = 4;
+  bool enabled = 5;
+  bool remove = 6;
+  string host = 7;
+  // Tenant Valkey port (defaults to 6379; control-plane ports 16379/16380 are forbidden).
+  int32 port = 8;
+}
+
+message ProvisionValkeyACLResponse {
+  string username = 1;
+  string key_prefix = 2;
+  string host = 3;
+  int32 port = 4;
+  bool enabled = 5;
+  bool removed = 6;
+  bool acl_saved = 7;
+}
+
+// --- 55. SyncLoopbackFirewall ---
+
+message SyncLoopbackFirewallRequest {
+  // Hosting UID range enforced in nftables meta skuid rules; defaults to [2000, 60000].
+  int32 uid_range_min = 1;
+  int32 uid_range_max = 2;
+  repeated int32 blocked_control_plane_ports = 3;
+  repeated int32 allowed_shared_service_ports = 4;
+  repeated LoopbackPortBinding port_bindings = 5;
+  bool block_cloud_metadata = 6;
+  int32 nginx_uid = 7;
+}
+
+message SyncLoopbackFirewallResponse {
+  string table_name = 1;
+  int32 rules_count = 2;
+  string ruleset_sha256 = 3;
+  bool applied = 4;
+}
+
+// --- 56. MeasureHostingUsage ---
+
+message MeasureHostingUsageRequest {
+  string account_id = 1;
+  string username = 2;
+  repeated string usernames = 3;
+  bool measure_all = 4;
+  // Optional UTC billing month formatted "YYYY-MM".
+  string bandwidth_month = 5;
+  bool include_databases = 6;
+  bool include_backups = 7;
+  bool include_bandwidth = 8;
+}
+
+message HostingAccountUsageReport {
+  string account_id = 1;
+  string username = 2;
+  int32 uid = 3;
+  int64 fs_disk_bytes = 4;
+  int64 db_disk_bytes = 5;
+  int64 backup_disk_bytes = 6;
+  int64 inodes_used = 7;
+  string bandwidth_month = 8;
+  int64 bandwidth_bytes = 9;
+  bool kernel_usrquota_active = 10;
+  int64 measured_at_unix_ms = 11;
+}
+
+message MeasureHostingUsageResponse {
+  repeated HostingAccountUsageReport reports = 1;
+  int64 collected_at_unix_ms = 2;
+}
+
+// --- 57. RunAccountBackup ---
+
+message RunAccountBackupRequest {
+  string account_id = 1;
+  string backup_id = 2;
+  string username = 3;
+  int32 uid = 4;
+  HostingBackupKind kind = 5;
+  repeated BackupDatabaseSpec databases = 6;
+  // Local destination strictly beneath /var/lib/hosting-panel/account-backups/<username>/.
+  string local_dest_path = 7;
+  BackupS3Target s3_target = 8;
+  // 32-byte HKDF-derived per-account AES-256-GCM encryption key.
+  bytes encryption_key = 9;
+  HostingBackupAAD aad_metadata = 10;
+}
+
+message RunAccountBackupResponse {
+  string backup_id = 1;
+  string storage_path = 2;
+  int64 size_bytes = 3;
+  string sha256 = 4;
+  bool encrypted = 5;
+  string aad_used = 6;
+  int64 completed_at_unix_ms = 7;
+}
+
+// --- 58. RestoreAccountBackup ---
+
+message RestoreAccountBackupRequest {
+  string account_id = 1;
+  string backup_id = 2;
+  string username = 3;
+  int32 uid = 4;
+  int32 gid = 5;
+  HostingBackupKind kind = 6;
+  // Local path strictly beneath /var/lib/hosting-panel/account-backups/<username>/ or S3 object key.
+  string storage_path = 7;
+  BackupS3Target s3_target = 8;
+  repeated BackupDatabaseSpec databases = 9;
+  // 32-byte HKDF-derived per-account AES-256-GCM encryption key.
+  bytes encryption_key = 10;
+  HostingBackupAAD aad_metadata = 11;
+  string expected_sha256 = 12;
+}
+
+message RestoreAccountBackupResponse {
+  bool restored = 1;
+  int32 files_restored = 2;
+  int32 databases_restored = 3;
+  int64 completed_at_unix_ms = 4;
+  string message = 5;
 }

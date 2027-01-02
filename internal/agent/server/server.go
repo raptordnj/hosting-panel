@@ -19,7 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// Compile-time assertion that AgentServer implements all 47 NodeAgentService RPCs.
+// Compile-time assertion that AgentServer implements all 58 NodeAgentService RPCs.
 var _ agentv1.NodeAgentServiceServer = (*AgentServer)(nil)
 
 // AgentServer implements agentv1.NodeAgentServiceServer with fail-closed schema
@@ -857,5 +857,130 @@ func (s *AgentServer) ManageHostService(ctx context.Context, req *agentv1.Manage
 		return nil, status.Error(codes.Unimplemented, "host service manager backend not configured")
 	}
 	resp, err := s.deps.Services.ManageHostService(ctx, req)
+	return resp, mapError(err)
+}
+
+// =============================================================================
+// CPANEL/WHM HOSTING USER, CAGE, QUOTA, VALKEY ACL & LOOPBACK FIREWALL (48-58)
+// =============================================================================
+
+func (s *AgentServer) ProvisionHostingUser(ctx context.Context, req *agentv1.ProvisionHostingUserRequest) (*agentv1.ProvisionHostingUserResponse, error) {
+	if err := ValidateProvisionHostingUserRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.ProvisionHostingUser(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) UpdateHostingUserLimits(ctx context.Context, req *agentv1.UpdateHostingUserLimitsRequest) (*agentv1.UpdateHostingUserLimitsResponse, error) {
+	if err := ValidateUpdateHostingUserLimitsRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.UpdateHostingUserLimits(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) SetHostingUserSuspended(ctx context.Context, req *agentv1.SetHostingUserSuspendedRequest) (*agentv1.SetHostingUserSuspendedResponse, error) {
+	if err := ValidateSetHostingUserSuspendedRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.SetHostingUserSuspended(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) TerminateHostingUser(ctx context.Context, req *agentv1.TerminateHostingUserRequest) (*agentv1.TerminateHostingUserResponse, error) {
+	if err := ValidateTerminateHostingUserRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.TerminateHostingUser(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) ApplyHostingDomainVhost(ctx context.Context, req *agentv1.ApplyHostingDomainVhostRequest) (*agentv1.ApplyHostingDomainVhostResponse, error) {
+	if err := ValidateApplyHostingDomainVhostRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.ApplyHostingDomainVhost(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) ProvisionUserDatabase(ctx context.Context, req *agentv1.ProvisionUserDatabaseRequest) (*agentv1.ProvisionUserDatabaseResponse, error) {
+	if err := ValidateProvisionUserDatabaseRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.ProvisionUserDatabase(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) ProvisionValkeyACL(ctx context.Context, req *agentv1.ProvisionValkeyACLRequest) (*agentv1.ProvisionValkeyACLResponse, error) {
+	if err := ValidateProvisionValkeyACLRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.ProvisionValkeyACL(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) SyncLoopbackFirewall(ctx context.Context, req *agentv1.SyncLoopbackFirewallRequest) (*agentv1.SyncLoopbackFirewallResponse, error) {
+	if err := ValidateSyncLoopbackFirewallRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.SyncLoopbackFirewall(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) MeasureHostingUsage(ctx context.Context, req *agentv1.MeasureHostingUsageRequest) (*agentv1.MeasureHostingUsageResponse, error) {
+	if err := ValidateMeasureHostingUsageRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.MeasureHostingUsage(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) RunAccountBackup(ctx context.Context, req *agentv1.RunAccountBackupRequest) (*agentv1.RunAccountBackupResponse, error) {
+	if err := ValidateRunAccountBackupRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.RunAccountBackup(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) RestoreAccountBackup(ctx context.Context, req *agentv1.RestoreAccountBackupRequest) (*agentv1.RestoreAccountBackupResponse, error) {
+	if err := ValidateRestoreAccountBackupRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.RestoreAccountBackup(ctx, req)
 	return resp, mapError(err)
 }

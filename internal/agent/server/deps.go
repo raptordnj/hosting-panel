@@ -136,6 +136,23 @@ type HostServiceManager interface {
 	ManageHostService(ctx context.Context, req *agentv1.ManageHostServiceRequest) (*agentv1.ManageHostServiceResponse, error)
 }
 
+// HostingOps manages cPanel/WHM per-user POSIX isolation, usrquota, 2-tier LVE cgroup slices,
+// hoist-cage virtualization, multi-domain vhosts, <username>_* databases, Valkey 8 ACLs,
+// nftables meta skuid loopback firewall, usage accounting, and HKDF-AAD account backups.
+type HostingOps interface {
+	ProvisionHostingUser(ctx context.Context, req *agentv1.ProvisionHostingUserRequest) (*agentv1.ProvisionHostingUserResponse, error)
+	UpdateHostingUserLimits(ctx context.Context, req *agentv1.UpdateHostingUserLimitsRequest) (*agentv1.UpdateHostingUserLimitsResponse, error)
+	SetHostingUserSuspended(ctx context.Context, req *agentv1.SetHostingUserSuspendedRequest) (*agentv1.SetHostingUserSuspendedResponse, error)
+	TerminateHostingUser(ctx context.Context, req *agentv1.TerminateHostingUserRequest) (*agentv1.TerminateHostingUserResponse, error)
+	ApplyHostingDomainVhost(ctx context.Context, req *agentv1.ApplyHostingDomainVhostRequest) (*agentv1.ApplyHostingDomainVhostResponse, error)
+	ProvisionUserDatabase(ctx context.Context, req *agentv1.ProvisionUserDatabaseRequest) (*agentv1.ProvisionUserDatabaseResponse, error)
+	ProvisionValkeyACL(ctx context.Context, req *agentv1.ProvisionValkeyACLRequest) (*agentv1.ProvisionValkeyACLResponse, error)
+	SyncLoopbackFirewall(ctx context.Context, req *agentv1.SyncLoopbackFirewallRequest) (*agentv1.SyncLoopbackFirewallResponse, error)
+	MeasureHostingUsage(ctx context.Context, req *agentv1.MeasureHostingUsageRequest) (*agentv1.MeasureHostingUsageResponse, error)
+	RunAccountBackup(ctx context.Context, req *agentv1.RunAccountBackupRequest) (*agentv1.RunAccountBackupResponse, error)
+	RestoreAccountBackup(ctx context.Context, req *agentv1.RestoreAccountBackupRequest) (*agentv1.RestoreAccountBackupResponse, error)
+}
+
 // Dependencies bundles the narrow host primitive interfaces consumed by AgentServer.
 type Dependencies struct {
 	Exec        ExecRunner
@@ -157,4 +174,7 @@ type Dependencies struct {
 	Backup   BackupManager
 	Security SecurityManager
 	Services HostServiceManager
+
+	// Optional cPanel/WHM hosting isolation adapter; nil returns codes.Unimplemented.
+	Hosting HostingOps
 }

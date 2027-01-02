@@ -1573,3 +1573,1143 @@ func TestValidateRunHostRuntimeCommandRequest(t *testing.T) {
 		}
 	}
 }
+
+func validHostingSliceLimits() *agentv1.HostingSliceLimits {
+	return &agentv1.HostingSliceLimits{
+		ResellerUsername: "acmehost",
+		CpuMillicores:    1000,
+		MemoryMb:         1024,
+		MemoryHighMb:     870,
+		IoMbps:           50,
+		MaxProcesses:     64,
+	}
+}
+
+func validHostingQuotaLimits() *agentv1.HostingQuotaLimits {
+	return &agentv1.HostingQuotaLimits{
+		DiskQuotaBytes: 10 * 1024 * 1024 * 1024,
+		MaxInodes:      250000,
+	}
+}
+
+func validBackupKey32() []byte {
+	return []byte("0123456789abcdef0123456789abcdef")
+}
+
+type fakeHostingOps struct {
+	calls atomic.Int64
+}
+
+func (f *fakeHostingOps) ProvisionHostingUser(_ context.Context, req *agentv1.ProvisionHostingUserRequest) (*agentv1.ProvisionHostingUserResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.ProvisionHostingUserResponse{
+		Username:        req.GetUsername(),
+		Uid:             req.GetUid(),
+		Gid:             req.GetGid(),
+		HomeDir:         "/home/" + req.GetUsername(),
+		PublicHtmlDir:   "/home/" + req.GetUsername() + "/public_html",
+		SocketDir:       "/run/hoist-users/" + req.GetUsername(),
+		BackupDir:       "/var/lib/hosting-panel/account-backups/" + req.GetUsername(),
+		UserSliceUnit:   "hoist-user-" + req.GetUsername() + ".slice",
+		CageDir:         "/var/lib/hosting-panel/cages/" + req.GetUsername(),
+		KernelUsrquotaActive: true,
+	}, nil
+}
+
+func (f *fakeHostingOps) UpdateHostingUserLimits(_ context.Context, req *agentv1.UpdateHostingUserLimitsRequest) (*agentv1.UpdateHostingUserLimitsResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.UpdateHostingUserLimitsResponse{
+		Username:      req.GetUsername(),
+		UserSliceUnit: "hoist-user-" + req.GetUsername() + ".slice",
+		SliceUpdated:  req.GetSliceLimits() != nil,
+		QuotaUpdated:  req.GetQuotaLimits() != nil,
+	}, nil
+}
+
+func (f *fakeHostingOps) SetHostingUserSuspended(_ context.Context, req *agentv1.SetHostingUserSuspendedRequest) (*agentv1.SetHostingUserSuspendedResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.SetHostingUserSuspendedResponse{
+		Username:      req.GetUsername(),
+		Suspended:     req.GetSuspended(),
+		TemplateKind:  req.GetTemplateKind(),
+		VhostsUpdated: int32(len(req.GetDomains())),
+	}, nil
+}
+
+func (f *fakeHostingOps) TerminateHostingUser(_ context.Context, req *agentv1.TerminateHostingUserRequest) (*agentv1.TerminateHostingUserResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.TerminateHostingUserResponse{
+		Username:   req.GetUsername(),
+		Terminated: true,
+	}, nil
+}
+
+func (f *fakeHostingOps) ApplyHostingDomainVhost(_ context.Context, req *agentv1.ApplyHostingDomainVhostRequest) (*agentv1.ApplyHostingDomainVhostResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.ApplyHostingDomainVhostResponse{
+		DomainId:   req.GetDomainId(),
+		Domain:     req.GetDomain(),
+		VhostPath:  "/etc/nginx/conf.d/hosting-" + req.GetUsername() + "-" + req.GetDomainId() + ".conf",
+		SocketPath: req.GetSocketPath(),
+		ListenPort: req.GetListenPort(),
+		Applied:    !req.GetRemove(),
+		Removed:    req.GetRemove(),
+	}, nil
+}
+
+func (f *fakeHostingOps) ProvisionUserDatabase(_ context.Context, req *agentv1.ProvisionUserDatabaseRequest) (*agentv1.ProvisionUserDatabaseResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.ProvisionUserDatabaseResponse{
+		DatabaseName: req.GetDatabaseName(),
+		DbUsername:   req.GetDbUsername(),
+		Engine:       req.GetEngine(),
+		Created:      !req.GetDrop(),
+		Dropped:      req.GetDrop(),
+	}, nil
+}
+
+func (f *fakeHostingOps) ProvisionValkeyACL(_ context.Context, req *agentv1.ProvisionValkeyACLRequest) (*agentv1.ProvisionValkeyACLResponse, error) {
+	f.calls.Add(1)
+	prefix := req.GetKeyPrefix()
+	if prefix == "" {
+		prefix = req.GetUsername() + ":"
+	}
+	return &agentv1.ProvisionValkeyACLResponse{
+		Username:  req.GetUsername(),
+		KeyPrefix: prefix,
+		Port:      6379,
+		Enabled:   req.GetEnabled(),
+		Removed:   req.GetRemove(),
+		AclSaved:  true,
+	}, nil
+}
+
+func (f *fakeHostingOps) SyncLoopbackFirewall(_ context.Context, req *agentv1.SyncLoopbackFirewallRequest) (*agentv1.SyncLoopbackFirewallResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.SyncLoopbackFirewallResponse{
+		TableName:  "inet hoist_user_isolation",
+		RulesCount: int32(len(req.GetPortBindings()) + 4),
+		Applied:    true,
+	}, nil
+}
+
+func (f *fakeHostingOps) MeasureHostingUsage(_ context.Context, req *agentv1.MeasureHostingUsageRequest) (*agentv1.MeasureHostingUsageResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.MeasureHostingUsageResponse{
+		Reports: []*agentv1.HostingAccountUsageReport{
+			{
+				AccountId:   req.GetAccountId(),
+				Username:    req.GetUsername(),
+				Uid:         2001,
+				FsDiskBytes: 1024 * 1024,
+			},
+		},
+		CollectedAtUnixMs: time.Now().UnixMilli(),
+	}, nil
+}
+
+func (f *fakeHostingOps) RunAccountBackup(_ context.Context, req *agentv1.RunAccountBackupRequest) (*agentv1.RunAccountBackupResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.RunAccountBackupResponse{
+		BackupId:    req.GetBackupId(),
+		StoragePath: req.GetLocalDestPath(),
+		Encrypted:   true,
+		AadUsed:     "account:" + req.GetAccountId() + ":" + req.GetUsername(),
+	}, nil
+}
+
+func (f *fakeHostingOps) RestoreAccountBackup(_ context.Context, _ *agentv1.RestoreAccountBackupRequest) (*agentv1.RestoreAccountBackupResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.RestoreAccountBackupResponse{
+		Restored:      true,
+		FilesRestored: 10,
+	}, nil
+}
+
+func TestAgentServerHostingUserRPCValidation(t *testing.T) {
+	deps, _ := newFakeDeps()
+	hostingFake := &fakeHostingOps{}
+	deps.Hosting = hostingFake
+	srv := server.New(deps)
+	ctx := context.Background()
+
+	validSHA256 := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+	type tc struct {
+		name string
+		call func() error
+	}
+
+	invalidCases := []tc{
+		// ProvisionHostingUser: reserved usernames, format, UID/GID bounds, slice/quota limits
+		{
+			name: "provision reserved username root",
+			call: func() error {
+				_, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "root",
+					Uid:           2001,
+					Gid:           2001,
+					PrimaryDomain: "alice.example.com",
+					ShellAccess:   agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_DISABLED,
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   validHostingQuotaLimits(),
+				})
+				return err
+			},
+		},
+		{
+			name: "provision reserved username www-data",
+			call: func() error {
+				_, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "www-data",
+					Uid:           2001,
+					Gid:           2001,
+					PrimaryDomain: "alice.example.com",
+					ShellAccess:   agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_DISABLED,
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   validHostingQuotaLimits(),
+				})
+				return err
+			},
+		},
+		{
+			name: "provision reserved username whm",
+			call: func() error {
+				_, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "whm",
+					Uid:           2001,
+					Gid:           2001,
+					PrimaryDomain: "alice.example.com",
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   validHostingQuotaLimits(),
+				})
+				return err
+			},
+		},
+		{
+			name: "provision reserved username cpanel",
+			call: func() error {
+				_, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "cpanel",
+					Uid:           2001,
+					Gid:           2001,
+					PrimaryDomain: "alice.example.com",
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   validHostingQuotaLimits(),
+				})
+				return err
+			},
+		},
+		{
+			name: "provision reserved username hoist",
+			call: func() error {
+				_, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "hoist",
+					Uid:           2001,
+					Gid:           2001,
+					PrimaryDomain: "alice.example.com",
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   validHostingQuotaLimits(),
+				})
+				return err
+			},
+		},
+		{
+			name: "provision UID below 2000",
+			call: func() error {
+				_, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "alice",
+					Uid:           1999,
+					Gid:           1999,
+					PrimaryDomain: "alice.example.com",
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   validHostingQuotaLimits(),
+				})
+				return err
+			},
+		},
+		{
+			name: "provision UID above 60000",
+			call: func() error {
+				_, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "alice",
+					Uid:           60001,
+					Gid:           60001,
+					PrimaryDomain: "alice.example.com",
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   validHostingQuotaLimits(),
+				})
+				return err
+			},
+		},
+		{
+			name: "provision GID mismatch",
+			call: func() error {
+				_, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "alice",
+					Uid:           2001,
+					Gid:           2002,
+					PrimaryDomain: "alice.example.com",
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   validHostingQuotaLimits(),
+				})
+				return err
+			},
+		},
+		{
+			name: "provision slice memory_high exceeds memory_mb",
+			call: func() error {
+				limits := validHostingSliceLimits()
+				limits.MemoryHighMb = 2048
+				_, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "alice",
+					Uid:           2001,
+					Gid:           2001,
+					PrimaryDomain: "alice.example.com",
+					SliceLimits:   limits,
+					QuotaLimits:   validHostingQuotaLimits(),
+				})
+				return err
+			},
+		},
+		{
+			name: "provision quota disk_quota_bytes zero",
+			call: func() error {
+				_, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "alice",
+					Uid:           2001,
+					Gid:           2001,
+					PrimaryDomain: "alice.example.com",
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   &agentv1.HostingQuotaLimits{DiskQuotaBytes: 0, MaxInodes: 1000},
+				})
+				return err
+			},
+		},
+
+		// UpdateHostingUserLimits
+		{
+			name: "update limits empty payload rejected",
+			call: func() error {
+				_, err := srv.UpdateHostingUserLimits(ctx, &agentv1.UpdateHostingUserLimitsRequest{
+					AccountId: "acct_1",
+					Username:  "alice",
+					Uid:       2001,
+				})
+				return err
+			},
+		},
+		{
+			name: "update limits UID out of range",
+			call: func() error {
+				_, err := srv.UpdateHostingUserLimits(ctx, &agentv1.UpdateHostingUserLimitsRequest{
+					AccountId:   "acct_1",
+					Username:    "alice",
+					Uid:         500,
+					SliceLimits: validHostingSliceLimits(),
+				})
+				return err
+			},
+		},
+
+		// SetHostingUserSuspended
+		{
+			name: "suspend missing template kind",
+			call: func() error {
+				_, err := srv.SetHostingUserSuspended(ctx, &agentv1.SetHostingUserSuspendedRequest{
+					AccountId:    "acct_1",
+					Username:     "alice",
+					Uid:          2001,
+					Suspended:    true,
+					TemplateKind: agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_UNSPECIFIED,
+					Domains:      []string{"alice.example.com"},
+				})
+				return err
+			},
+		},
+		{
+			name: "suspend domain nginx directive injection",
+			call: func() error {
+				_, err := srv.SetHostingUserSuspended(ctx, &agentv1.SetHostingUserSuspendedRequest{
+					AccountId:    "acct_1",
+					Username:     "alice",
+					Uid:          2001,
+					Suspended:    true,
+					TemplateKind: agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503,
+					Domains:      []string{"alice.example.com;\nreturn 200;"},
+				})
+				return err
+			},
+		},
+
+		// TerminateHostingUser
+		{
+			name: "terminate reserved username postgres",
+			call: func() error {
+				_, err := srv.TerminateHostingUser(ctx, &agentv1.TerminateHostingUserRequest{
+					AccountId: "acct_1",
+					Username:  "postgres",
+					Uid:       2001,
+				})
+				return err
+			},
+		},
+
+		// ApplyHostingDomainVhost: docroot_relpath traversal, absolute path, NUL, cross-user socket, shell argv
+		{
+			name: "vhost docroot_relpath parent traversal",
+			call: func() error {
+				_, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_PRIMARY,
+					DocrootRelpath: "../bob/public_html",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC,
+				})
+				return err
+			},
+		},
+		{
+			name: "vhost docroot_relpath absolute path rejected",
+			call: func() error {
+				_, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_PRIMARY,
+					DocrootRelpath: "/etc/passwd",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC,
+				})
+				return err
+			},
+		},
+		{
+			name: "vhost docroot_relpath null byte rejected",
+			call: func() error {
+				_, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_PRIMARY,
+					DocrootRelpath: "public_html\x00/etc",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC,
+				})
+				return err
+			},
+		},
+		{
+			name: "vhost cross-user unix socket rejected",
+			call: func() error {
+				_, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_PRIMARY,
+					DocrootRelpath: "public_html",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_PHP,
+					RuntimeVersion: "8.3",
+					SocketPath:     "/run/hoist-users/bob/php-8.3.sock",
+				})
+				return err
+			},
+		},
+		{
+			name: "vhost shell wrapper in entry_argv rejected",
+			call: func() error {
+				_, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "api.alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_SUBDOMAIN,
+					DocrootRelpath: "apps/api",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_NODEJS,
+					EntryArgv:      []string{"/bin/sh", "-c", "node index.js"},
+					ListenPort:     10421,
+				})
+				return err
+			},
+		},
+
+		// ProvisionUserDatabase: <username>_ prefix enforcement
+		{
+			name: "db name missing username prefix rejected",
+			call: func() error {
+				_, err := srv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:    "acct_1",
+					Username:     "alice",
+					Engine:       agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+					DatabaseName: "bob_wp",
+					DbUsername:   "alice_wpuser",
+					DbPassword:   "StrongPass1234!",
+				})
+				return err
+			},
+		},
+		{
+			name: "db name empty suffix after prefix rejected",
+			call: func() error {
+				_, err := srv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:    "acct_1",
+					Username:     "alice",
+					Engine:       agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+					DatabaseName: "alice_",
+					DbUsername:   "alice_wpuser",
+					DbPassword:   "StrongPass1234!",
+				})
+				return err
+			},
+		},
+		{
+			name: "db username missing username prefix rejected",
+			call: func() error {
+				_, err := srv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:    "acct_1",
+					Username:     "alice",
+					Engine:       agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL,
+					DatabaseName: "alice_shop",
+					DbUsername:   "root_shop",
+					DbPassword:   "StrongPass1234!",
+				})
+				return err
+			},
+		},
+
+		// ProvisionValkeyACL: cross-user prefix & control-plane port protection
+		{
+			name: "valkey acl cross-user key prefix rejected",
+			call: func() error {
+				_, err := srv.ProvisionValkeyACL(ctx, &agentv1.ProvisionValkeyACLRequest{
+					AccountId: "acct_1",
+					Username:  "alice",
+					Password:  "ValkeySecretPassword123",
+					KeyPrefix: "bob:",
+					Enabled:   true,
+					Port:      6379,
+				})
+				return err
+			},
+		},
+		{
+			name: "valkey acl control-plane cache port 16379 forbidden",
+			call: func() error {
+				_, err := srv.ProvisionValkeyACL(ctx, &agentv1.ProvisionValkeyACLRequest{
+					AccountId: "acct_1",
+					Username:  "alice",
+					Password:  "ValkeySecretPassword123",
+					KeyPrefix: "alice:",
+					Enabled:   true,
+					Port:      16379,
+				})
+				return err
+			},
+		},
+		{
+			name: "valkey acl control-plane queue port 16380 forbidden",
+			call: func() error {
+				_, err := srv.ProvisionValkeyACL(ctx, &agentv1.ProvisionValkeyACLRequest{
+					AccountId: "acct_1",
+					Username:  "alice",
+					Password:  "ValkeySecretPassword123",
+					KeyPrefix: "alice:",
+					Enabled:   true,
+					Port:      16380,
+				})
+				return err
+			},
+		},
+
+		// SyncLoopbackFirewall
+		{
+			name: "loopback firewall uid_range_min below 2000 rejected",
+			call: func() error {
+				_, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					UidRangeMin: 1000,
+					UidRangeMax: 60000,
+				})
+				return err
+			},
+		},
+		{
+			name: "loopback firewall port binding outside managed pool rejected",
+			call: func() error {
+				_, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					PortBindings: []*agentv1.LoopbackPortBinding{
+						{Uid: 2001, Username: "alice", Port: 8080},
+					},
+				})
+				return err
+			},
+		},
+		{
+			name: "loopback firewall cross-UID port collision rejected",
+			call: func() error {
+				_, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					PortBindings: []*agentv1.LoopbackPortBinding{
+						{Uid: 2001, Username: "alice", Port: 10421},
+						{Uid: 2002, Username: "bob", Port: 10421},
+					},
+				})
+				return err
+			},
+		},
+
+		// MeasureHostingUsage
+		{
+			name: "measure usage without target rejected",
+			call: func() error {
+				_, err := srv.MeasureHostingUsage(ctx, &agentv1.MeasureHostingUsageRequest{})
+				return err
+			},
+		},
+		{
+			name: "measure usage reserved username rejected",
+			call: func() error {
+				_, err := srv.MeasureHostingUsage(ctx, &agentv1.MeasureHostingUsageRequest{
+					Username: "nobody",
+				})
+				return err
+			},
+		},
+
+		// RunAccountBackup & RestoreAccountBackup
+		{
+			name: "run account backup destination inside /home rejected",
+			call: func() error {
+				_, err := srv.RunAccountBackup(ctx, &agentv1.RunAccountBackupRequest{
+					AccountId:     "acct_1",
+					BackupId:      "bkp_1",
+					Username:      "alice",
+					Uid:           2001,
+					Kind:          agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_FULL,
+					LocalDestPath: "/home/alice/backup.tar.gz.enc",
+					EncryptionKey: validBackupKey32(),
+					AadMetadata:   &agentv1.HostingBackupAAD{AccountId: "acct_1", Username: "alice"},
+				})
+				return err
+			},
+		},
+		{
+			name: "run account backup mismatched AAD account rejected",
+			call: func() error {
+				_, err := srv.RunAccountBackup(ctx, &agentv1.RunAccountBackupRequest{
+					AccountId:     "acct_1",
+					BackupId:      "bkp_1",
+					Username:      "alice",
+					Uid:           2001,
+					Kind:          agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_FULL,
+					LocalDestPath: "/var/lib/hosting-panel/account-backups/alice/bkp_1.tar.gz.enc",
+					EncryptionKey: validBackupKey32(),
+					AadMetadata:   &agentv1.HostingBackupAAD{AccountId: "acct_2", Username: "bob"},
+				})
+				return err
+			},
+		},
+		{
+			name: "run account backup cross-user database rejected",
+			call: func() error {
+				_, err := srv.RunAccountBackup(ctx, &agentv1.RunAccountBackupRequest{
+					AccountId:     "acct_1",
+					BackupId:      "bkp_1",
+					Username:      "alice",
+					Uid:           2001,
+					Kind:          agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_DATABASES,
+					LocalDestPath: "/var/lib/hosting-panel/account-backups/alice/bkp_1.tar.gz.enc",
+					EncryptionKey: validBackupKey32(),
+					AadMetadata:   &agentv1.HostingBackupAAD{AccountId: "acct_1", Username: "alice"},
+					Databases: []*agentv1.BackupDatabaseSpec{
+						{
+							Engine:       agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+							DatabaseName: "bob_secret",
+							Username:     "bob_user",
+						},
+					},
+				})
+				return err
+			},
+		},
+		{
+			name: "restore account backup cross-user path rejected",
+			call: func() error {
+				_, err := srv.RestoreAccountBackup(ctx, &agentv1.RestoreAccountBackupRequest{
+					AccountId:      "acct_1",
+					BackupId:       "bkp_1",
+					Username:       "alice",
+					Uid:            2001,
+					Gid:            2001,
+					Kind:           agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_FULL,
+					StoragePath:    "/var/lib/hosting-panel/account-backups/bob/bkp_1.tar.gz.enc",
+					EncryptionKey:  validBackupKey32(),
+					AadMetadata:    &agentv1.HostingBackupAAD{AccountId: "acct_1", Username: "alice"},
+					ExpectedSha256: validSHA256,
+				})
+				return err
+			},
+		},
+		{
+			name: "restore account backup missing expected_sha256 rejected",
+			call: func() error {
+				_, err := srv.RestoreAccountBackup(ctx, &agentv1.RestoreAccountBackupRequest{
+					AccountId:     "acct_1",
+					BackupId:      "bkp_1",
+					Username:      "alice",
+					Uid:           2001,
+					Gid:           2001,
+					Kind:          agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_FULL,
+					StoragePath:   "/var/lib/hosting-panel/account-backups/alice/bkp_1.tar.gz.enc",
+					EncryptionKey: validBackupKey32(),
+					AadMetadata:   &agentv1.HostingBackupAAD{AccountId: "acct_1", Username: "alice"},
+				})
+				return err
+			},
+		},
+	}
+
+	for _, c := range invalidCases {
+		t.Run(c.name, func(t *testing.T) {
+			err := c.call()
+			if err == nil {
+				t.Fatalf("expected InvalidArgument error for %q, got nil", c.name)
+			}
+			if got := status.Code(err); got != codes.InvalidArgument {
+				t.Fatalf("expected codes.InvalidArgument for %q, got %v (%v)", c.name, got, err)
+			}
+		})
+	}
+	if calls := hostingFake.calls.Load(); calls != 0 {
+		t.Fatalf("expected 0 HostingOps backend invocations on invalid requests, got %d", calls)
+	}
+
+	// Valid requests for all 11 RPCs must return Unimplemented when deps.Hosting is nil,
+	// and delegate cleanly when deps.Hosting is wired.
+	nilDeps, _ := newFakeDeps()
+	nilSrv := server.New(nilDeps)
+
+	validCalls := []struct {
+		name      string
+		callNil   func() error
+		callWired func() error
+	}{
+		{
+			name: "ProvisionHostingUser",
+			callNil: func() error {
+				_, err := nilSrv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "alice",
+					Uid:           2001,
+					Gid:           2001,
+					PrimaryDomain: "alice.example.com",
+					ShellAccess:   agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_DISABLED,
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   validHostingQuotaLimits(),
+					EnableCage:    true,
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+					AccountId:     "acct_1",
+					Username:      "alice",
+					Uid:           2001,
+					Gid:           2001,
+					PrimaryDomain: "alice.example.com",
+					ShellAccess:   agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_DISABLED,
+					SliceLimits:   validHostingSliceLimits(),
+					QuotaLimits:   validHostingQuotaLimits(),
+					EnableCage:    true,
+				})
+				if err != nil {
+					return err
+				}
+				if resp.GetHomeDir() != "/home/alice" || resp.GetUserSliceUnit() != "hoist-user-alice.slice" {
+					t.Fatalf("unexpected ProvisionHostingUser response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "UpdateHostingUserLimits",
+			callNil: func() error {
+				_, err := nilSrv.UpdateHostingUserLimits(ctx, &agentv1.UpdateHostingUserLimitsRequest{
+					AccountId:   "acct_1",
+					Username:    "alice",
+					Uid:         2001,
+					SliceLimits: validHostingSliceLimits(),
+					QuotaLimits: validHostingQuotaLimits(),
+					PhpVersions: []string{"8.3"},
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.UpdateHostingUserLimits(ctx, &agentv1.UpdateHostingUserLimitsRequest{
+					AccountId:   "acct_1",
+					Username:    "alice",
+					Uid:         2001,
+					SliceLimits: validHostingSliceLimits(),
+					QuotaLimits: validHostingQuotaLimits(),
+					PhpVersions: []string{"8.3"},
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetSliceUpdated() || !resp.GetQuotaUpdated() {
+					t.Fatalf("unexpected UpdateHostingUserLimits response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "SetHostingUserSuspended",
+			callNil: func() error {
+				_, err := nilSrv.SetHostingUserSuspended(ctx, &agentv1.SetHostingUserSuspendedRequest{
+					AccountId:    "acct_1",
+					Username:     "alice",
+					Uid:          2001,
+					Suspended:    true,
+					TemplateKind: agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_BANDWIDTH_EXCEEDED_509,
+					Domains:      []string{"alice.example.com"},
+					Branding: &agentv1.HostingSuspendBranding{
+						CompanyName: "Acme Host",
+						SupportUrl:  "https://support.acme.example",
+					},
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.SetHostingUserSuspended(ctx, &agentv1.SetHostingUserSuspendedRequest{
+					AccountId:    "acct_1",
+					Username:     "alice",
+					Uid:          2001,
+					Suspended:    true,
+					TemplateKind: agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_BANDWIDTH_EXCEEDED_509,
+					Domains:      []string{"alice.example.com"},
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetSuspended() || resp.GetVhostsUpdated() != 1 {
+					t.Fatalf("unexpected SetHostingUserSuspended response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "TerminateHostingUser",
+			callNil: func() error {
+				_, err := nilSrv.TerminateHostingUser(ctx, &agentv1.TerminateHostingUserRequest{
+					AccountId:        "acct_1",
+					Username:         "alice",
+					Uid:              2001,
+					ResellerUsername: "acmehost",
+					Domains:          []string{"alice.example.com"},
+					RemoveHomeDir:    true,
+					DropValkeyAcl:    true,
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.TerminateHostingUser(ctx, &agentv1.TerminateHostingUserRequest{
+					AccountId:        "acct_1",
+					Username:         "alice",
+					Uid:              2001,
+					ResellerUsername: "acmehost",
+					Domains:          []string{"alice.example.com"},
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetTerminated() {
+					t.Fatalf("unexpected TerminateHostingUser response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "ApplyHostingDomainVhost",
+			callNil: func() error {
+				_, err := nilSrv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_PRIMARY,
+					DocrootRelpath: "public_html",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_PHP,
+					RuntimeVersion: "8.3",
+					SocketPath:     "/run/hoist-users/alice/php-8.3.sock",
+					Redirects: []*agentv1.HostingDomainRedirect{
+						{SourcePath: "/old", TargetUrl: "https://alice.example.com/new", StatusCode: 301, Enabled: true},
+					},
+					SecurityRules: []*agentv1.HostingDomainSecurityRule{
+						{Kind: "ip_deny", PathPrefix: "/admin", Value: "203.0.113.0/24", Enabled: true},
+					},
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_PRIMARY,
+					DocrootRelpath: "public_html",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_PHP,
+					RuntimeVersion: "8.3",
+					SocketPath:     "/run/hoist-users/alice/php-8.3.sock",
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetApplied() {
+					t.Fatalf("unexpected ApplyHostingDomainVhost response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "ProvisionUserDatabase",
+			callNil: func() error {
+				_, err := nilSrv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:      "acct_1",
+					Username:       "alice",
+					Engine:         agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+					DatabaseName:   "alice_wp",
+					DbUsername:     "alice_wpuser",
+					DbPassword:     "StrongPass1234!",
+					MaxConnections: 25,
+					Privileges:     []string{"ALL"},
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:      "acct_1",
+					Username:       "alice",
+					Engine:         agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+					DatabaseName:   "alice_wp",
+					DbUsername:     "alice_wpuser",
+					DbPassword:     "StrongPass1234!",
+					MaxConnections: 25,
+					Privileges:     []string{"ALL"},
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetCreated() || resp.GetDatabaseName() != "alice_wp" {
+					t.Fatalf("unexpected ProvisionUserDatabase response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "ProvisionValkeyACL",
+			callNil: func() error {
+				_, err := nilSrv.ProvisionValkeyACL(ctx, &agentv1.ProvisionValkeyACLRequest{
+					AccountId: "acct_1",
+					Username:  "alice",
+					Password:  "ValkeySecretPassword123",
+					KeyPrefix: "alice:",
+					Enabled:   true,
+					Port:      6379,
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.ProvisionValkeyACL(ctx, &agentv1.ProvisionValkeyACLRequest{
+					AccountId: "acct_1",
+					Username:  "alice",
+					Password:  "ValkeySecretPassword123",
+					KeyPrefix: "alice:",
+					Enabled:   true,
+					Port:      6379,
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetAclSaved() || resp.GetKeyPrefix() != "alice:" {
+					t.Fatalf("unexpected ProvisionValkeyACL response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "SyncLoopbackFirewall",
+			callNil: func() error {
+				_, err := nilSrv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					UidRangeMin:              2000,
+					UidRangeMax:              60000,
+					BlockedControlPlanePorts: []int32{8080, 16379, 16380},
+					AllowedSharedServicePorts: []int32{5432, 3306, 6379},
+					PortBindings: []*agentv1.LoopbackPortBinding{
+						{Uid: 2001, Username: "alice", Port: 10421, DomainId: "dom_1"},
+					},
+					BlockCloudMetadata: true,
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					UidRangeMin: 2000,
+					UidRangeMax: 60000,
+					PortBindings: []*agentv1.LoopbackPortBinding{
+						{Uid: 2001, Username: "alice", Port: 10421, DomainId: "dom_1"},
+					},
+					BlockCloudMetadata: true,
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetApplied() || resp.GetTableName() != "inet hoist_user_isolation" {
+					t.Fatalf("unexpected SyncLoopbackFirewall response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "MeasureHostingUsage",
+			callNil: func() error {
+				_, err := nilSrv.MeasureHostingUsage(ctx, &agentv1.MeasureHostingUsageRequest{
+					AccountId:      "acct_1",
+					Username:       "alice",
+					BandwidthMonth: "2027-01",
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.MeasureHostingUsage(ctx, &agentv1.MeasureHostingUsageRequest{
+					AccountId:      "acct_1",
+					Username:       "alice",
+					BandwidthMonth: "2027-01",
+				})
+				if err != nil {
+					return err
+				}
+				if len(resp.GetReports()) != 1 {
+					t.Fatalf("unexpected MeasureHostingUsage response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "RunAccountBackup",
+			callNil: func() error {
+				_, err := nilSrv.RunAccountBackup(ctx, &agentv1.RunAccountBackupRequest{
+					AccountId:     "acct_1",
+					BackupId:      "bkp_1",
+					Username:      "alice",
+					Uid:           2001,
+					Kind:          agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_FULL,
+					LocalDestPath: "/var/lib/hosting-panel/account-backups/alice/bkp_1.tar.gz.enc",
+					EncryptionKey: validBackupKey32(),
+					AadMetadata:   &agentv1.HostingBackupAAD{AccountId: "acct_1", Username: "alice"},
+					Databases: []*agentv1.BackupDatabaseSpec{
+						{
+							Engine:       agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+							DatabaseName: "alice_wp",
+							Username:     "alice_wpuser",
+						},
+					},
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.RunAccountBackup(ctx, &agentv1.RunAccountBackupRequest{
+					AccountId:     "acct_1",
+					BackupId:      "bkp_1",
+					Username:      "alice",
+					Uid:           2001,
+					Kind:          agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_FULL,
+					LocalDestPath: "/var/lib/hosting-panel/account-backups/alice/bkp_1.tar.gz.enc",
+					EncryptionKey: validBackupKey32(),
+					AadMetadata:   &agentv1.HostingBackupAAD{AccountId: "acct_1", Username: "alice"},
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetEncrypted() || resp.GetAadUsed() != "account:acct_1:alice" {
+					t.Fatalf("unexpected RunAccountBackup response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "RestoreAccountBackup",
+			callNil: func() error {
+				_, err := nilSrv.RestoreAccountBackup(ctx, &agentv1.RestoreAccountBackupRequest{
+					AccountId:      "acct_1",
+					BackupId:       "bkp_1",
+					Username:       "alice",
+					Uid:            2001,
+					Gid:            2001,
+					Kind:           agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_FULL,
+					StoragePath:    "/var/lib/hosting-panel/account-backups/alice/bkp_1.tar.gz.enc",
+					EncryptionKey:  validBackupKey32(),
+					AadMetadata:    &agentv1.HostingBackupAAD{AccountId: "acct_1", Username: "alice"},
+					ExpectedSha256: validSHA256,
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.RestoreAccountBackup(ctx, &agentv1.RestoreAccountBackupRequest{
+					AccountId:      "acct_1",
+					BackupId:       "bkp_1",
+					Username:       "alice",
+					Uid:            2001,
+					Gid:            2001,
+					Kind:           agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_FULL,
+					StoragePath:    "/var/lib/hosting-panel/account-backups/alice/bkp_1.tar.gz.enc",
+					EncryptionKey:  validBackupKey32(),
+					AadMetadata:    &agentv1.HostingBackupAAD{AccountId: "acct_1", Username: "alice"},
+					ExpectedSha256: validSHA256,
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetRestored() {
+					t.Fatalf("unexpected RestoreAccountBackup response: %+v", resp)
+				}
+				return nil
+			},
+		},
+	}
+
+	for _, vc := range validCalls {
+		t.Run("nil_backend_"+vc.name, func(t *testing.T) {
+			err := vc.callNil()
+			if status.Code(err) != codes.Unimplemented {
+				t.Fatalf("expected codes.Unimplemented when Hosting is nil for %s, got %v (%v)", vc.name, status.Code(err), err)
+			}
+		})
+		t.Run("wired_backend_"+vc.name, func(t *testing.T) {
+			if err := vc.callWired(); err != nil {
+				t.Fatalf("expected nil error for valid %s call, got %v", vc.name, err)
+			}
+		})
+	}
+	if calls := hostingFake.calls.Load(); calls != int64(len(validCalls)) {
+		t.Fatalf("expected %d HostingOps backend invocations for valid requests, got %d", len(validCalls), calls)
+	}
+}

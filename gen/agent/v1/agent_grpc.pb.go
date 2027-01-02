@@ -67,6 +67,17 @@ const (
 	NodeAgentService_UnbanIP_FullMethodName                  = "/agent.v1.NodeAgentService/UnbanIP"
 	NodeAgentService_ListHostServices_FullMethodName         = "/agent.v1.NodeAgentService/ListHostServices"
 	NodeAgentService_ManageHostService_FullMethodName        = "/agent.v1.NodeAgentService/ManageHostService"
+	NodeAgentService_ProvisionHostingUser_FullMethodName     = "/agent.v1.NodeAgentService/ProvisionHostingUser"
+	NodeAgentService_UpdateHostingUserLimits_FullMethodName  = "/agent.v1.NodeAgentService/UpdateHostingUserLimits"
+	NodeAgentService_SetHostingUserSuspended_FullMethodName  = "/agent.v1.NodeAgentService/SetHostingUserSuspended"
+	NodeAgentService_TerminateHostingUser_FullMethodName     = "/agent.v1.NodeAgentService/TerminateHostingUser"
+	NodeAgentService_ApplyHostingDomainVhost_FullMethodName  = "/agent.v1.NodeAgentService/ApplyHostingDomainVhost"
+	NodeAgentService_ProvisionUserDatabase_FullMethodName    = "/agent.v1.NodeAgentService/ProvisionUserDatabase"
+	NodeAgentService_ProvisionValkeyACL_FullMethodName       = "/agent.v1.NodeAgentService/ProvisionValkeyACL"
+	NodeAgentService_SyncLoopbackFirewall_FullMethodName     = "/agent.v1.NodeAgentService/SyncLoopbackFirewall"
+	NodeAgentService_MeasureHostingUsage_FullMethodName      = "/agent.v1.NodeAgentService/MeasureHostingUsage"
+	NodeAgentService_RunAccountBackup_FullMethodName         = "/agent.v1.NodeAgentService/RunAccountBackup"
+	NodeAgentService_RestoreAccountBackup_FullMethodName     = "/agent.v1.NodeAgentService/RestoreAccountBackup"
 )
 
 // NodeAgentServiceClient is the client API for NodeAgentService service.
@@ -128,6 +139,18 @@ type NodeAgentServiceClient interface {
 	UnbanIP(ctx context.Context, in *UnbanIPRequest, opts ...grpc.CallOption) (*UnbanIPResponse, error)
 	ListHostServices(ctx context.Context, in *ListHostServicesRequest, opts ...grpc.CallOption) (*ListHostServicesResponse, error)
 	ManageHostService(ctx context.Context, in *ManageHostServiceRequest, opts ...grpc.CallOption) (*ManageHostServiceResponse, error)
+	// --- cPanel/WHM Hosting User, Cage, Quota, Valkey ACL & Loopback Firewall RPCs (48-58) ---
+	ProvisionHostingUser(ctx context.Context, in *ProvisionHostingUserRequest, opts ...grpc.CallOption) (*ProvisionHostingUserResponse, error)
+	UpdateHostingUserLimits(ctx context.Context, in *UpdateHostingUserLimitsRequest, opts ...grpc.CallOption) (*UpdateHostingUserLimitsResponse, error)
+	SetHostingUserSuspended(ctx context.Context, in *SetHostingUserSuspendedRequest, opts ...grpc.CallOption) (*SetHostingUserSuspendedResponse, error)
+	TerminateHostingUser(ctx context.Context, in *TerminateHostingUserRequest, opts ...grpc.CallOption) (*TerminateHostingUserResponse, error)
+	ApplyHostingDomainVhost(ctx context.Context, in *ApplyHostingDomainVhostRequest, opts ...grpc.CallOption) (*ApplyHostingDomainVhostResponse, error)
+	ProvisionUserDatabase(ctx context.Context, in *ProvisionUserDatabaseRequest, opts ...grpc.CallOption) (*ProvisionUserDatabaseResponse, error)
+	ProvisionValkeyACL(ctx context.Context, in *ProvisionValkeyACLRequest, opts ...grpc.CallOption) (*ProvisionValkeyACLResponse, error)
+	SyncLoopbackFirewall(ctx context.Context, in *SyncLoopbackFirewallRequest, opts ...grpc.CallOption) (*SyncLoopbackFirewallResponse, error)
+	MeasureHostingUsage(ctx context.Context, in *MeasureHostingUsageRequest, opts ...grpc.CallOption) (*MeasureHostingUsageResponse, error)
+	RunAccountBackup(ctx context.Context, in *RunAccountBackupRequest, opts ...grpc.CallOption) (*RunAccountBackupResponse, error)
+	RestoreAccountBackup(ctx context.Context, in *RestoreAccountBackupRequest, opts ...grpc.CallOption) (*RestoreAccountBackupResponse, error)
 }
 
 type nodeAgentServiceClient struct {
@@ -639,6 +662,116 @@ func (c *nodeAgentServiceClient) ManageHostService(ctx context.Context, in *Mana
 	return out, nil
 }
 
+func (c *nodeAgentServiceClient) ProvisionHostingUser(ctx context.Context, in *ProvisionHostingUserRequest, opts ...grpc.CallOption) (*ProvisionHostingUserResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProvisionHostingUserResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ProvisionHostingUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) UpdateHostingUserLimits(ctx context.Context, in *UpdateHostingUserLimitsRequest, opts ...grpc.CallOption) (*UpdateHostingUserLimitsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateHostingUserLimitsResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_UpdateHostingUserLimits_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) SetHostingUserSuspended(ctx context.Context, in *SetHostingUserSuspendedRequest, opts ...grpc.CallOption) (*SetHostingUserSuspendedResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SetHostingUserSuspendedResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_SetHostingUserSuspended_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) TerminateHostingUser(ctx context.Context, in *TerminateHostingUserRequest, opts ...grpc.CallOption) (*TerminateHostingUserResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TerminateHostingUserResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_TerminateHostingUser_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ApplyHostingDomainVhost(ctx context.Context, in *ApplyHostingDomainVhostRequest, opts ...grpc.CallOption) (*ApplyHostingDomainVhostResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ApplyHostingDomainVhostResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ApplyHostingDomainVhost_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ProvisionUserDatabase(ctx context.Context, in *ProvisionUserDatabaseRequest, opts ...grpc.CallOption) (*ProvisionUserDatabaseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProvisionUserDatabaseResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ProvisionUserDatabase_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ProvisionValkeyACL(ctx context.Context, in *ProvisionValkeyACLRequest, opts ...grpc.CallOption) (*ProvisionValkeyACLResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ProvisionValkeyACLResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ProvisionValkeyACL_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) SyncLoopbackFirewall(ctx context.Context, in *SyncLoopbackFirewallRequest, opts ...grpc.CallOption) (*SyncLoopbackFirewallResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SyncLoopbackFirewallResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_SyncLoopbackFirewall_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) MeasureHostingUsage(ctx context.Context, in *MeasureHostingUsageRequest, opts ...grpc.CallOption) (*MeasureHostingUsageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MeasureHostingUsageResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_MeasureHostingUsage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) RunAccountBackup(ctx context.Context, in *RunAccountBackupRequest, opts ...grpc.CallOption) (*RunAccountBackupResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RunAccountBackupResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_RunAccountBackup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) RestoreAccountBackup(ctx context.Context, in *RestoreAccountBackupRequest, opts ...grpc.CallOption) (*RestoreAccountBackupResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestoreAccountBackupResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_RestoreAccountBackup_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NodeAgentServiceServer is the server API for NodeAgentService service.
 // All implementations must embed UnimplementedNodeAgentServiceServer
 // for forward compatibility.
@@ -698,6 +831,18 @@ type NodeAgentServiceServer interface {
 	UnbanIP(context.Context, *UnbanIPRequest) (*UnbanIPResponse, error)
 	ListHostServices(context.Context, *ListHostServicesRequest) (*ListHostServicesResponse, error)
 	ManageHostService(context.Context, *ManageHostServiceRequest) (*ManageHostServiceResponse, error)
+	// --- cPanel/WHM Hosting User, Cage, Quota, Valkey ACL & Loopback Firewall RPCs (48-58) ---
+	ProvisionHostingUser(context.Context, *ProvisionHostingUserRequest) (*ProvisionHostingUserResponse, error)
+	UpdateHostingUserLimits(context.Context, *UpdateHostingUserLimitsRequest) (*UpdateHostingUserLimitsResponse, error)
+	SetHostingUserSuspended(context.Context, *SetHostingUserSuspendedRequest) (*SetHostingUserSuspendedResponse, error)
+	TerminateHostingUser(context.Context, *TerminateHostingUserRequest) (*TerminateHostingUserResponse, error)
+	ApplyHostingDomainVhost(context.Context, *ApplyHostingDomainVhostRequest) (*ApplyHostingDomainVhostResponse, error)
+	ProvisionUserDatabase(context.Context, *ProvisionUserDatabaseRequest) (*ProvisionUserDatabaseResponse, error)
+	ProvisionValkeyACL(context.Context, *ProvisionValkeyACLRequest) (*ProvisionValkeyACLResponse, error)
+	SyncLoopbackFirewall(context.Context, *SyncLoopbackFirewallRequest) (*SyncLoopbackFirewallResponse, error)
+	MeasureHostingUsage(context.Context, *MeasureHostingUsageRequest) (*MeasureHostingUsageResponse, error)
+	RunAccountBackup(context.Context, *RunAccountBackupRequest) (*RunAccountBackupResponse, error)
+	RestoreAccountBackup(context.Context, *RestoreAccountBackupRequest) (*RestoreAccountBackupResponse, error)
 	mustEmbedUnimplementedNodeAgentServiceServer()
 }
 
@@ -851,6 +996,39 @@ func (UnimplementedNodeAgentServiceServer) ListHostServices(context.Context, *Li
 }
 func (UnimplementedNodeAgentServiceServer) ManageHostService(context.Context, *ManageHostServiceRequest) (*ManageHostServiceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ManageHostService not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ProvisionHostingUser(context.Context, *ProvisionHostingUserRequest) (*ProvisionHostingUserResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ProvisionHostingUser not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) UpdateHostingUserLimits(context.Context, *UpdateHostingUserLimitsRequest) (*UpdateHostingUserLimitsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method UpdateHostingUserLimits not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) SetHostingUserSuspended(context.Context, *SetHostingUserSuspendedRequest) (*SetHostingUserSuspendedResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetHostingUserSuspended not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) TerminateHostingUser(context.Context, *TerminateHostingUserRequest) (*TerminateHostingUserResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method TerminateHostingUser not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ApplyHostingDomainVhost(context.Context, *ApplyHostingDomainVhostRequest) (*ApplyHostingDomainVhostResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ApplyHostingDomainVhost not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ProvisionUserDatabase(context.Context, *ProvisionUserDatabaseRequest) (*ProvisionUserDatabaseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ProvisionUserDatabase not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ProvisionValkeyACL(context.Context, *ProvisionValkeyACLRequest) (*ProvisionValkeyACLResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ProvisionValkeyACL not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) SyncLoopbackFirewall(context.Context, *SyncLoopbackFirewallRequest) (*SyncLoopbackFirewallResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncLoopbackFirewall not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) MeasureHostingUsage(context.Context, *MeasureHostingUsageRequest) (*MeasureHostingUsageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MeasureHostingUsage not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) RunAccountBackup(context.Context, *RunAccountBackupRequest) (*RunAccountBackupResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RunAccountBackup not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) RestoreAccountBackup(context.Context, *RestoreAccountBackupRequest) (*RestoreAccountBackupResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestoreAccountBackup not implemented")
 }
 func (UnimplementedNodeAgentServiceServer) mustEmbedUnimplementedNodeAgentServiceServer() {}
 func (UnimplementedNodeAgentServiceServer) testEmbeddedByValue()                          {}
@@ -1712,6 +1890,204 @@ func _NodeAgentService_ManageHostService_Handler(srv interface{}, ctx context.Co
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeAgentService_ProvisionHostingUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProvisionHostingUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ProvisionHostingUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ProvisionHostingUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ProvisionHostingUser(ctx, req.(*ProvisionHostingUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_UpdateHostingUserLimits_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateHostingUserLimitsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).UpdateHostingUserLimits(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_UpdateHostingUserLimits_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).UpdateHostingUserLimits(ctx, req.(*UpdateHostingUserLimitsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_SetHostingUserSuspended_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetHostingUserSuspendedRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).SetHostingUserSuspended(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_SetHostingUserSuspended_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).SetHostingUserSuspended(ctx, req.(*SetHostingUserSuspendedRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_TerminateHostingUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TerminateHostingUserRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).TerminateHostingUser(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_TerminateHostingUser_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).TerminateHostingUser(ctx, req.(*TerminateHostingUserRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ApplyHostingDomainVhost_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplyHostingDomainVhostRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ApplyHostingDomainVhost(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ApplyHostingDomainVhost_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ApplyHostingDomainVhost(ctx, req.(*ApplyHostingDomainVhostRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ProvisionUserDatabase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProvisionUserDatabaseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ProvisionUserDatabase(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ProvisionUserDatabase_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ProvisionUserDatabase(ctx, req.(*ProvisionUserDatabaseRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ProvisionValkeyACL_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ProvisionValkeyACLRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ProvisionValkeyACL(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ProvisionValkeyACL_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ProvisionValkeyACL(ctx, req.(*ProvisionValkeyACLRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_SyncLoopbackFirewall_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SyncLoopbackFirewallRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).SyncLoopbackFirewall(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_SyncLoopbackFirewall_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).SyncLoopbackFirewall(ctx, req.(*SyncLoopbackFirewallRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_MeasureHostingUsage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MeasureHostingUsageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).MeasureHostingUsage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_MeasureHostingUsage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).MeasureHostingUsage(ctx, req.(*MeasureHostingUsageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_RunAccountBackup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RunAccountBackupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).RunAccountBackup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_RunAccountBackup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).RunAccountBackup(ctx, req.(*RunAccountBackupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_RestoreAccountBackup_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestoreAccountBackupRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).RestoreAccountBackup(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_RestoreAccountBackup_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).RestoreAccountBackup(ctx, req.(*RestoreAccountBackupRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NodeAgentService_ServiceDesc is the grpc.ServiceDesc for NodeAgentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1898,6 +2274,50 @@ var NodeAgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ManageHostService",
 			Handler:    _NodeAgentService_ManageHostService_Handler,
+		},
+		{
+			MethodName: "ProvisionHostingUser",
+			Handler:    _NodeAgentService_ProvisionHostingUser_Handler,
+		},
+		{
+			MethodName: "UpdateHostingUserLimits",
+			Handler:    _NodeAgentService_UpdateHostingUserLimits_Handler,
+		},
+		{
+			MethodName: "SetHostingUserSuspended",
+			Handler:    _NodeAgentService_SetHostingUserSuspended_Handler,
+		},
+		{
+			MethodName: "TerminateHostingUser",
+			Handler:    _NodeAgentService_TerminateHostingUser_Handler,
+		},
+		{
+			MethodName: "ApplyHostingDomainVhost",
+			Handler:    _NodeAgentService_ApplyHostingDomainVhost_Handler,
+		},
+		{
+			MethodName: "ProvisionUserDatabase",
+			Handler:    _NodeAgentService_ProvisionUserDatabase_Handler,
+		},
+		{
+			MethodName: "ProvisionValkeyACL",
+			Handler:    _NodeAgentService_ProvisionValkeyACL_Handler,
+		},
+		{
+			MethodName: "SyncLoopbackFirewall",
+			Handler:    _NodeAgentService_SyncLoopbackFirewall_Handler,
+		},
+		{
+			MethodName: "MeasureHostingUsage",
+			Handler:    _NodeAgentService_MeasureHostingUsage_Handler,
+		},
+		{
+			MethodName: "RunAccountBackup",
+			Handler:    _NodeAgentService_RunAccountBackup_Handler,
+		},
+		{
+			MethodName: "RestoreAccountBackup",
+			Handler:    _NodeAgentService_RestoreAccountBackup_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{
