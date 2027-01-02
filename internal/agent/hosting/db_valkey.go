@@ -111,6 +111,65 @@ func (m *Manager) ProvisionUserDatabase(ctx context.Context, req *agentv1.Provis
 	if err != nil {
 		return nil, err
 	}
+
+	host := strings.TrimSpace(req.GetHost())
+	port := req.GetPort()
+	if host != "" {
+		if err := validateSafeHostString(host); err != nil {
+			return nil, err
+		}
+	}
+	if port < 0 || port > 65535 {
+		return nil, fmt.Errorf("%w: invalid port %d", ErrInvalidInput, port)
+	}
+	resolvedHost, resolvedPort := m.resolveDBHostPort(engine, host, port)
+
+	// Mode 1: Drop database user/role only (drop_user == true && database_name == "").
+	if req.GetDropUser() && strings.TrimSpace(req.GetDatabaseName()) == "" {
+		if req.GetDrop() || req.GetRevokePrivileges() {
+			return nil, fmt.Errorf("%w: drop_user without database_name cannot be combined with drop or revoke_privileges", ErrInvalidInput)
+		}
+		dbUser := req.GetDbUsername()
+		if err := ValidateUserDBIdentifier(username, dbUser); err != nil {
+			return nil, fmt.Errorf("db_username: %w", err)
+		}
+		if err := m.dropUserDatabaseUserOn(ctx, engine, resolvedHost, resolvedPort, username, dbUser); err != nil {
+			return nil, err
+		}
+		return &agentv1.ProvisionUserDatabaseResponse{
+			DbUsername: dbUser,
+			Engine:     req.GetEngine(),
+			Host:       resolvedHost,
+			Port:       resolvedPort,
+			Dropped:    true,
+		}, nil
+	}
+
+	// Mode 2: Revoke privileges held by db_username on database_name.
+	if req.GetRevokePrivileges() {
+		if req.GetDrop() || req.GetDropUser() {
+			return nil, fmt.Errorf("%w: revoke_privileges cannot be combined with drop or drop_user", ErrInvalidInput)
+		}
+		dbName := req.GetDatabaseName()
+		if err := ValidateUserDBIdentifier(username, dbName); err != nil {
+			return nil, fmt.Errorf("database_name: %w", err)
+		}
+		dbUser := req.GetDbUsername()
+		if err := ValidateUserDBIdentifier(username, dbUser); err != nil {
+			return nil, fmt.Errorf("db_username: %w", err)
+		}
+		if err := m.revokeUserDatabasePrivilegesOn(ctx, engine, resolvedHost, resolvedPort, username, dbName, dbUser); err != nil {
+			return nil, err
+		}
+		return &agentv1.ProvisionUserDatabaseResponse{
+			DatabaseName: dbName,
+			DbUsername:   dbUser,
+			Engine:       req.GetEngine(),
+			Host:         resolvedHost,
+			Port:         resolvedPort,
+		}, nil
+	}
+
 	dbName := req.GetDatabaseName()
 	if err := ValidateUserDBIdentifier(username, dbName); err != nil {
 		return nil, fmt.Errorf("database_name: %w", err)
@@ -145,32 +204,11 @@ func (m *Manager) ProvisionUserDatabase(ctx context.Context, req *agentv1.Provis
 		return nil, err
 	}
 
-	host := strings.TrimSpace(req.GetHost())
-	port := req.GetPort()
-	if host != "" {
-		if err := validateSafeHostString(host); err != nil {
-			return nil, err
-		}
-	}
-	if port < 0 || port > 65535 {
-		return nil, fmt.Errorf("%w: invalid port %d", ErrInvalidInput, port)
-	}
+	host = resolvedHost
+	port = resolvedPort
 
 	switch engine {
 	case ops.DBEnginePostgres:
-		if host == "" {
-			host = m.DBConfig.PostgresHost
-			if host == "" {
-				host = DefaultPostgresHost
-			}
-		}
-		if port == 0 {
-			if m.DBConfig.PostgresPort > 0 {
-				port = int32(m.DBConfig.PostgresPort)
-			} else {
-				port = DefaultPostgresPort
-			}
-		}
 		if req.GetDrop() {
 			if err := m.dropUserPostgresDB(ctx, host, port, dbName, dbUser, req.GetDropUser()); err != nil {
 				return nil, sanitizeSecretError(err, dbPass, m.DBConfig.PostgresPassword)
@@ -190,19 +228,6 @@ func (m *Manager) ProvisionUserDatabase(ctx context.Context, req *agentv1.Provis
 		}
 
 	case ops.DBEngineMySQL, ops.DBEngineMariaDB:
-		if host == "" {
-			host = m.DBConfig.MySQLHost
-			if host == "" {
-				host = DefaultMySQLHost
-			}
-		}
-		if port == 0 {
-			if m.DBConfig.MySQLPort > 0 {
-				port = int32(m.DBConfig.MySQLPort)
-			} else {
-				port = DefaultMySQLPort
-			}
-		}
 		if req.GetDrop() {
 			if err := m.dropUserMySQLDB(ctx, host, port, dbName, dbUser, req.GetDropUser()); err != nil {
 				return nil, sanitizeSecretError(err, dbPass, m.DBConfig.MySQLPassword)
@@ -231,6 +256,40 @@ func (m *Manager) ProvisionUserDatabase(ctx context.Context, req *agentv1.Provis
 		MaxConnections: maxConns,
 		Created:        true,
 	}, nil
+}
+
+func (m *Manager) resolveDBHostPort(engine ops.DBEngine, host string, port int32) (string, int32) {
+	switch engine {
+	case ops.DBEnginePostgres:
+		if host == "" {
+			host = m.DBConfig.PostgresHost
+			if host == "" {
+				host = DefaultPostgresHost
+			}
+		}
+		if port == 0 {
+			if m.DBConfig.PostgresPort > 0 {
+				port = int32(m.DBConfig.PostgresPort)
+			} else {
+				port = DefaultPostgresPort
+			}
+		}
+	case ops.DBEngineMySQL, ops.DBEngineMariaDB:
+		if host == "" {
+			host = m.DBConfig.MySQLHost
+			if host == "" {
+				host = DefaultMySQLHost
+			}
+		}
+		if port == 0 {
+			if m.DBConfig.MySQLPort > 0 {
+				port = int32(m.DBConfig.MySQLPort)
+			} else {
+				port = DefaultMySQLPort
+			}
+		}
+	}
+	return host, port
 }
 
 func (m *Manager) provisionUserPostgresDB(ctx context.Context, host string, port int32, dbName, dbUser, password string, maxConns int32, privs []string) error {
@@ -409,6 +468,11 @@ func (m *Manager) dropUserMySQLDB(ctx context.Context, host string, port int32, 
 
 // RevokeUserDatabasePrivileges revokes all privileges held by `<username>_*` dbUser on `<username>_*` dbName.
 func (m *Manager) RevokeUserDatabasePrivileges(ctx context.Context, engine ops.DBEngine, username, dbName, dbUser string) error {
+	host, port := m.resolveDBHostPort(engine, "", 0)
+	return m.revokeUserDatabasePrivilegesOn(ctx, engine, host, port, username, dbName, dbUser)
+}
+
+func (m *Manager) revokeUserDatabasePrivilegesOn(ctx context.Context, engine ops.DBEngine, host string, port int32, username, dbName, dbUser string) error {
 	if err := ValidateUsername(username); err != nil {
 		return err
 	}
@@ -424,14 +488,6 @@ func (m *Manager) RevokeUserDatabasePrivileges(ctx context.Context, engine ops.D
 
 	switch engine {
 	case ops.DBEnginePostgres:
-		host := m.DBConfig.PostgresHost
-		if host == "" {
-			host = DefaultPostgresHost
-		}
-		port := int32(m.DBConfig.PostgresPort)
-		if port <= 0 {
-			port = DefaultPostgresPort
-		}
 		dbSQL := fmt.Sprintf("REVOKE ALL ON DATABASE %q FROM %q;\n", dbName, dbUser)
 		if err := m.runPsql(ctx, host, port, "postgres", dbSQL); err != nil {
 			return sanitizeSecretError(fmt.Errorf("postgres revoke database privileges: %w", err), m.DBConfig.PostgresPassword)
@@ -450,14 +506,6 @@ func (m *Manager) RevokeUserDatabasePrivileges(ctx context.Context, engine ops.D
 		return nil
 
 	case ops.DBEngineMySQL, ops.DBEngineMariaDB:
-		host := m.DBConfig.MySQLHost
-		if host == "" {
-			host = DefaultMySQLHost
-		}
-		port := int32(m.DBConfig.MySQLPort)
-		if port <= 0 {
-			port = DefaultMySQLPort
-		}
 		userHost := strings.TrimSpace(m.DBConfig.MySQLUserHost)
 		if userHost == "" {
 			userHost = "localhost"
@@ -483,6 +531,11 @@ func (m *Manager) RevokeUserDatabasePrivileges(ctx context.Context, engine ops.D
 
 // DropUserDatabaseUser drops a `<username>_*` database role/user on the host database server.
 func (m *Manager) DropUserDatabaseUser(ctx context.Context, engine ops.DBEngine, username, dbUser string) error {
+	host, port := m.resolveDBHostPort(engine, "", 0)
+	return m.dropUserDatabaseUserOn(ctx, engine, host, port, username, dbUser)
+}
+
+func (m *Manager) dropUserDatabaseUserOn(ctx context.Context, engine ops.DBEngine, host string, port int32, username, dbUser string) error {
 	if err := ValidateUsername(username); err != nil {
 		return err
 	}
@@ -495,15 +548,6 @@ func (m *Manager) DropUserDatabaseUser(ctx context.Context, engine ops.DBEngine,
 
 	switch engine {
 	case ops.DBEnginePostgres:
-		host := m.DBConfig.PostgresHost
-		if host == "" {
-			host = DefaultPostgresHost
-		}
-		port := int32(m.DBConfig.PostgresPort)
-		if port <= 0 {
-			port = DefaultPostgresPort
-		}
-
 		// Step 1: Discover all <username>_% databases so we can reassign/drop owned objects
 		// and revoke database grants before DROP ROLE (preventing PG dependency errors).
 		discoverSQL := fmt.Sprintf(
@@ -576,14 +620,6 @@ func (m *Manager) DropUserDatabaseUser(ctx context.Context, engine ops.DBEngine,
 		return nil
 
 	case ops.DBEngineMySQL, ops.DBEngineMariaDB:
-		host := m.DBConfig.MySQLHost
-		if host == "" {
-			host = DefaultMySQLHost
-		}
-		port := int32(m.DBConfig.MySQLPort)
-		if port <= 0 {
-			port = DefaultMySQLPort
-		}
 		userHost := strings.TrimSpace(m.DBConfig.MySQLUserHost)
 		if userHost == "" {
 			userHost = "localhost"

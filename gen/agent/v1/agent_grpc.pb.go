@@ -78,6 +78,10 @@ const (
 	NodeAgentService_MeasureHostingUsage_FullMethodName      = "/agent.v1.NodeAgentService/MeasureHostingUsage"
 	NodeAgentService_RunAccountBackup_FullMethodName         = "/agent.v1.NodeAgentService/RunAccountBackup"
 	NodeAgentService_RestoreAccountBackup_FullMethodName     = "/agent.v1.NodeAgentService/RestoreAccountBackup"
+	NodeAgentService_ManageHostingFTPAccount_FullMethodName  = "/agent.v1.NodeAgentService/ManageHostingFTPAccount"
+	NodeAgentService_ManageHostingCronJob_FullMethodName     = "/agent.v1.NodeAgentService/ManageHostingCronJob"
+	NodeAgentService_ManageHostingFiles_FullMethodName       = "/agent.v1.NodeAgentService/ManageHostingFiles"
+	NodeAgentService_StreamAccountBackup_FullMethodName      = "/agent.v1.NodeAgentService/StreamAccountBackup"
 )
 
 // NodeAgentServiceClient is the client API for NodeAgentService service.
@@ -139,7 +143,7 @@ type NodeAgentServiceClient interface {
 	UnbanIP(ctx context.Context, in *UnbanIPRequest, opts ...grpc.CallOption) (*UnbanIPResponse, error)
 	ListHostServices(ctx context.Context, in *ListHostServicesRequest, opts ...grpc.CallOption) (*ListHostServicesResponse, error)
 	ManageHostService(ctx context.Context, in *ManageHostServiceRequest, opts ...grpc.CallOption) (*ManageHostServiceResponse, error)
-	// --- cPanel/WHM Hosting User, Cage, Quota, Valkey ACL & Loopback Firewall RPCs (48-58) ---
+	// --- cPanel/WHM Hosting User, Cage, Quota, Valkey ACL & Loopback Firewall RPCs (48-62) ---
 	ProvisionHostingUser(ctx context.Context, in *ProvisionHostingUserRequest, opts ...grpc.CallOption) (*ProvisionHostingUserResponse, error)
 	UpdateHostingUserLimits(ctx context.Context, in *UpdateHostingUserLimitsRequest, opts ...grpc.CallOption) (*UpdateHostingUserLimitsResponse, error)
 	SetHostingUserSuspended(ctx context.Context, in *SetHostingUserSuspendedRequest, opts ...grpc.CallOption) (*SetHostingUserSuspendedResponse, error)
@@ -151,6 +155,10 @@ type NodeAgentServiceClient interface {
 	MeasureHostingUsage(ctx context.Context, in *MeasureHostingUsageRequest, opts ...grpc.CallOption) (*MeasureHostingUsageResponse, error)
 	RunAccountBackup(ctx context.Context, in *RunAccountBackupRequest, opts ...grpc.CallOption) (*RunAccountBackupResponse, error)
 	RestoreAccountBackup(ctx context.Context, in *RestoreAccountBackupRequest, opts ...grpc.CallOption) (*RestoreAccountBackupResponse, error)
+	ManageHostingFTPAccount(ctx context.Context, in *ManageHostingFTPAccountRequest, opts ...grpc.CallOption) (*ManageHostingFTPAccountResponse, error)
+	ManageHostingCronJob(ctx context.Context, in *ManageHostingCronJobRequest, opts ...grpc.CallOption) (*ManageHostingCronJobResponse, error)
+	ManageHostingFiles(ctx context.Context, in *ManageHostingFilesRequest, opts ...grpc.CallOption) (*ManageHostingFilesResponse, error)
+	StreamAccountBackup(ctx context.Context, in *StreamAccountBackupRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamAccountBackupChunk], error)
 }
 
 type nodeAgentServiceClient struct {
@@ -772,6 +780,55 @@ func (c *nodeAgentServiceClient) RestoreAccountBackup(ctx context.Context, in *R
 	return out, nil
 }
 
+func (c *nodeAgentServiceClient) ManageHostingFTPAccount(ctx context.Context, in *ManageHostingFTPAccountRequest, opts ...grpc.CallOption) (*ManageHostingFTPAccountResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ManageHostingFTPAccountResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ManageHostingFTPAccount_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ManageHostingCronJob(ctx context.Context, in *ManageHostingCronJobRequest, opts ...grpc.CallOption) (*ManageHostingCronJobResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ManageHostingCronJobResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ManageHostingCronJob_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) ManageHostingFiles(ctx context.Context, in *ManageHostingFilesRequest, opts ...grpc.CallOption) (*ManageHostingFilesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ManageHostingFilesResponse)
+	err := c.cc.Invoke(ctx, NodeAgentService_ManageHostingFiles_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *nodeAgentServiceClient) StreamAccountBackup(ctx context.Context, in *StreamAccountBackupRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamAccountBackupChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &NodeAgentService_ServiceDesc.Streams[3], NodeAgentService_StreamAccountBackup_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[StreamAccountBackupRequest, StreamAccountBackupChunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeAgentService_StreamAccountBackupClient = grpc.ServerStreamingClient[StreamAccountBackupChunk]
+
 // NodeAgentServiceServer is the server API for NodeAgentService service.
 // All implementations must embed UnimplementedNodeAgentServiceServer
 // for forward compatibility.
@@ -831,7 +888,7 @@ type NodeAgentServiceServer interface {
 	UnbanIP(context.Context, *UnbanIPRequest) (*UnbanIPResponse, error)
 	ListHostServices(context.Context, *ListHostServicesRequest) (*ListHostServicesResponse, error)
 	ManageHostService(context.Context, *ManageHostServiceRequest) (*ManageHostServiceResponse, error)
-	// --- cPanel/WHM Hosting User, Cage, Quota, Valkey ACL & Loopback Firewall RPCs (48-58) ---
+	// --- cPanel/WHM Hosting User, Cage, Quota, Valkey ACL & Loopback Firewall RPCs (48-62) ---
 	ProvisionHostingUser(context.Context, *ProvisionHostingUserRequest) (*ProvisionHostingUserResponse, error)
 	UpdateHostingUserLimits(context.Context, *UpdateHostingUserLimitsRequest) (*UpdateHostingUserLimitsResponse, error)
 	SetHostingUserSuspended(context.Context, *SetHostingUserSuspendedRequest) (*SetHostingUserSuspendedResponse, error)
@@ -843,6 +900,10 @@ type NodeAgentServiceServer interface {
 	MeasureHostingUsage(context.Context, *MeasureHostingUsageRequest) (*MeasureHostingUsageResponse, error)
 	RunAccountBackup(context.Context, *RunAccountBackupRequest) (*RunAccountBackupResponse, error)
 	RestoreAccountBackup(context.Context, *RestoreAccountBackupRequest) (*RestoreAccountBackupResponse, error)
+	ManageHostingFTPAccount(context.Context, *ManageHostingFTPAccountRequest) (*ManageHostingFTPAccountResponse, error)
+	ManageHostingCronJob(context.Context, *ManageHostingCronJobRequest) (*ManageHostingCronJobResponse, error)
+	ManageHostingFiles(context.Context, *ManageHostingFilesRequest) (*ManageHostingFilesResponse, error)
+	StreamAccountBackup(*StreamAccountBackupRequest, grpc.ServerStreamingServer[StreamAccountBackupChunk]) error
 	mustEmbedUnimplementedNodeAgentServiceServer()
 }
 
@@ -1029,6 +1090,18 @@ func (UnimplementedNodeAgentServiceServer) RunAccountBackup(context.Context, *Ru
 }
 func (UnimplementedNodeAgentServiceServer) RestoreAccountBackup(context.Context, *RestoreAccountBackupRequest) (*RestoreAccountBackupResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RestoreAccountBackup not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ManageHostingFTPAccount(context.Context, *ManageHostingFTPAccountRequest) (*ManageHostingFTPAccountResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ManageHostingFTPAccount not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ManageHostingCronJob(context.Context, *ManageHostingCronJobRequest) (*ManageHostingCronJobResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ManageHostingCronJob not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) ManageHostingFiles(context.Context, *ManageHostingFilesRequest) (*ManageHostingFilesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ManageHostingFiles not implemented")
+}
+func (UnimplementedNodeAgentServiceServer) StreamAccountBackup(*StreamAccountBackupRequest, grpc.ServerStreamingServer[StreamAccountBackupChunk]) error {
+	return status.Error(codes.Unimplemented, "method StreamAccountBackup not implemented")
 }
 func (UnimplementedNodeAgentServiceServer) mustEmbedUnimplementedNodeAgentServiceServer() {}
 func (UnimplementedNodeAgentServiceServer) testEmbeddedByValue()                          {}
@@ -2088,6 +2161,71 @@ func _NodeAgentService_RestoreAccountBackup_Handler(srv interface{}, ctx context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NodeAgentService_ManageHostingFTPAccount_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ManageHostingFTPAccountRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ManageHostingFTPAccount(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ManageHostingFTPAccount_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ManageHostingFTPAccount(ctx, req.(*ManageHostingFTPAccountRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ManageHostingCronJob_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ManageHostingCronJobRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ManageHostingCronJob(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ManageHostingCronJob_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ManageHostingCronJob(ctx, req.(*ManageHostingCronJobRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_ManageHostingFiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ManageHostingFilesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NodeAgentServiceServer).ManageHostingFiles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NodeAgentService_ManageHostingFiles_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NodeAgentServiceServer).ManageHostingFiles(ctx, req.(*ManageHostingFilesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NodeAgentService_StreamAccountBackup_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(StreamAccountBackupRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(NodeAgentServiceServer).StreamAccountBackup(m, &grpc.GenericServerStream[StreamAccountBackupRequest, StreamAccountBackupChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type NodeAgentService_StreamAccountBackupServer = grpc.ServerStreamingServer[StreamAccountBackupChunk]
+
 // NodeAgentService_ServiceDesc is the grpc.ServiceDesc for NodeAgentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -2319,6 +2457,18 @@ var NodeAgentService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "RestoreAccountBackup",
 			Handler:    _NodeAgentService_RestoreAccountBackup_Handler,
 		},
+		{
+			MethodName: "ManageHostingFTPAccount",
+			Handler:    _NodeAgentService_ManageHostingFTPAccount_Handler,
+		},
+		{
+			MethodName: "ManageHostingCronJob",
+			Handler:    _NodeAgentService_ManageHostingCronJob_Handler,
+		},
+		{
+			MethodName: "ManageHostingFiles",
+			Handler:    _NodeAgentService_ManageHostingFiles_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
@@ -2336,6 +2486,11 @@ var NodeAgentService_ServiceDesc = grpc.ServiceDesc{
 			Handler:       _NodeAgentService_OpenTerminalStream_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
+		},
+		{
+			StreamName:    "StreamAccountBackup",
+			Handler:       _NodeAgentService_StreamAccountBackup_Handler,
+			ServerStreams: true,
 		},
 	},
 	Metadata: "agent/v1/agent.proto",

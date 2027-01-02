@@ -13,13 +13,14 @@ import (
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"github.com/hosting-panel/hosting-panel/internal/agent/access"
 	"github.com/hosting-panel/hosting-panel/internal/agent/files"
+	agenthosting "github.com/hosting-panel/hosting-panel/internal/agent/hosting"
 	"github.com/hosting-panel/hosting-panel/internal/agent/ops"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-// Compile-time assertion that AgentServer implements all 58 NodeAgentService RPCs.
+// Compile-time assertion that AgentServer implements all 62 NodeAgentService RPCs.
 var _ agentv1.NodeAgentServiceServer = (*AgentServer)(nil)
 
 // AgentServer implements agentv1.NodeAgentServiceServer with fail-closed schema
@@ -83,6 +84,7 @@ func mapError(err error) error {
 
 	// AlreadyExists: destination collision.
 	case errors.Is(err, files.ErrAlreadyExists),
+		errors.Is(err, agenthosting.ErrUIDConflict),
 		errors.Is(err, os.ErrExist):
 		return status.Error(codes.AlreadyExists, err.Error())
 
@@ -93,6 +95,7 @@ func mapError(err error) error {
 		errors.Is(err, files.ErrNotDirectory),
 		errors.Is(err, access.ErrValidationFailed),
 		errors.Is(err, access.ErrSessionClosed),
+		errors.Is(err, agenthosting.ErrBackupAuthFailed),
 		errors.Is(err, ops.ErrChecksumMismatch),
 		errors.Is(err, ops.ErrEncryptionKeyRequired),
 		errors.Is(err, ops.ErrUnexpectedPlaintext),
@@ -131,7 +134,8 @@ func mapError(err error) error {
 		errors.Is(err, ops.ErrInvalidNginxAccess),
 		errors.Is(err, ops.ErrInvalidCommand),
 		errors.Is(err, ops.ErrInvalidPath),
-		errors.Is(err, ops.ErrInvalidServiceAction):
+		errors.Is(err, ops.ErrInvalidServiceAction),
+		errors.Is(err, agenthosting.ErrInvalidInput):
 		return status.Error(codes.InvalidArgument, err.Error())
 
 	default:
@@ -983,4 +987,53 @@ func (s *AgentServer) RestoreAccountBackup(ctx context.Context, req *agentv1.Res
 	}
 	resp, err := s.deps.Hosting.RestoreAccountBackup(ctx, req)
 	return resp, mapError(err)
+}
+
+func (s *AgentServer) ManageHostingFTPAccount(ctx context.Context, req *agentv1.ManageHostingFTPAccountRequest) (*agentv1.ManageHostingFTPAccountResponse, error) {
+	if err := ValidateManageHostingFTPAccountRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.ManageHostingFTPAccount(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) ManageHostingCronJob(ctx context.Context, req *agentv1.ManageHostingCronJobRequest) (*agentv1.ManageHostingCronJobResponse, error) {
+	if err := ValidateManageHostingCronJobRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.ManageHostingCronJob(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) ManageHostingFiles(ctx context.Context, req *agentv1.ManageHostingFilesRequest) (*agentv1.ManageHostingFilesResponse, error) {
+	if err := ValidateManageHostingFilesRequest(req); err != nil {
+		return nil, err
+	}
+	if s.deps.Hosting == nil {
+		return nil, status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	resp, err := s.deps.Hosting.ManageHostingFiles(ctx, req)
+	return resp, mapError(err)
+}
+
+func (s *AgentServer) StreamAccountBackup(req *agentv1.StreamAccountBackupRequest, stream grpc.ServerStreamingServer[agentv1.StreamAccountBackupChunk]) error {
+	if err := ValidateStreamAccountBackupRequest(req); err != nil {
+		return err
+	}
+	if s.deps.Hosting == nil {
+		return status.Error(codes.Unimplemented, "hosting ops backend not configured")
+	}
+	err := s.deps.Hosting.StreamAccountBackup(stream.Context(), req, func(chunk *agentv1.StreamAccountBackupChunk) error {
+		if chunk == nil {
+			return nil
+		}
+		return stream.Send(chunk)
+	})
+	return mapError(err)
 }

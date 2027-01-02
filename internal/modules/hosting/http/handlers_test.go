@@ -17,6 +17,7 @@ import (
 	"github.com/hosting-panel/hosting-panel/internal/modules/hosting"
 	hostinghttp "github.com/hosting-panel/hosting-panel/internal/modules/hosting/http"
 	"github.com/hosting-panel/hosting-panel/internal/modules/identity"
+	"github.com/hosting-panel/hosting-panel/internal/platform/cache"
 	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
 	"github.com/hosting-panel/hosting-panel/internal/platform/eventbus"
 	"github.com/hosting-panel/hosting-panel/internal/platform/httpkit"
@@ -1907,5 +1908,299 @@ func TestFullThreePersonaRESTSurfaceCRUD(t *testing.T) {
 	}
 	if r := env.do(http.MethodDelete, "/api/v1/cpanel/files?path=public_html/hello.txt", env.acctASess, nil); r.Code != http.StatusNoContent {
 		t.Fatalf("DELETE /cpanel/files: expected 204, got %d (%s)", r.Code, r.Body.String())
+	}
+}
+
+type countingHostingRepo struct {
+	*memHostingRepo
+	tc *cache.TwoTierCache
+
+	countMu       sync.Mutex
+	gateAndIDHits int
+	totalReads    int
+}
+
+func (c *countingHostingRepo) RunInTx(ctx context.Context, fn func(ctx context.Context, tx hosting.Tx) error) error {
+	tx := &memTx{}
+	if err := fn(ctx, tx); err != nil {
+		return err
+	}
+	if c.tc != nil && (len(tx.keys) > 0 || len(tx.tags) > 0) {
+		c.tc.DeleteLocal(tx.keys, tx.tags)
+	}
+	return nil
+}
+
+func (c *countingHostingRepo) resetCounts() {
+	c.countMu.Lock()
+	c.gateAndIDHits = 0
+	c.totalReads = 0
+	c.countMu.Unlock()
+}
+
+func (c *countingHostingRepo) counts() (gateAndID, total int) {
+	c.countMu.Lock()
+	defer c.countMu.Unlock()
+	return c.gateAndIDHits, c.totalReads
+}
+
+func (c *countingHostingRepo) bump(isGateOrID bool) {
+	c.countMu.Lock()
+	c.totalReads++
+	if isGateOrID {
+		c.gateAndIDHits++
+	}
+	c.countMu.Unlock()
+}
+
+func (c *countingHostingRepo) GetReseller(ctx context.Context, id string) (hosting.Reseller, error) {
+	c.bump(true)
+	return c.memHostingRepo.GetReseller(ctx, id)
+}
+
+func (c *countingHostingRepo) ListResellers(ctx context.Context) ([]hosting.Reseller, error) {
+	c.bump(true)
+	return c.memHostingRepo.ListResellers(ctx)
+}
+
+func (c *countingHostingRepo) GetAccount(ctx context.Context, id string) (hosting.Account, error) {
+	c.bump(true)
+	return c.memHostingRepo.GetAccount(ctx, id)
+}
+
+func (c *countingHostingRepo) ListAccounts(ctx context.Context, f hosting.AccountFilter) ([]hosting.Account, error) {
+	c.bump(true)
+	return c.memHostingRepo.ListAccounts(ctx, f)
+}
+
+func (c *countingHostingRepo) GetPackage(ctx context.Context, id string) (hosting.Package, error) {
+	c.bump(true)
+	return c.memHostingRepo.GetPackage(ctx, id)
+}
+
+func (c *countingHostingRepo) GetFeatureList(ctx context.Context, id string) (hosting.FeatureList, error) {
+	c.bump(true)
+	return c.memHostingRepo.GetFeatureList(ctx, id)
+}
+
+func (c *countingHostingRepo) GetFeatureListByOwnerAndName(ctx context.Context, owner *string, name string) (hosting.FeatureList, error) {
+	c.bump(true)
+	return c.memHostingRepo.GetFeatureListByOwnerAndName(ctx, owner, name)
+}
+
+func (c *countingHostingRepo) ListDomainsByAccount(ctx context.Context, accountID string) ([]hosting.Domain, error) {
+	c.bump(false)
+	return c.memHostingRepo.ListDomainsByAccount(ctx, accountID)
+}
+
+func TestHotPathMiddlewareZeroDBQueries(t *testing.T) {
+	ctx := context.Background()
+	idSvc := identity.NewService(identity.NewMemoryRepository())
+	tc := cache.NewTwoTierCache(nil, cache.Options{MaxEntries: 1024})
+	hCache := hosting.NewTwoTierHostingCache(tc)
+	repo := &countingHostingRepo{
+		memHostingRepo: newMemHostingRepo(),
+		tc:             tc,
+	}
+	kek := bytes.Repeat([]byte{0x24}, 32)
+	hSvc := hosting.NewService(
+		repo,
+		repo,
+		hosting.WithHostingCache(hCache),
+		hosting.WithIdentityGateway(idSvc),
+		hosting.WithResourceRepository(repo),
+		hosting.WithMasterKEK(kek),
+	)
+
+	rootActor := hosting.Actor{UserID: "usr_root", Persona: identity.PersonaRootAdmin, IsGlobalAdmin: true}
+	fl, err := hSvc.CreateFeatureList(ctx, rootActor, hosting.CreateFeatureListRequest{
+		Name: "hotpath_fl",
+		Features: hosting.FeatureMap{
+			hosting.FeatureDomains:     true,
+			hosting.FeatureFTPAccounts: false,
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreateFeatureList: %v", err)
+	}
+	pkg, err := hSvc.CreatePackage(ctx, rootActor, hosting.CreatePackageRequest{
+		Name:                "hotpath_pkg",
+		SharedWithResellers: true,
+		FeatureListID:       fl.ID,
+		Limits: hosting.PackageLimits{
+			DiskQuotaMB:      1024,
+			BandwidthQuotaMB: 10240,
+			MaxInodes:        50000,
+			CPUMillicores:    1000,
+			MemoryMB:         512,
+			IOMbps:           20,
+			MaxProcesses:     64,
+			MaxAddonDomains:  5,
+			MaxSubdomains:    10,
+			MaxParkedDomains: 5,
+			MaxDatabases:     5,
+			MaxDBConnections: 25,
+			MaxFTPAccounts:   5,
+			MaxCronJobs:      5,
+			ShellAccess:      hosting.ShellAccessDisabled,
+			AllowedRuntimes:  []string{"static", "php"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage: %v", err)
+	}
+	resA, err := hSvc.CreateReseller(ctx, rootActor, hosting.CreateResellerRequest{
+		Username:         "hotres",
+		Email:            "hotres@example.com",
+		Password:         "StrongPass123!",
+		CompanyName:      "Hot Reseller",
+		MaxAccounts:      10,
+		DiskQuotaMB:      20480,
+		BandwidthQuotaMB: 204800,
+		MaxInodes:        500000,
+		CPUMillicores:    4000,
+		MemoryMB:         4096,
+		MaxDatabases:     20,
+		AllowedNodeIDs:   []string{"node-1"},
+	})
+	if err != nil {
+		t.Fatalf("CreateReseller: %v", err)
+	}
+	resID := resA.ID
+	acctA, err := hSvc.CreateAccount(ctx, rootActor, hosting.CreateAccountRequest{
+		Username:        "hotalice",
+		PrimaryDomain:   "hotalice.example.com",
+		ContactEmail:    "hotalice@example.com",
+		Password:        "StrongPass123!",
+		PackageID:       pkg.ID,
+		NodeID:          "node-1",
+		OwnerResellerID: &resID,
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+
+	resSess, err := idSvc.CreateSession(ctx, identity.CreateSessionInput{UserID: resA.IdentityUserID})
+	if err != nil {
+		t.Fatalf("CreateSession reseller: %v", err)
+	}
+	acctSess, err := idSvc.CreateSession(ctx, identity.CreateSessionInput{UserID: acctA.IdentityUserID})
+	if err != nil {
+		t.Fatalf("CreateSession account: %v", err)
+	}
+
+	mux := http.NewServeMux()
+	hostinghttp.RegisterRoutes(mux, hostinghttp.Deps{
+		Hosting:  hSvc,
+		Identity: idSvc,
+		IsGlobalAdmin: func(_ context.Context, uid string) (bool, error) {
+			return uid == "usr_root", nil
+		},
+	})
+
+	doReq := func(method, path string, sess identity.CreatedSession) *httptest.ResponseRecorder {
+		validated, verr := idSvc.ValidateSession(ctx, sess.RawToken)
+		if verr != nil {
+			t.Fatalf("ValidateSession: %v", verr)
+		}
+		req := httptest.NewRequest(method, path, nil)
+		s := validated.Session.Clone()
+		req = req.WithContext(hostinghttp.WithCallerContext(req.Context(), hostinghttp.CallerContext{
+			User:    validated.User,
+			Session: &s,
+		}))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Reseller hot path: warm cache on 1st GET /api/v1/reseller/branding, then 2nd request must do 0 DB queries!
+	if rec := doReq(http.MethodGet, "/api/v1/reseller/branding", resSess); rec.Code != http.StatusOK {
+		t.Fatalf("1st GET /reseller/branding: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	repo.resetCounts()
+	if rec := doReq(http.MethodGet, "/api/v1/reseller/branding", resSess); rec.Code != http.StatusOK {
+		t.Fatalf("2nd GET /reseller/branding: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if gateHits, total := repo.counts(); gateHits != 0 || total != 0 {
+		t.Fatalf("expected 0 DB queries on steady-state GET /reseller/branding, got gate/id=%d total=%d", gateHits, total)
+	}
+
+	// 2. cPanel hot path: warm cache on 1st request, then repeat requests must execute 0 identity/gate DB queries!
+	if rec := doReq(http.MethodGet, "/api/v1/cpanel/ftp", acctSess); rec.Code != http.StatusForbidden {
+		t.Fatalf("1st GET /cpanel/ftp (feature disabled): status=%d want 403", rec.Code)
+	}
+	repo.resetCounts()
+	if rec := doReq(http.MethodGet, "/api/v1/cpanel/ftp", acctSess); rec.Code != http.StatusForbidden {
+		t.Fatalf("2nd GET /cpanel/ftp (feature disabled): status=%d want 403", rec.Code)
+	}
+	if gateHits, total := repo.counts(); gateHits != 0 || total != 0 {
+		t.Fatalf("expected 0 DB queries on steady-state cPanel middleware hit, got gate/id=%d total=%d", gateHits, total)
+	}
+
+	// Also verify active cPanel handler route executes 0 middleware identity/gate queries on repeat hits.
+	if rec := doReq(http.MethodGet, "/api/v1/cpanel/domains", acctSess); rec.Code != http.StatusOK {
+		t.Fatalf("GET /cpanel/domains: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	repo.resetCounts()
+	if rec := doReq(http.MethodGet, "/api/v1/cpanel/domains", acctSess); rec.Code != http.StatusOK {
+		t.Fatalf("2nd GET /cpanel/domains: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	// Only ListDomainsByAccount (total=1, gateAndID=0) is allowed for GET /cpanel/domains.
+	if gateHits, _ := repo.counts(); gateHits != 0 {
+		t.Fatalf("expected 0 identity/gate DB queries on steady-state GET /cpanel/domains, got %d", gateHits)
+	}
+
+	// 3. Post-commit invalidation: suspending account evicts AccountTag so next cPanel call sees suspended immediately.
+	if _, err := hSvc.SuspendAccount(ctx, rootActor, acctA.ID, "abuse"); err != nil {
+		t.Fatalf("SuspendAccount: %v", err)
+	}
+	// Re-mint a session (SuspendAccount revokes prior sessions) and confirm middleware sees suspended immediately.
+	acctSess2, err := idSvc.CreateSession(ctx, identity.CreateSessionInput{UserID: acctA.IdentityUserID})
+	if err != nil {
+		t.Fatalf("CreateSession account 2: %v", err)
+	}
+	if rec := doReq(http.MethodGet, "/api/v1/cpanel/domains", acctSess2); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 after post-commit suspension eviction, got %d (%s)", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSuspendedResellerBlockedInMiddlewareAndSSO(t *testing.T) {
+	env := newTestEnv(t)
+	ctx := context.Background()
+
+	// Suspend Reseller A via WHM Root (without cascading to acctA so acctA stays active).
+	suspRec := env.do(http.MethodPost, "/api/v1/whm/resellers/"+env.resellerA.ID+"/suspend", env.rootSess, map[string]any{
+		"reason":           "billing delinquency",
+		"cascade_accounts": false,
+	})
+	if suspRec.Code != http.StatusOK {
+		t.Fatalf("POST /whm/resellers/{id}/suspend: status=%d body=%s", suspRec.Code, suspRec.Body.String())
+	}
+
+	// Mint a fresh session for the suspended reseller (simulating an API token or race).
+	freshResSess, err := env.identitySvc.CreateSession(ctx, identity.CreateSessionInput{
+		UserID: env.resellerA.IdentityUserID,
+	})
+	if err != nil {
+		t.Fatalf("CreateSession suspended reseller: %v", err)
+	}
+
+	// 1. Direct reseller endpoints MUST fail closed with 403 Forbidden in requireReseller.
+	for _, ep := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/reseller/overview"},
+		{http.MethodGet, "/api/v1/reseller/branding"},
+		{http.MethodGet, "/api/v1/reseller/accounts"},
+	} {
+		rec := env.do(ep.method, ep.path, freshResSess, nil)
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("suspended reseller %s %s: expected 403 Forbidden, got %d (%s)", ep.method, ep.path, rec.Code, rec.Body.String())
+		}
+	}
+
+	// 2. Suspended reseller attempting Reseller->Account SSO MUST fail closed with 403 Forbidden.
+	ssoRec := env.do(http.MethodPost, "/api/v1/reseller/accounts/"+env.acctA.ID+"/sso", freshResSess, nil)
+	if ssoRec.Code != http.StatusForbidden {
+		t.Fatalf("suspended reseller POST /reseller/accounts/{id}/sso: expected 403 Forbidden, got %d (%s)", ssoRec.Code, ssoRec.Body.String())
 	}
 }

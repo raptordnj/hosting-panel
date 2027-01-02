@@ -368,7 +368,7 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		hosting.WithIdentityGateway(identitySvc),
 		hosting.WithResourceRepository(hostingRepo),
 		hosting.WithResourceAgentGateway(newHostingResourceAgentAdapter(nodesSvc, agentDialer)),
-		hosting.WithBackupStreamGateway(hostingBackupStreamAdapter{}),
+		hosting.WithBackupStreamGateway(newHostingBackupStreamAdapter(nodesSvc, agentDialer)),
 		hosting.WithUserFileManagerGateway(newHostingFileManagerAdapter(nodesSvc, agentDialer)),
 		hosting.WithMasterKEK(cfg.MasterKEK),
 	)

@@ -1707,3 +1707,195 @@ func sanitizeTarEntryName(raw string) (string, error) {
 	}
 	return cleaned, nil
 }
+
+// --- HostingOps RPC Implementations for FTP, Cron & Encrypted Backup Streaming ---
+
+const backupStreamChunkBytes = 64 * 1024 // 64 KiB chunks
+
+// ManageHostingFTPAccount implements the HostingOps ManageHostingFTPAccount RPC,
+// delegating strictly to SyncUserFTPAccount / RemoveUserFTPAccount.
+func (m *Manager) ManageHostingFTPAccount(ctx context.Context, req *agentv1.ManageHostingFTPAccountRequest) (*agentv1.ManageHostingFTPAccountResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: request is nil", ErrInvalidInput)
+	}
+	if req.GetRemove() {
+		if err := m.RemoveUserFTPAccount(ctx, req.GetUsername(), req.GetLogin()); err != nil {
+			return nil, err
+		}
+		return &agentv1.ManageHostingFTPAccountResponse{
+			Login:   req.GetLogin(),
+			Removed: true,
+		}, nil
+	}
+	jailedDir, err := m.SyncUserFTPAccount(ctx, FTPSubAccountSpec{
+		Username:     req.GetUsername(),
+		UID:          req.GetUid(),
+		GID:          req.GetGid(),
+		Login:        req.GetLogin(),
+		HomeRelpath:  req.GetHomeRelpath(),
+		PasswordHash: req.GetPasswordHash(),
+		Suspended:    req.GetSuspended(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &agentv1.ManageHostingFTPAccountResponse{
+		Login:         req.GetLogin(),
+		JailedHomeDir: jailedDir,
+		Applied:       true,
+	}, nil
+}
+
+// ManageHostingCronJob implements the HostingOps ManageHostingCronJob RPC,
+// delegating strictly to ApplyUserCronJob / RemoveUserCronJob.
+func (m *Manager) ManageHostingCronJob(ctx context.Context, req *agentv1.ManageHostingCronJobRequest) (*agentv1.ManageHostingCronJobResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: request is nil", ErrInvalidInput)
+	}
+	if req.GetRemove() {
+		if err := m.RemoveUserCronJob(ctx, req.GetUsername(), req.GetJobId()); err != nil {
+			return nil, err
+		}
+		return &agentv1.ManageHostingCronJobResponse{
+			Removed: true,
+		}, nil
+	}
+	svcName, tmrName, err := m.ApplyUserCronJob(ctx, UserCronJobSpec{
+		Username:    req.GetUsername(),
+		UID:         req.GetUid(),
+		GID:         req.GetGid(),
+		JobID:       req.GetJobId(),
+		Name:        req.GetName(),
+		Schedule:    req.GetSchedule(),
+		CommandArgv: req.GetCommandArgv(),
+		Enabled:     req.GetEnabled(),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &agentv1.ManageHostingCronJobResponse{
+		ServiceUnitName: svcName,
+		TimerUnitName:   tmrName,
+		Applied:         true,
+	}, nil
+}
+
+// StreamAccountBackup implements the HostingOps StreamAccountBackup RPC, opening an
+// encrypted backup archive strictly beneath the user's backup directory via O_NOFOLLOW
+// and symlink-escape verification and streaming 64 KiB chunks to emit.
+func (m *Manager) StreamAccountBackup(ctx context.Context, req *agentv1.StreamAccountBackupRequest, emit func(*agentv1.StreamAccountBackupChunk) error) error {
+	if req == nil {
+		return fmt.Errorf("%w: request is nil", ErrInvalidInput)
+	}
+	if emit == nil {
+		return fmt.Errorf("%w: chunk emitter is required", ErrInvalidInput)
+	}
+	username := req.GetUsername()
+	if err := ValidateUsername(username); err != nil {
+		return err
+	}
+
+	rawPath := req.GetStoragePath()
+	if err := validateSafeAbsolutePath(rawPath); err != nil {
+		return err
+	}
+	cleanTarget := filepath.Clean(rawPath)
+	if cleanTarget != rawPath {
+		return fmt.Errorf("%w: backup storage_path %q must be a clean absolute path", ErrInvalidInput, rawPath)
+	}
+
+	userBackupDir := filepath.Clean(m.UserBackupDir(username))
+	canonicalPrefix := filepath.Clean(DefaultBackupRoot) + "/" + username + "/"
+	configuredPrefix := userBackupDir + "/"
+
+	var relPath string
+	switch {
+	case strings.HasPrefix(cleanTarget, configuredPrefix) && len(cleanTarget) > len(configuredPrefix):
+		relPath = strings.TrimPrefix(cleanTarget, configuredPrefix)
+	case m.backupRoot() != filepath.Clean(DefaultBackupRoot) && strings.HasPrefix(cleanTarget, canonicalPrefix) && len(cleanTarget) > len(canonicalPrefix):
+		// Map canonical /var/lib/hosting-panel/account-backups/<username>/<rel> to the
+		// node-agent's configured BackupRoot (e.g. custom root or test TempDir) safely.
+		relPath = strings.TrimPrefix(cleanTarget, canonicalPrefix)
+	default:
+		return fmt.Errorf("%w: backup storage_path %q must reside strictly beneath %q", ErrInvalidInput, rawPath, canonicalPrefix)
+	}
+
+	resolvedTarget := filepath.Clean(filepath.Join(userBackupDir, relPath))
+	if !isStrictSubpath(userBackupDir, resolvedTarget) {
+		return fmt.Errorf("%w: backup storage_path %q escapes user backup root", ErrInvalidInput, rawPath)
+	}
+	if err := verifyPathWithinHomeNoSymlinkEscape(userBackupDir, resolvedTarget); err != nil {
+		return err
+	}
+
+	rootFD, err := openPinnedHomeRootFD(userBackupDir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = unix.Close(rootFD) }()
+
+	segs := strings.Split(filepath.ToSlash(relPath), "/")
+	parentFD := rootFD
+	closeParent := false
+	for _, seg := range segs[:len(segs)-1] {
+		nextFD, openErr := openNoFollowBeneathFD(parentFD, seg, unix.O_RDONLY|unix.O_DIRECTORY, 0)
+		if closeParent {
+			_ = unix.Close(parentFD)
+		}
+		if openErr != nil {
+			return openErr
+		}
+		parentFD = nextFD
+		closeParent = true
+	}
+
+	leaf := segs[len(segs)-1]
+	fileFD, openErr := openNoFollowBeneathFD(parentFD, leaf, unix.O_RDONLY, 0)
+	if closeParent {
+		_ = unix.Close(parentFD)
+	}
+	if openErr != nil {
+		return openErr
+	}
+
+	var st unix.Stat_t
+	if statErr := unix.Fstat(fileFD, &st); statErr != nil {
+		_ = unix.Close(fileFD)
+		return statErr
+	}
+	if (st.Mode & unix.S_IFMT) != unix.S_IFREG {
+		_ = unix.Close(fileFD)
+		return fmt.Errorf("%w: backup archive %q is not a regular file", ErrInvalidInput, rawPath)
+	}
+
+	f := os.NewFile(uintptr(fileFD), resolvedTarget)
+	defer func() { _ = f.Close() }()
+
+	buf := make([]byte, backupStreamChunkBytes)
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n, rerr := f.Read(buf)
+		if n > 0 {
+			chunkData := make([]byte, n)
+			copy(chunkData, buf[:n])
+			eof := errors.Is(rerr, io.EOF)
+			if sendErr := emit(&agentv1.StreamAccountBackupChunk{
+				Data: chunkData,
+				Eof:  eof,
+			}); sendErr != nil {
+				return sendErr
+			}
+			if eof {
+				return nil
+			}
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				return emit(&agentv1.StreamAccountBackupChunk{Eof: true})
+			}
+			return rerr
+		}
+	}
+}

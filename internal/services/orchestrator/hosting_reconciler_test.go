@@ -3,7 +3,9 @@ package orchestrator_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/hosting-panel/hosting-panel/internal/modules/hosting"
 	"github.com/hosting-panel/hosting-panel/internal/platform/coordination"
 	"github.com/hosting-panel/hosting-panel/internal/platform/outbox"
+	"github.com/hosting-panel/hosting-panel/internal/platform/queue"
 	"github.com/hosting-panel/hosting-panel/internal/services/orchestrator"
 	"google.golang.org/grpc"
 )
@@ -125,7 +128,9 @@ type fakeHostingAgentClient struct {
 	agentv1.NodeAgentServiceClient
 	mu             sync.Mutex
 	limitReqs      []*agentv1.UpdateHostingUserLimitsRequest
+	limitErr       error
 	suspendReqs    []*agentv1.SetHostingUserSuspendedRequest
+	suspendErr     error
 	usageReports   map[string][]*agentv1.HostingAccountUsageReport
 }
 
@@ -133,6 +138,9 @@ func (f *fakeHostingAgentClient) UpdateHostingUserLimits(_ context.Context, in *
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.limitReqs = append(f.limitReqs, in)
+	if f.limitErr != nil {
+		return nil, f.limitErr
+	}
 	return &agentv1.UpdateHostingUserLimitsResponse{Username: in.GetUsername(), SliceUpdated: true, QuotaUpdated: true}, nil
 }
 
@@ -140,6 +148,9 @@ func (f *fakeHostingAgentClient) SetHostingUserSuspended(_ context.Context, in *
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.suspendReqs = append(f.suspendReqs, in)
+	if f.suspendErr != nil {
+		return nil, f.suspendErr
+	}
 	return &agentv1.SetHostingUserSuspendedResponse{Username: in.GetUsername(), Suspended: in.GetSuspended(), TemplateKind: in.GetTemplateKind()}, nil
 }
 
@@ -432,4 +443,357 @@ func TestHostingReconcilerBandwidthAutoSuspendAndMonthlyReset(t *testing.T) {
 	if len(agent.suspendReqs) != 2 || agent.suspendReqs[1].GetSuspended() != false || agent.suspendReqs[1].GetUsername() != "overbw" {
 		t.Fatalf("expected SetHostingUserSuspended(false) for overbw on Feb 1, got %+v", agent.suspendReqs)
 	}
+}
+
+func TestHostingReconcilerBandwidthNodeErrorNoDBDrift(t *testing.T) {
+	store := newFakeHostingReconcilerStore()
+	store.packages["pkg_bw"] = hosting.Package{
+		ID: "pkg_bw",
+		PackageLimits: hosting.PackageLimits{
+			DiskQuotaMB:      100,
+			BandwidthQuotaMB: 100,
+		},
+	}
+	jan20 := time.Date(2027, time.January, 20, 10, 0, 0, 0, time.UTC)
+	clk := &fixedReconcilerClock{now: jan20}
+
+	store.accounts["acct_drift"] = hosting.Account{
+		ID:             "acct_drift",
+		Username:       "driftuser",
+		LinuxUID:       2020,
+		NodeID:         "node-1",
+		IdentityUserID: "usr_drift",
+		PackageID:      "pkg_bw",
+		PrimaryDomain:  "drift.example.com",
+		Status:         hosting.AccountStatusActive,
+	}
+
+	agent := &fakeHostingAgentClient{
+		suspendErr: errors.New("node-agent unreachable"),
+		usageReports: map[string][]*agentv1.HostingAccountUsageReport{
+			"2027-01": {
+				{
+					AccountId:      "acct_drift",
+					Username:       "driftuser",
+					BandwidthMonth: "2027-01",
+					BandwidthBytes: 150 << 20,
+				},
+			},
+			"2027-02": {
+				{
+					AccountId:      "acct_drift",
+					Username:       "driftuser",
+					BandwidthMonth: "2027-02",
+					BandwidthBytes: 0,
+				},
+			},
+		},
+	}
+	inv := &recordingInvalidator{}
+	var revoked []string
+	rec, err := orchestrator.NewHostingReconciler(orchestrator.HostingReconcilerConfig{
+		Store:       store,
+		Dialer:      fakeHostingDialer{client: agent},
+		Invalidator: inv,
+		Clock:       clk.Now,
+		RevokeSessions: func(_ context.Context, userID string) error {
+			revoked = append(revoked, userID)
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewHostingReconciler: %v", err)
+	}
+
+	// 1. Transient node-agent error on auto-suspend must NOT mutate DB, revoke sessions, or evict cache.
+	if err := rec.RunBandwidthCycle(context.Background()); err == nil {
+		t.Fatal("expected error from RunBandwidthCycle on transient node suspend failure")
+	}
+	acct, _ := store.GetAccount(context.Background(), "acct_drift")
+	if acct.Status != hosting.AccountStatusActive || acct.SuspendedBy != hosting.SuspendedByNone {
+		t.Fatalf("DB drifted on node error: got status=%s suspended_by=%s", acct.Status, acct.SuspendedBy)
+	}
+	if len(revoked) != 0 || len(inv.keys) != 0 {
+		t.Fatalf("expected 0 revocations/evictions on node error, got revoked=%v evicts=%v", revoked, inv.keys)
+	}
+
+	// 2. Retry cycle once node recovers succeeds cleanly and suspends DB + revokes sessions + evicts cache.
+	agent.mu.Lock()
+	agent.suspendErr = nil
+	agent.mu.Unlock()
+
+	if err := rec.RunBandwidthCycle(context.Background()); err != nil {
+		t.Fatalf("retry RunBandwidthCycle failed: %v", err)
+	}
+	acct, _ = store.GetAccount(context.Background(), "acct_drift")
+	if acct.Status != hosting.AccountStatusSuspended || acct.SuspendedBy != hosting.SuspendedByBandwidthLimit {
+		t.Fatalf("expected acct_drift suspended after retry, got status=%s by=%s", acct.Status, acct.SuspendedBy)
+	}
+	if len(revoked) != 1 || revoked[0] != "usr_drift" || len(inv.keys) == 0 {
+		t.Fatalf("expected session revocation and cache eviction after retry, got revoked=%v evicts=%v", revoked, inv.keys)
+	}
+
+	// 3. Advance to Feb 1 with transient node error on auto-unsuspend -> DB stays suspended until retry!
+	clk.now = time.Date(2027, time.February, 1, 0, 1, 0, 0, time.UTC)
+	agent.mu.Lock()
+	agent.suspendErr = errors.New("temporary dial timeout")
+	agent.mu.Unlock()
+
+	if err := rec.RunBandwidthCycle(context.Background()); err == nil {
+		t.Fatal("expected error from RunBandwidthCycle on transient node unsuspend failure")
+	}
+	acct, _ = store.GetAccount(context.Background(), "acct_drift")
+	if acct.Status != hosting.AccountStatusSuspended || acct.SuspendedBy != hosting.SuspendedByBandwidthLimit {
+		t.Fatalf("DB drifted to active despite node unsuspend failure: status=%s by=%s", acct.Status, acct.SuspendedBy)
+	}
+
+	// 4. Retry cycle once node recovers -> unsuspends cleanly on node AND DB!
+	agent.mu.Lock()
+	agent.suspendErr = nil
+	agent.mu.Unlock()
+
+	if err := rec.RunBandwidthCycle(context.Background()); err != nil {
+		t.Fatalf("retry Feb 1 RunBandwidthCycle failed: %v", err)
+	}
+	acct, _ = store.GetAccount(context.Background(), "acct_drift")
+	if acct.Status != hosting.AccountStatusActive || acct.SuspendedBy != hosting.SuspendedByNone {
+		t.Fatalf("expected acct_drift active after Feb 1 retry, got status=%s by=%s", acct.Status, acct.SuspendedBy)
+	}
+}
+
+type fakeEventsDurableQueue struct {
+	mu          sync.Mutex
+	unread      []queue.Message
+	pending     map[string]queue.Message
+	acked       map[string]bool
+	dlqEntries  []dlqEntry
+	autoClaims  atomic.Int32
+}
+
+type dlqEntry struct {
+	stream  string
+	msgID   string
+	payload []byte
+	reason  string
+}
+
+func newFakeEventsDurableQueue(msgs ...queue.Message) *fakeEventsDurableQueue {
+	return &fakeEventsDurableQueue{
+		unread:  append([]queue.Message(nil), msgs...),
+		pending: make(map[string]queue.Message),
+		acked:   make(map[string]bool),
+	}
+}
+
+func (q *fakeEventsDurableQueue) Enqueue(_ context.Context, _ string, _ []byte) (string, error) {
+	return "", nil
+}
+
+func (q *fakeEventsDurableQueue) EnsureGroup(_ context.Context, _, _ string) error {
+	return nil
+}
+
+func (q *fakeEventsDurableQueue) ReadGroup(ctx context.Context, _, _, _ string, _ int64, _ time.Duration) ([]queue.Message, error) {
+	q.mu.Lock()
+	if len(q.unread) > 0 {
+		out := q.unread
+		q.unread = nil
+		for _, m := range out {
+			q.pending[m.ID] = m
+		}
+		q.mu.Unlock()
+		return out, nil
+	}
+	q.mu.Unlock()
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(10 * time.Millisecond):
+		return nil, nil
+	}
+}
+
+func (q *fakeEventsDurableQueue) Ack(_ context.Context, _, _ string, ids ...string) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for _, id := range ids {
+		delete(q.pending, id)
+		q.acked[id] = true
+	}
+	return nil
+}
+
+func (q *fakeEventsDurableQueue) AutoClaim(_ context.Context, _, _, _ string, _ time.Duration, _ int64) ([]queue.Message, error) {
+	q.autoClaims.Add(1)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	out := make([]queue.Message, 0, len(q.pending))
+	for _, m := range q.pending {
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func (q *fakeEventsDurableQueue) MoveToDLQ(_ context.Context, dlqStream string, msgID string, payload []byte, reason string) (string, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.dlqEntries = append(q.dlqEntries, dlqEntry{
+		stream:  dlqStream,
+		msgID:   msgID,
+		payload: append([]byte(nil), payload...),
+		reason:  reason,
+	})
+	return "dlq-" + msgID, nil
+}
+
+func (q *fakeEventsDurableQueue) Consume(_ context.Context, _ queue.ConsumeConfig, _ func(context.Context, queue.Message) error) error {
+	return nil
+}
+
+func (q *fakeEventsDurableQueue) snapshotState() (acked map[string]bool, pendingCount int, dlq []dlqEntry) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	acked = make(map[string]bool, len(q.acked))
+	for k, v := range q.acked {
+		acked[k] = v
+	}
+	dlq = append([]dlqEntry(nil), q.dlqEntries...)
+	return acked, len(q.pending), dlq
+}
+
+func TestHostingReconcilerEventsAutoClaimAndDLQ(t *testing.T) {
+	store := newFakeHostingReconcilerStore()
+	store.accounts["acct_1"] = hosting.Account{
+		ID:        "acct_1",
+		Username:  "alice",
+		LinuxUID:  2001,
+		NodeID:    "node-1",
+		PackageID: "pkg_1",
+		Status:    hosting.AccountStatusActive,
+	}
+
+	makeEnvBytes := func(evtID string) []byte {
+		payload, _ := json.Marshal(hosting.PackageUpdatedEvent{
+			PackageID:          "pkg_1",
+			AffectedAccountIDs: []string{"acct_1"},
+			Limits: hosting.PackageLimits{
+				DiskQuotaMB:   1024,
+				MaxInodes:     50000,
+				CPUMillicores: 1000,
+				MemoryMB:      512,
+				IOMbps:        20,
+				MaxProcesses:  64,
+			},
+		})
+		b, _ := json.Marshal(outbox.Envelope{
+			ID:          evtID,
+			EventName:   hosting.EventPackageUpdated,
+			AggregateID: "pkg_1",
+			Payload:     payload,
+		})
+		return b
+	}
+
+	// Subtest 1: Transient failure leaves entry pending; periodic AutoClaim recovers and Acks it.
+	t.Run("AutoClaimRecoversTransientFailure", func(t *testing.T) {
+		agent := &fakeHostingAgentClient{limitErr: errors.New("temporary rpc error")}
+		fq := newFakeEventsDurableQueue(queue.Message{
+			ID:      "1-0",
+			Stream:  outbox.DefaultStream,
+			Payload: makeEnvBytes("evt_transient"),
+		})
+
+		rec, err := orchestrator.NewHostingReconciler(orchestrator.HostingReconcilerConfig{
+			Store:         store,
+			Dialer:        fakeHostingDialer{client: agent},
+			Queue:         fq,
+			ClaimMinIdle:  10 * time.Millisecond,
+			ClaimInterval: 15 * time.Millisecond,
+			MaxDeliveries: 5,
+		})
+		if err != nil {
+			t.Fatalf("NewHostingReconciler: %v", err)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- rec.Run(ctx) }()
+
+		// Wait for first failed delivery, then clear the error so AutoClaim retry succeeds.
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			agent.mu.Lock()
+			seen := len(agent.limitReqs)
+			agent.mu.Unlock()
+			if seen >= 1 {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		agent.mu.Lock()
+		agent.limitErr = nil
+		agent.mu.Unlock()
+
+		for time.Now().Before(deadline) {
+			acked, pending, _ := fq.snapshotState()
+			if acked["1-0"] && pending == 0 {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+		<-done
+
+		acked, pending, dlq := fq.snapshotState()
+		if !acked["1-0"] || pending != 0 || len(dlq) != 0 {
+			t.Fatalf("expected 1-0 recovered via AutoClaim and acked with 0 DLQ, got acked=%v pending=%d dlq=%+v", acked, pending, dlq)
+		}
+	})
+
+	// Subtest 2: Permanently failing event exceeds MaxDeliveries via AutoClaim -> MoveToDLQ + Ack.
+	t.Run("AutoClaimRoutesExhaustedEventToDLQ", func(t *testing.T) {
+		agent := &fakeHostingAgentClient{limitErr: errors.New("permanent validation error")}
+		fq := newFakeEventsDurableQueue(queue.Message{
+			ID:      "2-0",
+			Stream:  outbox.DefaultStream,
+			Payload: makeEnvBytes("evt_poison"),
+		})
+
+		rec, err := orchestrator.NewHostingReconciler(orchestrator.HostingReconcilerConfig{
+			Store:         store,
+			Dialer:        fakeHostingDialer{client: agent},
+			Queue:         fq,
+			DLQStream:     "panel:events:dlq:v1",
+			ClaimMinIdle:  5 * time.Millisecond,
+			ClaimInterval: 10 * time.Millisecond,
+			MaxDeliveries: 3,
+		})
+		if err != nil {
+			t.Fatalf("NewHostingReconciler: %v", err)
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- rec.Run(ctx) }()
+
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			acked, pending, dlq := fq.snapshotState()
+			if acked["2-0"] && pending == 0 && len(dlq) == 1 {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+		<-done
+
+		acked, pending, dlq := fq.snapshotState()
+		if !acked["2-0"] || pending != 0 || len(dlq) != 1 {
+			t.Fatalf("expected 2-0 moved to DLQ and acked after 3 deliveries, got acked=%v pending=%d dlq=%+v", acked, pending, dlq)
+		}
+		if dlq[0].stream != "panel:events:dlq:v1" || dlq[0].msgID != "2-0" {
+			t.Fatalf("unexpected DLQ entry: %+v", dlq[0])
+		}
+	})
 }

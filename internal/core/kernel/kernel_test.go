@@ -870,3 +870,58 @@ func TestKernelAddonBrokerOptionsAndDefaultCipher(t *testing.T) {
 		t.Fatal("expected WithAddonSecretCipher override to be preserved")
 	}
 }
+
+func TestSSOExitSingleBulkheadAndRateLimitTraversal(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	k := New(
+		config.Config{},
+		"inst-sso-exit-single-guard",
+		WithBulkhead(httpkit.BulkheadConfig{
+			MaxConcurrent: 1,
+			WaitTimeout:   0,
+		}),
+		WithRateLimit(httpkit.RateLimitConfig{
+			RequestsPerSecond: 1,
+			Burst:             1,
+			Now:               func() time.Time { return now },
+		}),
+	)
+	defer func() { _ = k.Close(context.Background()) }()
+
+	var handlerCalls atomic.Int32
+	h := k.BuildHTTPHandler(HTTPConfig{
+		AuthMiddleware: testHeaderAuthMiddleware,
+		RegisterAuthedRoutes: func(mux *http.ServeMux) {
+			mux.HandleFunc("POST /api/v1/auth/sso/exit", func(w http.ResponseWriter, _ *http.Request) {
+				handlerCalls.Add(1)
+				httpkit.WriteJSON(w, http.StatusOK, map[string]bool{"restored": true})
+			})
+		},
+	})
+
+	// With MaxConcurrent=1 and Burst=1, double-charging rootMux + authedMux would
+	// reject the very first POST /api/v1/auth/sso/exit with 503 or 429.
+	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/sso/exit", nil)
+	req1.Header.Set("X-Test-User", "root")
+	req1.RemoteAddr = "10.0.0.42:5000"
+	rec1 := httptest.NewRecorder()
+	h.ServeHTTP(rec1, req1)
+	if rec1.Result().StatusCode != http.StatusOK {
+		t.Fatalf("first POST /api/v1/auth/sso/exit: status=%d want 200 (body=%s)", rec1.Result().StatusCode, rec1.Body.String())
+	}
+	assertNoStore(t, rec1.Result(), "POST /api/v1/auth/sso/exit")
+	if got := handlerCalls.Load(); got != 1 {
+		t.Fatalf("handlerCalls=%d want 1", got)
+	}
+
+	// Second request in the same instant must hit 429, confirming the single authedMux rate limiter is active.
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/auth/sso/exit", nil)
+	req2.Header.Set("X-Test-User", "root")
+	req2.RemoteAddr = "10.0.0.42:5000"
+	rec2 := httptest.NewRecorder()
+	h.ServeHTTP(rec2, req2)
+	if rec2.Result().StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("second POST /api/v1/auth/sso/exit: status=%d want 429 (body=%s)", rec2.Result().StatusCode, rec2.Body.String())
+	}
+	assertNoStore(t, rec2.Result(), "POST /api/v1/auth/sso/exit 429")
+}

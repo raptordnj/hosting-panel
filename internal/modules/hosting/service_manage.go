@@ -172,48 +172,127 @@ type CreateDomainSecurityRuleRequest struct {
 	Enabled    *bool  `json:"enabled,omitempty"`
 }
 
-// --- Identity Resolution Helpers ---
+// --- Identity Resolution Helpers (Two-Tier Cached for 0-DB-Query Hot Path) ---
 
-// ResolveResellerByIdentityUser finds the Reseller record bound to identityUserID.
-func (s *Service) ResolveResellerByIdentityUser(ctx context.Context, identityUserID string) (Reseller, error) {
+// ResolveResellerIDByIdentityUser resolves the reseller_id bound to identityUserID
+// via Two-Tier cache (cpanel:id2res:v1:{userID}, 0 DB queries on warm hits).
+func (s *Service) ResolveResellerIDByIdentityUser(ctx context.Context, identityUserID string) (string, error) {
 	uid := strings.TrimSpace(identityUserID)
 	if uid == "" {
-		return Reseller{}, ErrNotFound
+		return "", ErrNotFound
 	}
-	if ext, ok := s.repo.(IdentityUserLookupRepo); ok {
-		return ext.GetResellerByIdentityUserID(ctx, uid)
+	loader := func(loadCtx context.Context) (string, bool, error) {
+		if ext, ok := s.repo.(IdentityUserLookupRepo); ok {
+			res, err := ext.GetResellerByIdentityUserID(loadCtx, uid)
+			if err != nil {
+				if errors.Is(err, ErrNotFound) {
+					return "", false, nil
+				}
+				return "", false, err
+			}
+			return res.ID, true, nil
+		}
+		list, err := s.repo.ListResellers(loadCtx)
+		if err != nil {
+			return "", false, err
+		}
+		for _, r := range list {
+			if r.IdentityUserID == uid {
+				return r.ID, true, nil
+			}
+		}
+		return "", false, nil
 	}
-	list, err := s.repo.ListResellers(ctx)
+
+	if s.cache == nil {
+		id, found, err := loader(ctx)
+		if err != nil {
+			return "", err
+		}
+		if !found {
+			return "", ErrNotFound
+		}
+		return id, nil
+	}
+
+	id, found, err := s.cache.GetOrLoadResellerIDByIdentityUser(ctx, uid, loader)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", ErrNotFound
+	}
+	return id, nil
+}
+
+// ResolveAccountIDByIdentityUser resolves the end-user hosting account_id bound to identityUserID
+// via Two-Tier cache (cpanel:id2acct:v1:{userID}, 0 DB queries on warm hits).
+func (s *Service) ResolveAccountIDByIdentityUser(ctx context.Context, identityUserID string) (string, error) {
+	uid := strings.TrimSpace(identityUserID)
+	if uid == "" {
+		return "", ErrNotFound
+	}
+	loader := func(loadCtx context.Context) (string, bool, error) {
+		if ext, ok := s.repo.(IdentityUserLookupRepo); ok {
+			acct, err := ext.GetAccountByIdentityUserID(loadCtx, uid)
+			if err != nil {
+				if errors.Is(err, ErrNotFound) {
+					return "", false, nil
+				}
+				return "", false, err
+			}
+			return acct.ID, true, nil
+		}
+		list, err := s.repo.ListAccounts(loadCtx, AccountFilter{})
+		if err != nil {
+			return "", false, err
+		}
+		for _, a := range list {
+			if a.IdentityUserID == uid {
+				return a.ID, true, nil
+			}
+		}
+		return "", false, nil
+	}
+
+	if s.cache == nil {
+		id, found, err := loader(ctx)
+		if err != nil {
+			return "", err
+		}
+		if !found {
+			return "", ErrNotFound
+		}
+		return id, nil
+	}
+
+	id, found, err := s.cache.GetOrLoadAccountIDByIdentityUser(ctx, uid, loader)
+	if err != nil {
+		return "", err
+	}
+	if !found {
+		return "", ErrNotFound
+	}
+	return id, nil
+}
+
+// ResolveResellerByIdentityUser finds the cached Reseller record bound to identityUserID
+// (0 DB queries on steady-state L1/L2 cache hits).
+func (s *Service) ResolveResellerByIdentityUser(ctx context.Context, identityUserID string) (Reseller, error) {
+	resellerID, err := s.ResolveResellerIDByIdentityUser(ctx, identityUserID)
 	if err != nil {
 		return Reseller{}, err
 	}
-	for _, r := range list {
-		if r.IdentityUserID == uid {
-			return r.Clone(), nil
-		}
-	}
-	return Reseller{}, ErrNotFound
+	return s.loadResellerCached(ctx, resellerID)
 }
 
 // ResolveAccountByIdentityUser finds the end-user hosting Account bound to identityUserID.
 func (s *Service) ResolveAccountByIdentityUser(ctx context.Context, identityUserID string) (Account, error) {
-	uid := strings.TrimSpace(identityUserID)
-	if uid == "" {
-		return Account{}, ErrNotFound
-	}
-	if ext, ok := s.repo.(IdentityUserLookupRepo); ok {
-		return ext.GetAccountByIdentityUserID(ctx, uid)
-	}
-	list, err := s.repo.ListAccounts(ctx, AccountFilter{})
+	accountID, err := s.ResolveAccountIDByIdentityUser(ctx, identityUserID)
 	if err != nil {
 		return Account{}, err
 	}
-	for _, a := range list {
-		if a.IdentityUserID == uid {
-			return a.Clone(), nil
-		}
-	}
-	return Account{}, ErrNotFound
+	return s.repo.GetAccount(ctx, accountID)
 }
 
 // --- WHM ACL Lists (Root Admin Only) ---
@@ -356,7 +435,10 @@ func (s *Service) DeleteReseller(ctx context.Context, actor Actor, resellerID st
 			return err
 		}
 		identityUserID = res.IdentityUserID
-		tx.DeferEvict([]string{ResellerCacheKey(res.ID)}, []string{ResellerTag(res.ID)})
+		tx.DeferEvict(
+			[]string{ResellerCacheKey(res.ID), ResellerIDByIdentityUserCacheKey(res.IdentityUserID)},
+			[]string{ResellerTag(res.ID)},
+		)
 		return nil
 	})
 	if err != nil {
@@ -820,11 +902,22 @@ func (s *Service) authorizeAccountReadStrict(ctx context.Context, actor Actor, a
 
 // ListDomains lists all domains belonging to accountID.
 func (s *Service) ListDomains(ctx context.Context, actor Actor, accountID string) ([]Domain, error) {
-	acct, err := s.GetAccount(ctx, actor, accountID)
-	if err != nil {
-		return nil, err
+	id := strings.TrimSpace(accountID)
+	if actor.IsEndUser() {
+		if actor.AccountID != id {
+			return nil, ErrNotFound
+		}
+		if _, err := s.ResolveEffectiveAccountGate(ctx, id); err != nil {
+			return nil, err
+		}
+	} else {
+		acct, err := s.GetAccount(ctx, actor, id)
+		if err != nil {
+			return nil, err
+		}
+		id = acct.ID
 	}
-	items, err := s.repo.ListDomainsByAccount(ctx, acct.ID)
+	items, err := s.repo.ListDomainsByAccount(ctx, id)
 	if err != nil {
 		return nil, err
 	}

@@ -162,6 +162,11 @@ func (h *handler) requireReseller(next http.HandlerFunc) http.Handler {
 				return
 			}
 		}
+		// Reject suspended reseller callers fail-closed (direct reseller sessions/tokens).
+		if sessionImpersonatorID(cc) == "" && res.Status != hosting.ResellerStatusActive {
+			httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "reseller account is suspended")
+			return
+		}
 
 		actor := hosting.Actor{
 			UserID:             cc.User.ID,
@@ -203,7 +208,7 @@ func (h *handler) requireCPanel(allowSuspended bool, requiredFeature string, nex
 				ImpersonatorUserID: sessionImpersonatorID(cc),
 			}
 		case cc.User.Persona == identity.PersonaEndUser:
-			acct, err := h.deps.Hosting.ResolveAccountByIdentityUser(r.Context(), cc.User.ID)
+			resolvedAccountID, err := h.deps.Hosting.ResolveAccountIDByIdentityUser(r.Context(), cc.User.ID)
 			if err != nil {
 				if errors.Is(err, hosting.ErrNotFound) {
 					httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "hosting account not found for user")
@@ -212,7 +217,7 @@ func (h *handler) requireCPanel(allowSuspended bool, requiredFeature string, nex
 				httpkit.WriteProblem(w, http.StatusInternalServerError, "Internal Server Error", "failed to resolve hosting account")
 				return
 			}
-			accountID = acct.ID
+			accountID = resolvedAccountID
 			actor = hosting.Actor{
 				UserID:             cc.User.ID,
 				Persona:            identity.PersonaEndUser,

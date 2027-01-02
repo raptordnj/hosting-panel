@@ -45,6 +45,16 @@ func ResellerCacheKey(resellerID string) string {
 	return "cpanel:reseller:v1:" + strings.TrimSpace(resellerID)
 }
 
+// AccountIDByIdentityUserCacheKey returns the versioned Two-Tier cache key mapping identity_user_id -> account_id.
+func AccountIDByIdentityUserCacheKey(identityUserID string) string {
+	return "cpanel:id2acct:v1:" + strings.TrimSpace(identityUserID)
+}
+
+// ResellerIDByIdentityUserCacheKey returns the versioned Two-Tier cache key mapping identity_user_id -> reseller_id.
+func ResellerIDByIdentityUserCacheKey(identityUserID string) string {
+	return "cpanel:id2res:v1:" + strings.TrimSpace(identityUserID)
+}
+
 // DomainOwnerCacheKey returns the versioned Two-Tier cache key for a claimed eTLD+1 root domain.
 func DomainOwnerCacheKey(etld string) string {
 	return "cpanel:domain-owner:v1:" + strings.ToLower(strings.TrimSpace(etld))
@@ -123,6 +133,8 @@ func AccountGateTags(gate EffectiveAccountGate) []string {
 type HostingCache interface {
 	GetOrLoadAccountGate(ctx context.Context, accountID string, loader func(context.Context) (EffectiveAccountGate, bool, error)) (EffectiveAccountGate, bool, error)
 	GetOrLoadReseller(ctx context.Context, resellerID string, loader func(context.Context) (Reseller, bool, error)) (Reseller, bool, error)
+	GetOrLoadAccountIDByIdentityUser(ctx context.Context, identityUserID string, loader func(context.Context) (string, bool, error)) (string, bool, error)
+	GetOrLoadResellerIDByIdentityUser(ctx context.Context, identityUserID string, loader func(context.Context) (string, bool, error)) (string, bool, error)
 	GetOrLoadDomainOwner(ctx context.Context, etld string, loader func(context.Context) (ClaimedRootDomain, bool, error)) (ClaimedRootDomain, bool, error)
 	GetOrLoadPackagesByOwner(ctx context.Context, ownerResellerID *string, loader func(context.Context) ([]Package, bool, error)) ([]Package, bool, error)
 	GetOrLoadFeatureListsByOwner(ctx context.Context, ownerResellerID *string, loader func(context.Context) ([]FeatureList, bool, error)) ([]FeatureList, bool, error)
@@ -269,6 +281,128 @@ func (h *TwoTierHostingCache) GetOrLoadReseller(
 		return Reseller{}, false, err
 	}
 	return box.Value.Clone(), true, nil
+}
+
+// GetOrLoadAccountIDByIdentityUser caches identity_user_id -> account_id under
+// cpanel:id2acct:v1:{userID} with CachedBox negative caching (30s miss TTL),
+// instance-scoped SingleFlight, and dynamic AccountTag(accountID) tagging so
+// account mutations and terminations evict it post-commit.
+func (h *TwoTierHostingCache) GetOrLoadAccountIDByIdentityUser(
+	ctx context.Context,
+	identityUserID string,
+	loader func(context.Context) (string, bool, error),
+) (string, bool, error) {
+	return h.getOrLoadTaggedID(
+		ctx,
+		AccountIDByIdentityUserCacheKey(identityUserID),
+		AccountGateL1TTL,
+		AccountGateL2TTL,
+		AccountTag,
+		loader,
+	)
+}
+
+// GetOrLoadResellerIDByIdentityUser caches identity_user_id -> reseller_id under
+// cpanel:id2res:v1:{userID} with CachedBox negative caching (30s miss TTL),
+// instance-scoped SingleFlight, and dynamic ResellerTag(resellerID) tagging so
+// reseller mutations and deletions evict it post-commit.
+func (h *TwoTierHostingCache) GetOrLoadResellerIDByIdentityUser(
+	ctx context.Context,
+	identityUserID string,
+	loader func(context.Context) (string, bool, error),
+) (string, bool, error) {
+	return h.getOrLoadTaggedID(
+		ctx,
+		ResellerIDByIdentityUserCacheKey(identityUserID),
+		ResellerL1TTL,
+		ResellerL2TTL,
+		ResellerTag,
+		loader,
+	)
+}
+
+func (h *TwoTierHostingCache) getOrLoadTaggedID(
+	ctx context.Context,
+	key string,
+	l1TTL, l2TTL time.Duration,
+	tagFn func(string) string,
+	loader func(context.Context) (string, bool, error),
+) (string, bool, error) {
+	l1OnlyOpts := cache.EntryOptions{DisableL2: true}
+	baseOpts := cache.EntryOptions{
+		L1TTL:   l1TTL,
+		L2TTL:   l2TTL,
+		MissTTL: NegativeMissTTL,
+	}
+
+	// 1. Lock-free L1 fast path.
+	if box, hit, err := cache.ProbeOnly[string](ctx, h.tc, key, l1OnlyOpts); err != nil {
+		return "", false, err
+	} else if hit {
+		if !box.Found {
+			return "", false, nil
+		}
+		return box.Value, true, nil
+	}
+
+	// 2. Per-instance striped SingleFlight coalescing on L1 miss.
+	unlock := h.sf.Lock(key)
+	defer unlock()
+
+	if box, hit, err := cache.ProbeOnly[string](ctx, h.tc, key, l1OnlyOpts); err != nil {
+		return "", false, err
+	} else if hit {
+		if !box.Found {
+			return "", false, nil
+		}
+		return box.Value, true, nil
+	}
+
+	// 3. L1-cold / L2-warm probe with local tag re-indexing so RemoveByTag evicts L1 too.
+	if box, hit, err := cache.ProbeOnly[string](ctx, h.tc, key, baseOpts); err != nil {
+		return "", false, err
+	} else if hit {
+		if !box.Found {
+			return "", false, nil
+		}
+		h.reindexTaggedIDLocal(ctx, key, box.Value, l1TTL, tagFn(box.Value))
+		return box.Value, true, nil
+	}
+
+	val, found, err := loader(ctx)
+	if err != nil {
+		return "", false, err
+	}
+
+	var tags []string
+	if found && strings.TrimSpace(val) != "" {
+		tags = []string{tagFn(val)}
+	}
+	fullOpts := cache.EntryOptions{
+		L1TTL:   l1TTL,
+		L2TTL:   l2TTL,
+		MissTTL: NegativeMissTTL,
+		Tags:    tags,
+	}
+	written, err := cache.GetOrLoad(ctx, h.tc, key, fullOpts, func(context.Context) (string, bool, error) {
+		return val, found, nil
+	})
+	if err != nil || !written.Found {
+		return "", false, err
+	}
+	return written.Value, true, nil
+}
+
+func (h *TwoTierHostingCache) reindexTaggedIDLocal(ctx context.Context, key, id string, l1TTL time.Duration, tag string) {
+	h.tc.DeleteLocal([]string{key}, nil)
+	_, _ = cache.GetOrLoad(ctx, h.tc, key, cache.EntryOptions{
+		L1TTL:     l1TTL,
+		MissTTL:   NegativeMissTTL,
+		DisableL2: true,
+		Tags:      []string{tag},
+	}, func(context.Context) (string, bool, error) {
+		return id, true, nil
+	})
 }
 
 // GetOrLoadDomainOwner caches ClaimedRootDomain lookups under cpanel:domain-owner:v1:{etld}.

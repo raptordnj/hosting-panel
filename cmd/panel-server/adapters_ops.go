@@ -1,14 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
@@ -752,12 +753,12 @@ func (a *hostingResourceAgentAdapter) RevokeUserDBPrivileges(ctx context.Context
 	}
 	defer func() { _ = closeConn() }()
 	_, err = client.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
-		AccountId:    req.AccountID,
-		Username:     req.Username,
-		Engine:       mapHostingDBEngineProto(req.Engine),
-		DatabaseName: req.DatabaseName,
-		DbUsername:   req.DBUsername,
-		Privileges:   []string{},
+		AccountId:        req.AccountID,
+		Username:         req.Username,
+		Engine:           mapHostingDBEngineProto(req.Engine),
+		DatabaseName:     req.DatabaseName,
+		DbUsername:       req.DBUsername,
+		RevokePrivileges: true,
 	})
 	return err
 }
@@ -795,16 +796,15 @@ func (a *hostingResourceAgentAdapter) SyncUserFTPAccount(ctx context.Context, re
 		return err
 	}
 	defer func() { _ = closeConn() }()
-	_, err = client.SyncAccessAccount(ctx, &agentv1.SyncAccessAccountRequest{
-		AppId:               "hosting-" + req.Username,
-		Username:            req.Login,
-		Protocol:            agentv1.AccessProtocol_ACCESS_PROTOCOL_FTPS,
-		HomeSubpath:         req.HomeRelpath,
-		Uid:                 int32(req.LinuxUID),
-		Gid:                 int32(req.LinuxGID),
-		PasswordHash:        req.PasswordHash,
-		PasswordAuthEnabled: true,
-		Enabled:             !req.Suspended,
+	_, err = client.ManageHostingFTPAccount(ctx, &agentv1.ManageHostingFTPAccountRequest{
+		Username:     req.Username,
+		Uid:          int32(req.LinuxUID),
+		Gid:          int32(req.LinuxGID),
+		Login:        req.Login,
+		HomeRelpath:  req.HomeRelpath,
+		PasswordHash: req.PasswordHash,
+		Suspended:    req.Suspended,
+		Remove:       false,
 	})
 	return err
 }
@@ -815,10 +815,10 @@ func (a *hostingResourceAgentAdapter) RemoveUserFTPAccount(ctx context.Context, 
 		return err
 	}
 	defer func() { _ = closeConn() }()
-	_, err = client.DeleteAccessAccount(ctx, &agentv1.DeleteAccessAccountRequest{
-		AppId:    "hosting-" + username,
-		Username: login,
-		Protocol: agentv1.AccessProtocol_ACCESS_PROTOCOL_FTPS,
+	_, err = client.ManageHostingFTPAccount(ctx, &agentv1.ManageHostingFTPAccountRequest{
+		Username: username,
+		Login:    login,
+		Remove:   true,
 	})
 	return err
 }
@@ -829,17 +829,16 @@ func (a *hostingResourceAgentAdapter) ApplyUserCronJob(ctx context.Context, req 
 		return err
 	}
 	defer func() { _ = closeConn() }()
-	_, err = client.ApplyCronUnit(ctx, &agentv1.ApplyCronUnitRequest{
-		AppId:       "hosting-" + req.Username,
+	_, err = client.ManageHostingCronJob(ctx, &agentv1.ManageHostingCronJobRequest{
+		Username:    req.Username,
+		Uid:         int32(req.LinuxUID),
+		Gid:         int32(req.LinuxGID),
 		JobId:       req.JobID,
-		ShortId:     req.Username,
 		Name:        req.Name,
 		Schedule:    req.Schedule,
 		CommandArgv: req.CommandArgv,
-		WorkingDir:  "/home/" + req.Username,
-		Username:    req.Username,
-		GroupName:   req.Username,
 		Enabled:     req.Enabled,
+		Remove:      false,
 	})
 	return err
 }
@@ -850,9 +849,10 @@ func (a *hostingResourceAgentAdapter) RemoveUserCronJob(ctx context.Context, nod
 		return err
 	}
 	defer func() { _ = closeConn() }()
-	_, err = client.RemoveCronUnit(ctx, &agentv1.RemoveCronUnitRequest{
-		AppId: "hosting-" + username,
-		JobId: jobID,
+	_, err = client.ManageHostingCronJob(ctx, &agentv1.ManageHostingCronJobRequest{
+		Username: username,
+		JobId:    jobID,
+		Remove:   true,
 	})
 	return err
 }
@@ -930,15 +930,141 @@ func (a *hostingResourceAgentAdapter) RestoreAccountBackup(ctx context.Context, 
 	return err
 }
 
-type hostingBackupStreamAdapter struct{}
+type hostingBackupStreamAdapter struct {
+	nodes  *nodes.Service
+	dialer nodes.AgentDialer
+}
 
-func (hostingBackupStreamAdapter) OpenEncryptedBackup(_ context.Context, _, storagePath string) (io.ReadCloser, error) {
-	clean := filepath.Clean(strings.TrimSpace(storagePath))
-	prefix := filepath.Clean(hosting.AccountBackupRootDir) + string(filepath.Separator)
-	if !strings.HasPrefix(clean, prefix) {
+func newHostingBackupStreamAdapter(nodesSvc *nodes.Service, dialer nodes.AgentDialer) *hostingBackupStreamAdapter {
+	return &hostingBackupStreamAdapter{
+		nodes:  nodesSvc,
+		dialer: dialer,
+	}
+}
+
+func (a *hostingBackupStreamAdapter) OpenEncryptedBackup(ctx context.Context, nodeID, storagePath string) (io.ReadCloser, error) {
+	raw := strings.TrimSpace(storagePath)
+	if raw == "" || strings.ContainsAny(raw, "\x00\n\r\\") {
+		return nil, fmt.Errorf("%w: invalid backup storage path", hosting.ErrForbidden)
+	}
+	clean := filepath.Clean(raw)
+	if clean != raw {
+		return nil, fmt.Errorf("%w: backup storage path must be a clean absolute path", hosting.ErrForbidden)
+	}
+	prefix := filepath.Clean(hosting.AccountBackupRootDir) + "/"
+	rest, ok := strings.CutPrefix(clean, prefix)
+	if !ok {
 		return nil, fmt.Errorf("%w: backup storage path outside allowed root", hosting.ErrForbidden)
 	}
-	return os.Open(clean)
+	username, filePart, hasSlash := strings.Cut(rest, "/")
+	if !hasSlash || username == "" || filePart == "" {
+		return nil, fmt.Errorf("%w: backup storage path must target an account archive", hosting.ErrForbidden)
+	}
+	if _, err := hosting.ValidateUsername(username); err != nil {
+		return nil, fmt.Errorf("%w: invalid backup account username", hosting.ErrForbidden)
+	}
+	if a == nil || a.nodes == nil || a.dialer == nil || strings.TrimSpace(nodeID) == "" {
+		return nil, fmt.Errorf("hosting backup stream dialer unavailable for node %q", nodeID)
+	}
+
+	nodeInfo, err := a.nodes.GetNode(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	client, closeConn, err := a.dialer.Dial(ctx, nodeInfo)
+	if err != nil {
+		return nil, err
+	}
+
+	streamCtx, cancel := context.WithCancel(ctx)
+	stream, err := client.StreamAccountBackup(streamCtx, &agentv1.StreamAccountBackupRequest{
+		Username:    username,
+		StoragePath: clean,
+	})
+	if err != nil {
+		cancel()
+		_ = closeConn()
+		return nil, err
+	}
+
+	// Prime the first chunk so immediate gRPC validation/NotFound/PermissionDenied errors
+	// surface directly from OpenEncryptedBackup without leaving an idle pipe goroutine.
+	firstChunk, err := stream.Recv()
+	if err != nil {
+		cancel()
+		_ = closeConn()
+		if errors.Is(err, io.EOF) {
+			return io.NopCloser(bytes.NewReader(nil)), nil
+		}
+		return nil, err
+	}
+	if firstChunk.GetEof() {
+		cancel()
+		_ = closeConn()
+		return io.NopCloser(bytes.NewReader(firstChunk.GetData())), nil
+	}
+
+	pr, pw := io.Pipe()
+	done := make(chan struct{})
+	go func() {
+		defer func() {
+			cancel()
+			_ = closeConn()
+			close(done)
+		}()
+		if data := firstChunk.GetData(); len(data) > 0 {
+			if _, werr := pw.Write(data); werr != nil {
+				return
+			}
+		}
+		for {
+			chunk, rerr := stream.Recv()
+			if rerr != nil {
+				if errors.Is(rerr, io.EOF) {
+					_ = pw.Close()
+				} else {
+					_ = pw.CloseWithError(rerr)
+				}
+				return
+			}
+			if data := chunk.GetData(); len(data) > 0 {
+				if _, werr := pw.Write(data); werr != nil {
+					return
+				}
+			}
+			if chunk.GetEof() {
+				_ = pw.Close()
+				return
+			}
+		}
+	}()
+
+	return &grpcBackupStreamReader{
+		pr:     pr,
+		cancel: cancel,
+		done:   done,
+	}, nil
+}
+
+type grpcBackupStreamReader struct {
+	pr     *io.PipeReader
+	cancel context.CancelFunc
+	done   chan struct{}
+	once   sync.Once
+}
+
+func (r *grpcBackupStreamReader) Read(p []byte) (int, error) {
+	return r.pr.Read(p)
+}
+
+func (r *grpcBackupStreamReader) Close() error {
+	var err error
+	r.once.Do(func() {
+		r.cancel()
+		err = r.pr.Close()
+		<-r.done
+	})
+	return err
 }
 
 type hostingFileManagerAdapter struct {
@@ -964,15 +1090,18 @@ func (a *hostingFileManagerAdapter) dial(ctx context.Context, nodeID string) (ag
 	return a.dialer.Dial(ctx, nodeInfo)
 }
 
-func (a *hostingFileManagerAdapter) ListDir(ctx context.Context, nodeID, username string, _ int, relPath string) ([]hosting.UserFileEntry, error) {
+func (a *hostingFileManagerAdapter) ListDir(ctx context.Context, nodeID, username string, uid int, relPath string) ([]hosting.UserFileEntry, error) {
 	client, closeConn, err := a.dial(ctx, nodeID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = closeConn() }()
-	resp, err := client.ListDirectory(ctx, &agentv1.ListDirectoryRequest{
-		AppId:   username,
-		RelPath: relPath,
+	resp, err := client.ManageHostingFiles(ctx, &agentv1.ManageHostingFilesRequest{
+		Op:       agentv1.HostingFileOp_HOSTING_FILE_OP_LIST_DIR,
+		Username: username,
+		Uid:      int32(uid),
+		Gid:      int32(uid),
+		RelPath:  relPath,
 	})
 	if err != nil {
 		return nil, err
@@ -990,15 +1119,18 @@ func (a *hostingFileManagerAdapter) ListDir(ctx context.Context, nodeID, usernam
 	return out, nil
 }
 
-func (a *hostingFileManagerAdapter) ReadFile(ctx context.Context, nodeID, username string, _ int, relPath string) ([]byte, error) {
+func (a *hostingFileManagerAdapter) ReadFile(ctx context.Context, nodeID, username string, uid int, relPath string) ([]byte, error) {
 	client, closeConn, err := a.dial(ctx, nodeID)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = closeConn() }()
-	resp, err := client.ReadFile(ctx, &agentv1.ReadFileRequest{
-		AppId:   username,
-		RelPath: relPath,
+	resp, err := client.ManageHostingFiles(ctx, &agentv1.ManageHostingFilesRequest{
+		Op:       agentv1.HostingFileOp_HOSTING_FILE_OP_READ_FILE,
+		Username: username,
+		Uid:      int32(uid),
+		Gid:      int32(uid),
+		RelPath:  relPath,
 	})
 	if err != nil {
 		return nil, err
@@ -1012,26 +1144,29 @@ func (a *hostingFileManagerAdapter) WriteFile(ctx context.Context, nodeID, usern
 		return err
 	}
 	defer func() { _ = closeConn() }()
-	_, err = client.WriteFileAtomic(ctx, &agentv1.WriteFileAtomicRequest{
-		AppId:   username,
-		RelPath: relPath,
-		Content: data,
-		Uid:     int32(uid),
-		Gid:     int32(uid),
+	_, err = client.ManageHostingFiles(ctx, &agentv1.ManageHostingFilesRequest{
+		Op:       agentv1.HostingFileOp_HOSTING_FILE_OP_WRITE_FILE,
+		Username: username,
+		Uid:      int32(uid),
+		Gid:      int32(uid),
+		RelPath:  relPath,
+		Content:  data,
 	})
 	return err
 }
 
-func (a *hostingFileManagerAdapter) DeleteEntry(ctx context.Context, nodeID, username string, _ int, relPath string) error {
+func (a *hostingFileManagerAdapter) DeleteEntry(ctx context.Context, nodeID, username string, uid int, relPath string) error {
 	client, closeConn, err := a.dial(ctx, nodeID)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = closeConn() }()
-	_, err = client.DeleteEntries(ctx, &agentv1.DeleteEntriesRequest{
-		AppId:     username,
-		RelPaths:  []string{relPath},
-		Permanent: true,
+	_, err = client.ManageHostingFiles(ctx, &agentv1.ManageHostingFilesRequest{
+		Op:       agentv1.HostingFileOp_HOSTING_FILE_OP_DELETE_ENTRY,
+		Username: username,
+		Uid:      int32(uid),
+		Gid:      int32(uid),
+		RelPath:  relPath,
 	})
 	return err
 }

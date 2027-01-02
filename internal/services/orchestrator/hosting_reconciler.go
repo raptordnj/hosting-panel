@@ -18,9 +18,13 @@ import (
 )
 
 const (
-	DefaultHostingBandwidthInterval = 5 * time.Minute
-	DefaultHostingEventsGroup       = "orchestrator-hosting-v1"
-	DefaultHostingLeaderLeaseName   = "orchestrator:hosting:bandwidth"
+	DefaultHostingBandwidthInterval    = 5 * time.Minute
+	DefaultHostingEventsGroup          = "orchestrator-hosting-v1"
+	DefaultHostingEventsDLQStream      = "panel:events:dlq:v1"
+	DefaultHostingLeaderLeaseName      = "orchestrator:hosting:bandwidth"
+	DefaultHostingEventsClaimMinIdle   = 30 * time.Second
+	DefaultHostingEventsClaimInterval  = 10 * time.Second
+	DefaultHostingEventsMaxDeliveries  = 5
 )
 
 // HostingReconcilerStore is the narrow persistence boundary required by HostingReconciler
@@ -52,8 +56,12 @@ type HostingReconcilerConfig struct {
 	Queue             queue.DurableQueue
 	Elector           HostingLeaderRunner
 	EventsStream      string
+	DLQStream         string
 	ConsumerGroup     string
 	ConsumerName      string
+	ClaimMinIdle      time.Duration
+	ClaimInterval     time.Duration
+	MaxDeliveries     int
 	BandwidthInterval time.Duration
 	Clock             func() time.Time
 	RevokeSessions    func(ctx context.Context, userID string) error
@@ -70,12 +78,18 @@ type HostingReconciler struct {
 	queue             queue.DurableQueue
 	elector           HostingLeaderRunner
 	eventsStream      string
+	dlqStream         string
 	consumerGroup     string
 	consumerName      string
+	claimMinIdle      time.Duration
+	claimInterval     time.Duration
+	maxDeliveries     int
 	bandwidthInterval time.Duration
 	now               func() time.Time
 	revokeSessions    func(ctx context.Context, userID string) error
 	logger            *slog.Logger
+
+	deliveries map[string]int
 }
 
 // NewHostingReconciler constructs a validated HostingReconciler.
@@ -90,6 +104,10 @@ func NewHostingReconciler(cfg HostingReconcilerConfig) (*HostingReconciler, erro
 	if stream == "" {
 		stream = outbox.DefaultStream
 	}
+	dlqStream := strings.TrimSpace(cfg.DLQStream)
+	if dlqStream == "" {
+		dlqStream = DefaultHostingEventsDLQStream
+	}
 	group := strings.TrimSpace(cfg.ConsumerGroup)
 	if group == "" {
 		group = DefaultHostingEventsGroup
@@ -97,6 +115,18 @@ func NewHostingReconciler(cfg HostingReconcilerConfig) (*HostingReconciler, erro
 	consumer := strings.TrimSpace(cfg.ConsumerName)
 	if consumer == "" {
 		consumer = "orchestrator-hosting"
+	}
+	claimMinIdle := cfg.ClaimMinIdle
+	if claimMinIdle <= 0 {
+		claimMinIdle = DefaultHostingEventsClaimMinIdle
+	}
+	claimInterval := cfg.ClaimInterval
+	if claimInterval <= 0 {
+		claimInterval = DefaultHostingEventsClaimInterval
+	}
+	maxDeliveries := cfg.MaxDeliveries
+	if maxDeliveries <= 0 {
+		maxDeliveries = DefaultHostingEventsMaxDeliveries
 	}
 	interval := cfg.BandwidthInterval
 	if interval <= 0 {
@@ -118,12 +148,17 @@ func NewHostingReconciler(cfg HostingReconcilerConfig) (*HostingReconciler, erro
 		queue:             cfg.Queue,
 		elector:           cfg.Elector,
 		eventsStream:      stream,
+		dlqStream:         dlqStream,
 		consumerGroup:     group,
 		consumerName:      consumer,
+		claimMinIdle:      claimMinIdle,
+		claimInterval:     claimInterval,
+		maxDeliveries:     maxDeliveries,
 		bandwidthInterval: interval,
 		now:               clk,
 		revokeSessions:    cfg.RevokeSessions,
 		logger:            logger,
+		deliveries:        make(map[string]int),
 	}, nil
 }
 
@@ -167,10 +202,26 @@ func (r *HostingReconciler) runEventsConsumer(ctx context.Context) error {
 	if err := r.queue.EnsureGroup(ctx, r.eventsStream, r.consumerGroup); err != nil {
 		return fmt.Errorf("hosting reconciler ensure group: %w", err)
 	}
+
+	// Startup recovery pass for any orphaned/failed PEL entries.
+	if err := r.reclaimPendingEvents(ctx); err != nil && ctx.Err() == nil {
+		r.logger.Warn("hosting reconciler initial AutoClaim failed", "error", err)
+	}
+
+	claimTicker := time.NewTicker(r.claimInterval)
+	defer claimTicker.Stop()
+
 	for {
-		if ctx.Err() != nil {
+		select {
+		case <-ctx.Done():
 			return nil
+		case <-claimTicker.C:
+			if err := r.reclaimPendingEvents(ctx); err != nil && ctx.Err() == nil {
+				r.logger.Warn("hosting reconciler periodic AutoClaim failed", "error", err)
+			}
+		default:
 		}
+
 		msgs, err := r.queue.ReadGroup(ctx, r.eventsStream, r.consumerGroup, r.consumerName, 16, 250*time.Millisecond)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -186,23 +237,82 @@ func (r *HostingReconciler) runEventsConsumer(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return nil
 			}
-			var env outbox.Envelope
-			if uerr := json.Unmarshal(msg.Payload, &env); uerr != nil {
-				// Poison or non-envelope message on shared events stream; ack so we don't spin.
-				_ = r.queue.Ack(ctx, r.eventsStream, r.consumerGroup, msg.ID)
-				continue
-			}
-			if env.EventName != hosting.EventPackageUpdated {
-				_ = r.queue.Ack(ctx, r.eventsStream, r.consumerGroup, msg.ID)
-				continue
-			}
-			if herr := r.HandleOutboxEnvelope(ctx, env); herr != nil {
-				r.logger.Warn("hosting package update fan-out failed", "event_id", env.ID, "error", herr)
-				continue
-			}
-			_ = r.queue.Ack(ctx, r.eventsStream, r.consumerGroup, msg.ID)
+			r.processEventMessage(ctx, msg)
 		}
 	}
+}
+
+func (r *HostingReconciler) reclaimPendingEvents(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	msgs, err := r.queue.AutoClaim(ctx, r.eventsStream, r.consumerGroup, r.consumerName, r.claimMinIdle, 16)
+	if err != nil {
+		return err
+	}
+	for _, msg := range msgs {
+		if ctx.Err() != nil {
+			return nil
+		}
+		r.processEventMessage(ctx, msg)
+	}
+	return nil
+}
+
+func (r *HostingReconciler) processEventMessage(ctx context.Context, msg queue.Message) {
+	var env outbox.Envelope
+	if uerr := json.Unmarshal(msg.Payload, &env); uerr != nil {
+		// Poison or non-envelope message on shared events stream; move to DLQ and ack.
+		r.dlqAndAckEvent(ctx, msg, fmt.Sprintf("unmarshal outbox envelope: %v", uerr))
+		return
+	}
+	if env.EventName != hosting.EventPackageUpdated {
+		r.ackEvent(ctx, msg.ID)
+		return
+	}
+
+	r.deliveries[msg.ID]++
+	if herr := r.HandleOutboxEnvelope(ctx, env); herr != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		attempts := r.deliveries[msg.ID]
+		r.logger.Warn("hosting package update fan-out failed",
+			"msg_id", msg.ID,
+			"event_id", env.ID,
+			"attempt", attempts,
+			"max_deliveries", r.maxDeliveries,
+			"error", herr,
+		)
+		if attempts >= r.maxDeliveries {
+			r.dlqAndAckEvent(ctx, msg, fmt.Sprintf("hosting package update failed after %d deliveries: %v", attempts, herr))
+		}
+		return
+	}
+	r.ackEvent(ctx, msg.ID)
+}
+
+func (r *HostingReconciler) ackEvent(ctx context.Context, msgID string) {
+	ackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := r.queue.Ack(ackCtx, r.eventsStream, r.consumerGroup, msgID); err != nil {
+		r.logger.Warn("hosting reconciler XACK failed", "msg_id", msgID, "error", err)
+		return
+	}
+	delete(r.deliveries, msgID)
+}
+
+func (r *HostingReconciler) dlqAndAckEvent(ctx context.Context, msg queue.Message, reason string) {
+	if ctx.Err() != nil {
+		return
+	}
+	opCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if _, err := r.queue.MoveToDLQ(opCtx, r.dlqStream, msg.ID, msg.Payload, reason); err != nil {
+		r.logger.Error("hosting reconciler MoveToDLQ failed", "msg_id", msg.ID, "error", err)
+		return
+	}
+	r.ackEvent(opCtx, msg.ID)
 }
 
 func (r *HostingReconciler) runBandwidthLoop(ctx context.Context) error {
@@ -361,6 +471,13 @@ func (r *HostingReconciler) RunBandwidthCycle(ctx context.Context) error {
 			continue
 		}
 
+		// Apply node-agent unsuspend BEFORE mutating PostgreSQL so transient node-agent
+		// failures leave DB state intact and retry cleanly on the next cycle.
+		if err := r.applyNodeSuspendState(ctx, acct, false, agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_UNSPECIFIED, ""); err != nil {
+			errs = append(errs, fmt.Errorf("node unsuspend %s: %w", acct.Username, err))
+			continue
+		}
+
 		acct.Status = tr.NextStatus
 		acct.SuspendedBy = tr.NextSuspendedBy
 		acct.SuspendReason = ""
@@ -376,9 +493,6 @@ func (r *HostingReconciler) RunBandwidthCycle(ctx context.Context) error {
 		usage.MeasuredAt = now
 		_ = r.store.UpsertAccountUsage(ctx, usage)
 
-		if err := r.applyNodeSuspendState(ctx, acct, false, agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_UNSPECIFIED, ""); err != nil {
-			errs = append(errs, fmt.Errorf("node unsuspend %s: %w", acct.Username, err))
-		}
 		if r.invalidator != nil {
 			_ = r.invalidator.Evict(ctx, []string{hosting.AccountGateCacheKey(acct.ID)}, []string{hosting.AccountTag(acct.ID)})
 		}
@@ -474,6 +588,12 @@ func (r *HostingReconciler) RunBandwidthCycle(ctx context.Context) error {
 					continue
 				}
 				reason := fmt.Sprintf("Monthly bandwidth limit exceeded (%d / %d MiB)", hosting.BytesToMBCeil(usage.BandwidthBytes), pkg.BandwidthQuotaMB)
+				// Apply node-agent 509 suspension BEFORE mutating PostgreSQL so transient
+				// node-agent errors do not leave DB suspended while host vhosts stay active.
+				if err := r.applyNodeSuspendState(ctx, acct, true, agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_BANDWIDTH_EXCEEDED_509, reason); err != nil {
+					errs = append(errs, fmt.Errorf("node suspend 509 %s: %w", acct.Username, err))
+					continue
+				}
 				acct.Status = tr.NextStatus
 				acct.SuspendedBy = tr.NextSuspendedBy
 				acct.SuspendReason = reason
@@ -483,9 +603,6 @@ func (r *HostingReconciler) RunBandwidthCycle(ctx context.Context) error {
 				if err := r.store.UpdateAccount(ctx, acct); err != nil {
 					errs = append(errs, fmt.Errorf("auto-suspend bandwidth account %s: %w", acct.ID, err))
 					continue
-				}
-				if err := r.applyNodeSuspendState(ctx, acct, true, agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_BANDWIDTH_EXCEEDED_509, reason); err != nil {
-					errs = append(errs, fmt.Errorf("node suspend 509 %s: %w", acct.Username, err))
 				}
 				if r.revokeSessions != nil && acct.IdentityUserID != "" {
 					_ = r.revokeSessions(ctx, acct.IdentityUserID)

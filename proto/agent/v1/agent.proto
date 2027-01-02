@@ -63,7 +63,7 @@ service NodeAgentService {
   rpc ListHostServices(ListHostServicesRequest) returns (ListHostServicesResponse);
   rpc ManageHostService(ManageHostServiceRequest) returns (ManageHostServiceResponse);
 
-  // --- cPanel/WHM Hosting User, Cage, Quota, Valkey ACL & Loopback Firewall RPCs (48-58) ---
+  // --- cPanel/WHM Hosting User, Cage, Quota, Valkey ACL & Loopback Firewall RPCs (48-62) ---
   rpc ProvisionHostingUser(ProvisionHostingUserRequest) returns (ProvisionHostingUserResponse);
   rpc UpdateHostingUserLimits(UpdateHostingUserLimitsRequest) returns (UpdateHostingUserLimitsResponse);
   rpc SetHostingUserSuspended(SetHostingUserSuspendedRequest) returns (SetHostingUserSuspendedResponse);
@@ -75,6 +75,10 @@ service NodeAgentService {
   rpc MeasureHostingUsage(MeasureHostingUsageRequest) returns (MeasureHostingUsageResponse);
   rpc RunAccountBackup(RunAccountBackupRequest) returns (RunAccountBackupResponse);
   rpc RestoreAccountBackup(RestoreAccountBackupRequest) returns (RestoreAccountBackupResponse);
+  rpc ManageHostingFTPAccount(ManageHostingFTPAccountRequest) returns (ManageHostingFTPAccountResponse);
+  rpc ManageHostingCronJob(ManageHostingCronJobRequest) returns (ManageHostingCronJobResponse);
+  rpc ManageHostingFiles(ManageHostingFilesRequest) returns (ManageHostingFilesResponse);
+  rpc StreamAccountBackup(StreamAccountBackupRequest) returns (stream StreamAccountBackupChunk);
 }
 
 // --- Shared Resource, Hardening & Upstream Types ---
@@ -1649,6 +1653,7 @@ message ProvisionUserDatabaseRequest {
   string admin_dsn = 11;
   bool drop = 12;
   bool drop_user = 13;
+  bool revoke_privileges = 14;
 }
 
 message ProvisionUserDatabaseResponse {
@@ -1792,4 +1797,89 @@ message RestoreAccountBackupResponse {
   int32 databases_restored = 3;
   int64 completed_at_unix_ms = 4;
   string message = 5;
+}
+
+// --- 59. ManageHostingFTPAccount ---
+
+message ManageHostingFTPAccountRequest {
+  string account_id = 1;
+  string username = 2;
+  int32 uid = 3;
+  int32 gid = 4;
+  // Virtual FTP sub-account login formatted "<subuser>@<domain>".
+  string login = 5;
+  // Relative home directory strictly beneath /home/<username>.
+  string home_relpath = 6;
+  string password_hash = 7;
+  bool suspended = 8;
+  bool remove = 9;
+}
+
+message ManageHostingFTPAccountResponse {
+  string login = 1;
+  string jailed_home_dir = 2;
+  bool applied = 3;
+  bool removed = 4;
+}
+
+// --- 60. ManageHostingCronJob ---
+
+message ManageHostingCronJobRequest {
+  string account_id = 1;
+  string username = 2;
+  int32 uid = 3;
+  int32 gid = 4;
+  string job_id = 5;
+  string name = 6;
+  string schedule = 7;
+  repeated string command_argv = 8;
+  bool enabled = 9;
+  bool remove = 10;
+}
+
+message ManageHostingCronJobResponse {
+  string service_unit_name = 1;
+  string timer_unit_name = 2;
+  bool applied = 3;
+  bool removed = 4;
+}
+
+// --- 61. ManageHostingFiles ---
+
+enum HostingFileOp {
+  HOSTING_FILE_OP_UNSPECIFIED = 0;
+  HOSTING_FILE_OP_LIST_DIR = 1;
+  HOSTING_FILE_OP_READ_FILE = 2;
+  HOSTING_FILE_OP_WRITE_FILE = 3;
+  HOSTING_FILE_OP_DELETE_ENTRY = 4;
+}
+
+message ManageHostingFilesRequest {
+  HostingFileOp op = 1;
+  string account_id = 2;
+  string username = 3;
+  int32 uid = 4;
+  int32 gid = 5;
+  string rel_path = 6;
+  bytes content = 7;
+}
+
+message ManageHostingFilesResponse {
+  repeated FileEntry entries = 1;
+  bytes content = 2;
+  bool deleted = 3;
+}
+
+// --- 62. StreamAccountBackup ---
+
+message StreamAccountBackupRequest {
+  string account_id = 1;
+  string username = 2;
+  // Encrypted backup archive path strictly beneath /var/lib/hosting-panel/account-backups/<username>/.
+  string storage_path = 3;
+}
+
+message StreamAccountBackupChunk {
+  bytes data = 1;
+  bool eof = 2;
 }

@@ -119,8 +119,18 @@ func (h *handler) mintAccountSSO(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Resellers must only impersonate their own child accounts (never self-account via customer SSO).
+	// Resellers must be active and may only impersonate their own child accounts
+	// (never self-account via customer SSO).
 	if actor.IsReseller() {
+		res, rerr := h.deps.Hosting.GetReseller(r.Context(), actor, actor.ResellerID)
+		if rerr != nil {
+			writeDomainError(w, rerr)
+			return
+		}
+		if res.Status != hosting.ResellerStatusActive {
+			httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "reseller account is suspended")
+			return
+		}
 		if acct.IsResellerSelf || acct.OwnerResellerID == nil || *acct.OwnerResellerID != actor.ResellerID {
 			httpkit.WriteProblem(w, http.StatusNotFound, "Not Found", "hosting account not found")
 			return

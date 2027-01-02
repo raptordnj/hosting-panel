@@ -334,7 +334,7 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 			UpdatedAt:            now,
 		}
 
-		evictKeys := []string{ResellerCacheKey(reseller.ID)}
+		evictKeys := []string{ResellerCacheKey(reseller.ID), ResellerIDByIdentityUserCacheKey(reseller.IdentityUserID)}
 		evictTags := []string{ResellerTag(reseller.ID)}
 
 		if req.OwnsSelfAccount {
@@ -392,7 +392,7 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 			selfID := selfAcct.ID
 			reseller.SelfAccountID = &selfID
 
-			evictKeys = append(evictKeys, AccountGateCacheKey(selfAcct.ID), DomainOwnerCacheKey(selfETLD))
+			evictKeys = append(evictKeys, AccountGateCacheKey(selfAcct.ID), AccountIDByIdentityUserCacheKey(selfAcct.IdentityUserID), DomainOwnerCacheKey(selfETLD))
 			evictTags = append(evictTags, AccountTag(selfAcct.ID), DomainOwnerTag(selfETLD))
 			tx.DeferEvent(AccountLifecycleEvent{
 				Name:       EventAccountProvisioned,
@@ -1158,7 +1158,7 @@ func (s *Service) CreateAccount(ctx context.Context, actor Actor, req CreateAcco
 			OccurredAt:      now,
 		})
 		tx.DeferEvict(
-			[]string{AccountGateCacheKey(acct.ID), DomainOwnerCacheKey(etld)},
+			[]string{AccountGateCacheKey(acct.ID), AccountIDByIdentityUserCacheKey(acct.IdentityUserID), DomainOwnerCacheKey(etld)},
 			[]string{AccountTag(acct.ID), DomainOwnerTag(etld)},
 		)
 		created = acct.Clone()
@@ -1566,7 +1566,7 @@ func (s *Service) TerminateAccount(ctx context.Context, actor Actor, accountID s
 			return err
 		}
 
-		evictKeys := []string{AccountGateCacheKey(acct.ID)}
+		evictKeys := []string{AccountGateCacheKey(acct.ID), AccountIDByIdentityUserCacheKey(acct.IdentityUserID)}
 		evictTags := []string{AccountTag(acct.ID)}
 		for _, d := range domains {
 			evictKeys = append(evictKeys, DomainOwnerCacheKey(d.ETLDPlusOne))
@@ -1859,7 +1859,10 @@ func (s *Service) GetReseller(ctx context.Context, actor Actor, resellerID strin
 	if !actor.IsRootAdmin() && !actor.IsReseller() {
 		return Reseller{}, ErrForbidden
 	}
+	return s.loadResellerCached(ctx, resellerID)
+}
 
+func (s *Service) loadResellerCached(ctx context.Context, resellerID string) (Reseller, error) {
 	loader := func(loadCtx context.Context) (Reseller, bool, error) {
 		r, err := s.repo.GetReseller(loadCtx, resellerID)
 		if err != nil {

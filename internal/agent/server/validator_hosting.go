@@ -39,6 +39,9 @@ var (
 	reHostingRuntimeVersion = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$`)
 	reBandwidthMonth        = regexp.MustCompile(`^20[0-9]{2}-(0[1-9]|1[0-2])$`)
 	reValkeyKeyPrefix       = regexp.MustCompile(`^[a-z][a-z0-9_:-]{2,63}$`)
+	reHostingFTPSubuser     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,31}$`)
+	reHostingBcryptHash     = regexp.MustCompile(`^\$2[aby]\$(0[4-9]|[12][0-9]|3[01])\$[./A-Za-z0-9]{53}$`)
+	reHostingSHA512Hash     = regexp.MustCompile(`^\$6\$(rounds=[0-9]+\$)?[./A-Za-z0-9]{1,16}\$[./A-Za-z0-9]{86}$`)
 
 	reservedHostingUsernames = map[string]struct{}{
 		"root":          {},
@@ -720,6 +723,51 @@ func ValidateProvisionUserDatabaseRequest(req *agentv1.ProvisionUserDatabaseRequ
 	if err := validateSQLDatabaseEngine(req.GetEngine()); err != nil {
 		return err
 	}
+	if req.GetMaxConnections() < 0 || req.GetMaxConnections() > HostingMaxDBConnections {
+		return invalidArg("invalid max_connections %d: must be in [0, %d]", req.GetMaxConnections(), HostingMaxDBConnections)
+	}
+	if err := validateHostOrIP(req.GetHost()); err != nil {
+		return err
+	}
+	if err := validateAnyPort(req.GetPort()); err != nil {
+		return err
+	}
+	if hasControlChars(req.GetAdminDsn()) {
+		return invalidArg("admin_dsn contains forbidden control characters")
+	}
+
+	// Mode 1: Drop database user/role only (drop_user == true && database_name == "").
+	if req.GetDropUser() && req.GetDatabaseName() == "" {
+		if req.GetDrop() || req.GetRevokePrivileges() {
+			return invalidArg("drop_user without database_name cannot be combined with drop or revoke_privileges")
+		}
+		if err := ValidateHostingDBIdentifier(req.GetUsername(), req.GetDbUsername(), "db_username"); err != nil {
+			return err
+		}
+		if strings.ContainsAny(req.GetDbPassword(), "\x00\n\r") {
+			return invalidArg("db_password contains forbidden control characters")
+		}
+		return nil
+	}
+
+	// Mode 2: Revoke privileges held by db_username on database_name (revoke_privileges == true).
+	if req.GetRevokePrivileges() {
+		if req.GetDrop() || req.GetDropUser() {
+			return invalidArg("revoke_privileges cannot be combined with drop or drop_user")
+		}
+		if err := ValidateHostingDBIdentifier(req.GetUsername(), req.GetDatabaseName(), "database_name"); err != nil {
+			return err
+		}
+		if err := ValidateHostingDBIdentifier(req.GetUsername(), req.GetDbUsername(), "db_username"); err != nil {
+			return err
+		}
+		if strings.ContainsAny(req.GetDbPassword(), "\x00\n\r") {
+			return invalidArg("db_password contains forbidden control characters")
+		}
+		return nil
+	}
+
+	// Mode 3: Provision database/grants or drop database (optionally with drop_user).
 	if err := ValidateHostingDBIdentifier(req.GetUsername(), req.GetDatabaseName(), "database_name"); err != nil {
 		return err
 	}
@@ -735,23 +783,11 @@ func ValidateProvisionUserDatabaseRequest(req *agentv1.ProvisionUserDatabaseRequ
 	} else if strings.ContainsAny(req.GetDbPassword(), "\x00\n\r") {
 		return invalidArg("db_password contains forbidden control characters")
 	}
-	if req.GetMaxConnections() < 0 || req.GetMaxConnections() > HostingMaxDBConnections {
-		return invalidArg("invalid max_connections %d: must be in [0, %d]", req.GetMaxConnections(), HostingMaxDBConnections)
-	}
 	for i, priv := range req.GetPrivileges() {
 		norm := strings.ToUpper(strings.TrimSpace(priv))
 		if _, ok := allowedHostingSQLPrivileges[norm]; !ok {
 			return invalidArg("invalid privileges[%d] %q", i, priv)
 		}
-	}
-	if err := validateHostOrIP(req.GetHost()); err != nil {
-		return err
-	}
-	if err := validateAnyPort(req.GetPort()); err != nil {
-		return err
-	}
-	if hasControlChars(req.GetAdminDsn()) {
-		return invalidArg("admin_dsn contains forbidden control characters")
 	}
 	return nil
 }
@@ -985,4 +1021,194 @@ func ValidateRestoreAccountBackupRequest(req *agentv1.RestoreAccountBackupReques
 		return invalidArg("expected_sha256 must be a 64-character hex digest")
 	}
 	return validateHostingBackupDatabases(req.GetUsername(), req.GetDatabases())
+}
+
+// =============================================================================
+// HOSTING FTP, CRON, JAILED FILES & BACKUP STREAM VALIDATORS (59-62)
+// =============================================================================
+
+const maxHostingFileContentBytes = 16 << 20 // 16 MiB
+
+func validateHostingFTPLogin(login string) error {
+	if hasControlChars(login) || strings.ContainsAny(login, " \t:/\\") {
+		return invalidArg("invalid ftp login %q", login)
+	}
+	at := strings.IndexByte(login, '@')
+	if at <= 0 || at != strings.LastIndexByte(login, '@') {
+		return invalidArg("invalid ftp login %q: must be formatted as <subuser>@<domain>", login)
+	}
+	subuser := login[:at]
+	domain := login[at+1:]
+	if !reHostingFTPSubuser.MatchString(subuser) || strings.Contains(subuser, "..") {
+		return invalidArg("invalid ftp subuser %q", subuser)
+	}
+	return ValidateHostingDomain(domain)
+}
+
+func validateHostingFTPPasswordHash(hash string) error {
+	if hash == "" || hasControlChars(hash) || strings.Contains(hash, ":") {
+		return invalidArg("invalid ftp password_hash")
+	}
+	if reHostingBcryptHash.MatchString(hash) || reHostingSHA512Hash.MatchString(hash) {
+		return nil
+	}
+	return invalidArg("invalid ftp password_hash: must be bcrypt ($2a$/$2b$/$2y$) or SHA-512-crypt ($6$)")
+}
+
+func ValidateManageHostingFTPAccountRequest(req *agentv1.ManageHostingFTPAccountRequest) error {
+	if req == nil {
+		return invalidArg("request must not be nil")
+	}
+	if err := validateSafeID("account_id", req.GetAccountId(), false); err != nil {
+		return err
+	}
+	if err := ValidateHostingUsername(req.GetUsername()); err != nil {
+		return err
+	}
+	if err := validateHostingFTPLogin(req.GetLogin()); err != nil {
+		return err
+	}
+	if req.GetRemove() {
+		if req.GetUid() != 0 || req.GetGid() != 0 {
+			if err := ValidateHostingUIDGID(req.GetUid(), req.GetGid()); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := ValidateHostingUIDGID(req.GetUid(), req.GetGid()); err != nil {
+		return err
+	}
+	if hr := req.GetHomeRelpath(); hr != "" {
+		if err := ValidateDocrootRelpath(hr); err != nil {
+			return err
+		}
+	}
+	if !req.GetSuspended() {
+		if err := validateHostingFTPPasswordHash(req.GetPasswordHash()); err != nil {
+			return err
+		}
+	} else if req.GetPasswordHash() != "" && (hasControlChars(req.GetPasswordHash()) || strings.Contains(req.GetPasswordHash(), ":")) {
+		return invalidArg("invalid ftp password_hash")
+	}
+	return nil
+}
+
+func ValidateManageHostingCronJobRequest(req *agentv1.ManageHostingCronJobRequest) error {
+	if req == nil {
+		return invalidArg("request must not be nil")
+	}
+	if err := validateSafeID("account_id", req.GetAccountId(), false); err != nil {
+		return err
+	}
+	if err := ValidateHostingUsername(req.GetUsername()); err != nil {
+		return err
+	}
+	if err := validateSafeID("job_id", req.GetJobId(), true); err != nil {
+		return err
+	}
+	if req.GetRemove() {
+		if req.GetUid() != 0 || req.GetGid() != 0 {
+			if err := ValidateHostingUIDGID(req.GetUid(), req.GetGid()); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := ValidateHostingUIDGID(req.GetUid(), req.GetGid()); err != nil {
+		return err
+	}
+	if hasControlChars(req.GetName()) {
+		return invalidArg("name contains forbidden control characters")
+	}
+	if _, err := ops.CronToOnCalendar(req.GetSchedule()); err != nil {
+		return invalidArg("invalid cron schedule: %v", err)
+	}
+	argv := req.GetCommandArgv()
+	if err := validateCommandArgv(argv); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(argv[0], "/") {
+		return invalidArg("command_argv[0] %q must be an absolute path", argv[0])
+	}
+	baseBin := strings.ToLower(filepath.Base(argv[0]))
+	if _, isShell := forbiddenShellNames[baseBin]; isShell {
+		return invalidArg("shell binary %q is forbidden in hosting cron command_argv", argv[0])
+	}
+	if baseBin == "env" {
+		if err := validateCronEnvWrapper(argv[1:]); err != nil {
+			return err
+		}
+	}
+	for i, arg := range argv {
+		if hasControlChars(arg) {
+			return invalidArg("command_argv[%d] contains forbidden control characters", i)
+		}
+	}
+	return nil
+}
+
+func ValidateManageHostingFilesRequest(req *agentv1.ManageHostingFilesRequest) error {
+	if req == nil {
+		return invalidArg("request must not be nil")
+	}
+	if err := validateSafeID("account_id", req.GetAccountId(), false); err != nil {
+		return err
+	}
+	if err := ValidateHostingUsername(req.GetUsername()); err != nil {
+		return err
+	}
+	if err := ValidateHostingUIDGID(req.GetUid(), req.GetGid()); err != nil {
+		return err
+	}
+	rel := req.GetRelPath()
+	if strings.HasPrefix(rel, "/") {
+		return invalidArg("invalid rel_path %q: must be relative to /home/%s", rel, req.GetUsername())
+	}
+	switch req.GetOp() {
+	case agentv1.HostingFileOp_HOSTING_FILE_OP_LIST_DIR:
+		if err := ValidateJailRelPath(rel, false); err != nil {
+			return err
+		}
+		if len(req.GetContent()) > 0 {
+			return invalidArg("content must be empty for LIST_DIR")
+		}
+	case agentv1.HostingFileOp_HOSTING_FILE_OP_READ_FILE:
+		if err := ValidateJailRelPath(rel, true); err != nil {
+			return err
+		}
+		if len(req.GetContent()) > 0 {
+			return invalidArg("content must be empty for READ_FILE")
+		}
+	case agentv1.HostingFileOp_HOSTING_FILE_OP_WRITE_FILE:
+		if err := ValidateJailRelPath(rel, true); err != nil {
+			return err
+		}
+		if len(req.GetContent()) > maxHostingFileContentBytes {
+			return invalidArg("content exceeds maximum size of %d bytes", maxHostingFileContentBytes)
+		}
+	case agentv1.HostingFileOp_HOSTING_FILE_OP_DELETE_ENTRY:
+		if err := ValidateJailRelPath(rel, true); err != nil {
+			return err
+		}
+		if len(req.GetContent()) > 0 {
+			return invalidArg("content must be empty for DELETE_ENTRY")
+		}
+	default:
+		return invalidArg("invalid hosting file op %v", req.GetOp())
+	}
+	return nil
+}
+
+func ValidateStreamAccountBackupRequest(req *agentv1.StreamAccountBackupRequest) error {
+	if req == nil {
+		return invalidArg("request must not be nil")
+	}
+	if err := validateSafeID("account_id", req.GetAccountId(), false); err != nil {
+		return err
+	}
+	if err := ValidateHostingUsername(req.GetUsername()); err != nil {
+		return err
+	}
+	return validateHostingBackupLocalPath(req.GetUsername(), req.GetStoragePath())
 }

@@ -152,8 +152,8 @@ func isPublicRootAPIPath(p string) bool {
 		return true
 	}
 	if p == "/api/v1/auth" || strings.HasPrefix(p, "/api/v1/auth/") {
-		// /api/v1/auth/2fa/* routes are registered on authedMux and guarded there.
-		if p == "/api/v1/auth/2fa" || strings.HasPrefix(p, "/api/v1/auth/2fa/") {
+		// /api/v1/auth/2fa/* and /api/v1/auth/sso/exit routes are registered on authedMux and guarded there.
+		if p == "/api/v1/auth/2fa" || strings.HasPrefix(p, "/api/v1/auth/2fa/") || p == "/api/v1/auth/sso/exit" {
 			return false
 		}
 		return true

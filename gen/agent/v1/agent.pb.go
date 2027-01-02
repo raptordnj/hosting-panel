@@ -901,6 +901,61 @@ func (HostingBackupKind) EnumDescriptor() ([]byte, []int) {
 	return file_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
+type HostingFileOp int32
+
+const (
+	HostingFileOp_HOSTING_FILE_OP_UNSPECIFIED  HostingFileOp = 0
+	HostingFileOp_HOSTING_FILE_OP_LIST_DIR     HostingFileOp = 1
+	HostingFileOp_HOSTING_FILE_OP_READ_FILE    HostingFileOp = 2
+	HostingFileOp_HOSTING_FILE_OP_WRITE_FILE   HostingFileOp = 3
+	HostingFileOp_HOSTING_FILE_OP_DELETE_ENTRY HostingFileOp = 4
+)
+
+// Enum value maps for HostingFileOp.
+var (
+	HostingFileOp_name = map[int32]string{
+		0: "HOSTING_FILE_OP_UNSPECIFIED",
+		1: "HOSTING_FILE_OP_LIST_DIR",
+		2: "HOSTING_FILE_OP_READ_FILE",
+		3: "HOSTING_FILE_OP_WRITE_FILE",
+		4: "HOSTING_FILE_OP_DELETE_ENTRY",
+	}
+	HostingFileOp_value = map[string]int32{
+		"HOSTING_FILE_OP_UNSPECIFIED":  0,
+		"HOSTING_FILE_OP_LIST_DIR":     1,
+		"HOSTING_FILE_OP_READ_FILE":    2,
+		"HOSTING_FILE_OP_WRITE_FILE":   3,
+		"HOSTING_FILE_OP_DELETE_ENTRY": 4,
+	}
+)
+
+func (x HostingFileOp) Enum() *HostingFileOp {
+	p := new(HostingFileOp)
+	*p = x
+	return p
+}
+
+func (x HostingFileOp) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (HostingFileOp) Descriptor() protoreflect.EnumDescriptor {
+	return file_agent_v1_agent_proto_enumTypes[16].Descriptor()
+}
+
+func (HostingFileOp) Type() protoreflect.EnumType {
+	return &file_agent_v1_agent_proto_enumTypes[16]
+}
+
+func (x HostingFileOp) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use HostingFileOp.Descriptor instead.
+func (HostingFileOp) EnumDescriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+}
+
 type CgroupLimits struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// CPU quota expressed as percentage (e.g. 100 = 1 vCPU, 200 = 2 vCPUs).
@@ -12659,17 +12714,18 @@ type ProvisionUserDatabaseRequest struct {
 	// Must strictly carry the "<username>_" prefix.
 	DatabaseName string `protobuf:"bytes,4,opt,name=database_name,json=databaseName,proto3" json:"database_name,omitempty"`
 	// Must strictly carry the "<username>_" prefix.
-	DbUsername     string   `protobuf:"bytes,5,opt,name=db_username,json=dbUsername,proto3" json:"db_username,omitempty"`
-	DbPassword     string   `protobuf:"bytes,6,opt,name=db_password,json=dbPassword,proto3" json:"db_password,omitempty"`
-	MaxConnections int32    `protobuf:"varint,7,opt,name=max_connections,json=maxConnections,proto3" json:"max_connections,omitempty"`
-	Privileges     []string `protobuf:"bytes,8,rep,name=privileges,proto3" json:"privileges,omitempty"`
-	Host           string   `protobuf:"bytes,9,opt,name=host,proto3" json:"host,omitempty"`
-	Port           int32    `protobuf:"varint,10,opt,name=port,proto3" json:"port,omitempty"`
-	AdminDsn       string   `protobuf:"bytes,11,opt,name=admin_dsn,json=adminDsn,proto3" json:"admin_dsn,omitempty"`
-	Drop           bool     `protobuf:"varint,12,opt,name=drop,proto3" json:"drop,omitempty"`
-	DropUser       bool     `protobuf:"varint,13,opt,name=drop_user,json=dropUser,proto3" json:"drop_user,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	DbUsername       string   `protobuf:"bytes,5,opt,name=db_username,json=dbUsername,proto3" json:"db_username,omitempty"`
+	DbPassword       string   `protobuf:"bytes,6,opt,name=db_password,json=dbPassword,proto3" json:"db_password,omitempty"`
+	MaxConnections   int32    `protobuf:"varint,7,opt,name=max_connections,json=maxConnections,proto3" json:"max_connections,omitempty"`
+	Privileges       []string `protobuf:"bytes,8,rep,name=privileges,proto3" json:"privileges,omitempty"`
+	Host             string   `protobuf:"bytes,9,opt,name=host,proto3" json:"host,omitempty"`
+	Port             int32    `protobuf:"varint,10,opt,name=port,proto3" json:"port,omitempty"`
+	AdminDsn         string   `protobuf:"bytes,11,opt,name=admin_dsn,json=adminDsn,proto3" json:"admin_dsn,omitempty"`
+	Drop             bool     `protobuf:"varint,12,opt,name=drop,proto3" json:"drop,omitempty"`
+	DropUser         bool     `protobuf:"varint,13,opt,name=drop_user,json=dropUser,proto3" json:"drop_user,omitempty"`
+	RevokePrivileges bool     `protobuf:"varint,14,opt,name=revoke_privileges,json=revokePrivileges,proto3" json:"revoke_privileges,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ProvisionUserDatabaseRequest) Reset() {
@@ -12789,6 +12845,13 @@ func (x *ProvisionUserDatabaseRequest) GetDrop() bool {
 func (x *ProvisionUserDatabaseRequest) GetDropUser() bool {
 	if x != nil {
 		return x.DropUser
+	}
+	return false
+}
+
+func (x *ProvisionUserDatabaseRequest) GetRevokePrivileges() bool {
+	if x != nil {
+		return x.RevokePrivileges
 	}
 	return false
 }
@@ -13945,6 +14008,633 @@ func (x *RestoreAccountBackupResponse) GetMessage() string {
 	return ""
 }
 
+type ManageHostingFTPAccountRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username  string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Uid       int32                  `protobuf:"varint,3,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid       int32                  `protobuf:"varint,4,opt,name=gid,proto3" json:"gid,omitempty"`
+	// Virtual FTP sub-account login formatted "<subuser>@<domain>".
+	Login string `protobuf:"bytes,5,opt,name=login,proto3" json:"login,omitempty"`
+	// Relative home directory strictly beneath /home/<username>.
+	HomeRelpath   string `protobuf:"bytes,6,opt,name=home_relpath,json=homeRelpath,proto3" json:"home_relpath,omitempty"`
+	PasswordHash  string `protobuf:"bytes,7,opt,name=password_hash,json=passwordHash,proto3" json:"password_hash,omitempty"`
+	Suspended     bool   `protobuf:"varint,8,opt,name=suspended,proto3" json:"suspended,omitempty"`
+	Remove        bool   `protobuf:"varint,9,opt,name=remove,proto3" json:"remove,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ManageHostingFTPAccountRequest) Reset() {
+	*x = ManageHostingFTPAccountRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[157]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManageHostingFTPAccountRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManageHostingFTPAccountRequest) ProtoMessage() {}
+
+func (x *ManageHostingFTPAccountRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[157]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManageHostingFTPAccountRequest.ProtoReflect.Descriptor instead.
+func (*ManageHostingFTPAccountRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{157}
+}
+
+func (x *ManageHostingFTPAccountRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ManageHostingFTPAccountRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ManageHostingFTPAccountRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *ManageHostingFTPAccountRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *ManageHostingFTPAccountRequest) GetLogin() string {
+	if x != nil {
+		return x.Login
+	}
+	return ""
+}
+
+func (x *ManageHostingFTPAccountRequest) GetHomeRelpath() string {
+	if x != nil {
+		return x.HomeRelpath
+	}
+	return ""
+}
+
+func (x *ManageHostingFTPAccountRequest) GetPasswordHash() string {
+	if x != nil {
+		return x.PasswordHash
+	}
+	return ""
+}
+
+func (x *ManageHostingFTPAccountRequest) GetSuspended() bool {
+	if x != nil {
+		return x.Suspended
+	}
+	return false
+}
+
+func (x *ManageHostingFTPAccountRequest) GetRemove() bool {
+	if x != nil {
+		return x.Remove
+	}
+	return false
+}
+
+type ManageHostingFTPAccountResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Login         string                 `protobuf:"bytes,1,opt,name=login,proto3" json:"login,omitempty"`
+	JailedHomeDir string                 `protobuf:"bytes,2,opt,name=jailed_home_dir,json=jailedHomeDir,proto3" json:"jailed_home_dir,omitempty"`
+	Applied       bool                   `protobuf:"varint,3,opt,name=applied,proto3" json:"applied,omitempty"`
+	Removed       bool                   `protobuf:"varint,4,opt,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ManageHostingFTPAccountResponse) Reset() {
+	*x = ManageHostingFTPAccountResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[158]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManageHostingFTPAccountResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManageHostingFTPAccountResponse) ProtoMessage() {}
+
+func (x *ManageHostingFTPAccountResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[158]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManageHostingFTPAccountResponse.ProtoReflect.Descriptor instead.
+func (*ManageHostingFTPAccountResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{158}
+}
+
+func (x *ManageHostingFTPAccountResponse) GetLogin() string {
+	if x != nil {
+		return x.Login
+	}
+	return ""
+}
+
+func (x *ManageHostingFTPAccountResponse) GetJailedHomeDir() string {
+	if x != nil {
+		return x.JailedHomeDir
+	}
+	return ""
+}
+
+func (x *ManageHostingFTPAccountResponse) GetApplied() bool {
+	if x != nil {
+		return x.Applied
+	}
+	return false
+}
+
+func (x *ManageHostingFTPAccountResponse) GetRemoved() bool {
+	if x != nil {
+		return x.Removed
+	}
+	return false
+}
+
+type ManageHostingCronJobRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Uid           int32                  `protobuf:"varint,3,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid           int32                  `protobuf:"varint,4,opt,name=gid,proto3" json:"gid,omitempty"`
+	JobId         string                 `protobuf:"bytes,5,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Name          string                 `protobuf:"bytes,6,opt,name=name,proto3" json:"name,omitempty"`
+	Schedule      string                 `protobuf:"bytes,7,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	CommandArgv   []string               `protobuf:"bytes,8,rep,name=command_argv,json=commandArgv,proto3" json:"command_argv,omitempty"`
+	Enabled       bool                   `protobuf:"varint,9,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	Remove        bool                   `protobuf:"varint,10,opt,name=remove,proto3" json:"remove,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ManageHostingCronJobRequest) Reset() {
+	*x = ManageHostingCronJobRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[159]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManageHostingCronJobRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManageHostingCronJobRequest) ProtoMessage() {}
+
+func (x *ManageHostingCronJobRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[159]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManageHostingCronJobRequest.ProtoReflect.Descriptor instead.
+func (*ManageHostingCronJobRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{159}
+}
+
+func (x *ManageHostingCronJobRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ManageHostingCronJobRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ManageHostingCronJobRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *ManageHostingCronJobRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *ManageHostingCronJobRequest) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *ManageHostingCronJobRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *ManageHostingCronJobRequest) GetSchedule() string {
+	if x != nil {
+		return x.Schedule
+	}
+	return ""
+}
+
+func (x *ManageHostingCronJobRequest) GetCommandArgv() []string {
+	if x != nil {
+		return x.CommandArgv
+	}
+	return nil
+}
+
+func (x *ManageHostingCronJobRequest) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *ManageHostingCronJobRequest) GetRemove() bool {
+	if x != nil {
+		return x.Remove
+	}
+	return false
+}
+
+type ManageHostingCronJobResponse struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	ServiceUnitName string                 `protobuf:"bytes,1,opt,name=service_unit_name,json=serviceUnitName,proto3" json:"service_unit_name,omitempty"`
+	TimerUnitName   string                 `protobuf:"bytes,2,opt,name=timer_unit_name,json=timerUnitName,proto3" json:"timer_unit_name,omitempty"`
+	Applied         bool                   `protobuf:"varint,3,opt,name=applied,proto3" json:"applied,omitempty"`
+	Removed         bool                   `protobuf:"varint,4,opt,name=removed,proto3" json:"removed,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *ManageHostingCronJobResponse) Reset() {
+	*x = ManageHostingCronJobResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[160]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManageHostingCronJobResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManageHostingCronJobResponse) ProtoMessage() {}
+
+func (x *ManageHostingCronJobResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[160]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManageHostingCronJobResponse.ProtoReflect.Descriptor instead.
+func (*ManageHostingCronJobResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{160}
+}
+
+func (x *ManageHostingCronJobResponse) GetServiceUnitName() string {
+	if x != nil {
+		return x.ServiceUnitName
+	}
+	return ""
+}
+
+func (x *ManageHostingCronJobResponse) GetTimerUnitName() string {
+	if x != nil {
+		return x.TimerUnitName
+	}
+	return ""
+}
+
+func (x *ManageHostingCronJobResponse) GetApplied() bool {
+	if x != nil {
+		return x.Applied
+	}
+	return false
+}
+
+func (x *ManageHostingCronJobResponse) GetRemoved() bool {
+	if x != nil {
+		return x.Removed
+	}
+	return false
+}
+
+type ManageHostingFilesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Op            HostingFileOp          `protobuf:"varint,1,opt,name=op,proto3,enum=agent.v1.HostingFileOp" json:"op,omitempty"`
+	AccountId     string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username      string                 `protobuf:"bytes,3,opt,name=username,proto3" json:"username,omitempty"`
+	Uid           int32                  `protobuf:"varint,4,opt,name=uid,proto3" json:"uid,omitempty"`
+	Gid           int32                  `protobuf:"varint,5,opt,name=gid,proto3" json:"gid,omitempty"`
+	RelPath       string                 `protobuf:"bytes,6,opt,name=rel_path,json=relPath,proto3" json:"rel_path,omitempty"`
+	Content       []byte                 `protobuf:"bytes,7,opt,name=content,proto3" json:"content,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ManageHostingFilesRequest) Reset() {
+	*x = ManageHostingFilesRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[161]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManageHostingFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManageHostingFilesRequest) ProtoMessage() {}
+
+func (x *ManageHostingFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[161]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManageHostingFilesRequest.ProtoReflect.Descriptor instead.
+func (*ManageHostingFilesRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{161}
+}
+
+func (x *ManageHostingFilesRequest) GetOp() HostingFileOp {
+	if x != nil {
+		return x.Op
+	}
+	return HostingFileOp_HOSTING_FILE_OP_UNSPECIFIED
+}
+
+func (x *ManageHostingFilesRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *ManageHostingFilesRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *ManageHostingFilesRequest) GetUid() int32 {
+	if x != nil {
+		return x.Uid
+	}
+	return 0
+}
+
+func (x *ManageHostingFilesRequest) GetGid() int32 {
+	if x != nil {
+		return x.Gid
+	}
+	return 0
+}
+
+func (x *ManageHostingFilesRequest) GetRelPath() string {
+	if x != nil {
+		return x.RelPath
+	}
+	return ""
+}
+
+func (x *ManageHostingFilesRequest) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+type ManageHostingFilesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*FileEntry           `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	Content       []byte                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	Deleted       bool                   `protobuf:"varint,3,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ManageHostingFilesResponse) Reset() {
+	*x = ManageHostingFilesResponse{}
+	mi := &file_agent_v1_agent_proto_msgTypes[162]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ManageHostingFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ManageHostingFilesResponse) ProtoMessage() {}
+
+func (x *ManageHostingFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[162]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ManageHostingFilesResponse.ProtoReflect.Descriptor instead.
+func (*ManageHostingFilesResponse) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{162}
+}
+
+func (x *ManageHostingFilesResponse) GetEntries() []*FileEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *ManageHostingFilesResponse) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *ManageHostingFilesResponse) GetDeleted() bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return false
+}
+
+type StreamAccountBackupRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AccountId string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Username  string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	// Encrypted backup archive path strictly beneath /var/lib/hosting-panel/account-backups/<username>/.
+	StoragePath   string `protobuf:"bytes,3,opt,name=storage_path,json=storagePath,proto3" json:"storage_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StreamAccountBackupRequest) Reset() {
+	*x = StreamAccountBackupRequest{}
+	mi := &file_agent_v1_agent_proto_msgTypes[163]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StreamAccountBackupRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StreamAccountBackupRequest) ProtoMessage() {}
+
+func (x *StreamAccountBackupRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[163]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StreamAccountBackupRequest.ProtoReflect.Descriptor instead.
+func (*StreamAccountBackupRequest) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{163}
+}
+
+func (x *StreamAccountBackupRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *StreamAccountBackupRequest) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *StreamAccountBackupRequest) GetStoragePath() string {
+	if x != nil {
+		return x.StoragePath
+	}
+	return ""
+}
+
+type StreamAccountBackupChunk struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Eof           bool                   `protobuf:"varint,2,opt,name=eof,proto3" json:"eof,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *StreamAccountBackupChunk) Reset() {
+	*x = StreamAccountBackupChunk{}
+	mi := &file_agent_v1_agent_proto_msgTypes[164]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *StreamAccountBackupChunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*StreamAccountBackupChunk) ProtoMessage() {}
+
+func (x *StreamAccountBackupChunk) ProtoReflect() protoreflect.Message {
+	mi := &file_agent_v1_agent_proto_msgTypes[164]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use StreamAccountBackupChunk.ProtoReflect.Descriptor instead.
+func (*StreamAccountBackupChunk) Descriptor() ([]byte, []int) {
+	return file_agent_v1_agent_proto_rawDescGZIP(), []int{164}
+}
+
+func (x *StreamAccountBackupChunk) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+func (x *StreamAccountBackupChunk) GetEof() bool {
+	if x != nil {
+		return x.Eof
+	}
+	return false
+}
+
 var File_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_agent_v1_agent_proto_rawDesc = "" +
@@ -15082,7 +15772,7 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\vlisten_port\x18\a \x01(\x05R\n" +
 	"listenPort\x12\x18\n" +
 	"\aapplied\x18\b \x01(\bR\aapplied\x12\x18\n" +
-	"\aremoved\x18\t \x01(\bR\aremoved\"\xb1\x03\n" +
+	"\aremoved\x18\t \x01(\bR\aremoved\"\xde\x03\n" +
 	"\x1cProvisionUserDatabaseRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
@@ -15102,7 +15792,8 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	" \x01(\x05R\x04port\x12\x1b\n" +
 	"\tadmin_dsn\x18\v \x01(\tR\badminDsn\x12\x12\n" +
 	"\x04drop\x18\f \x01(\bR\x04drop\x12\x1b\n" +
-	"\tdrop_user\x18\r \x01(\bR\bdropUser\"\x9c\x02\n" +
+	"\tdrop_user\x18\r \x01(\bR\bdropUser\x12+\n" +
+	"\x11revoke_privileges\x18\x0e \x01(\bR\x10revokePrivileges\"\x9c\x02\n" +
 	"\x1dProvisionUserDatabaseResponse\x12#\n" +
 	"\rdatabase_name\x18\x01 \x01(\tR\fdatabaseName\x12\x1f\n" +
 	"\vdb_username\x18\x02 \x01(\tR\n" +
@@ -15219,7 +15910,62 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x0efiles_restored\x18\x02 \x01(\x05R\rfilesRestored\x12-\n" +
 	"\x12databases_restored\x18\x03 \x01(\x05R\x11databasesRestored\x12/\n" +
 	"\x14completed_at_unix_ms\x18\x04 \x01(\x03R\x11completedAtUnixMs\x12\x18\n" +
-	"\amessage\x18\x05 \x01(\tR\amessage*\xb7\x01\n" +
+	"\amessage\x18\x05 \x01(\tR\amessage\"\x93\x02\n" +
+	"\x1eManageHostingFTPAccountRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x03 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x04 \x01(\x05R\x03gid\x12\x14\n" +
+	"\x05login\x18\x05 \x01(\tR\x05login\x12!\n" +
+	"\fhome_relpath\x18\x06 \x01(\tR\vhomeRelpath\x12#\n" +
+	"\rpassword_hash\x18\a \x01(\tR\fpasswordHash\x12\x1c\n" +
+	"\tsuspended\x18\b \x01(\bR\tsuspended\x12\x16\n" +
+	"\x06remove\x18\t \x01(\bR\x06remove\"\x93\x01\n" +
+	"\x1fManageHostingFTPAccountResponse\x12\x14\n" +
+	"\x05login\x18\x01 \x01(\tR\x05login\x12&\n" +
+	"\x0fjailed_home_dir\x18\x02 \x01(\tR\rjailedHomeDir\x12\x18\n" +
+	"\aapplied\x18\x03 \x01(\bR\aapplied\x12\x18\n" +
+	"\aremoved\x18\x04 \x01(\bR\aremoved\"\x98\x02\n" +
+	"\x1bManageHostingCronJobRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x03 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x04 \x01(\x05R\x03gid\x12\x15\n" +
+	"\x06job_id\x18\x05 \x01(\tR\x05jobId\x12\x12\n" +
+	"\x04name\x18\x06 \x01(\tR\x04name\x12\x1a\n" +
+	"\bschedule\x18\a \x01(\tR\bschedule\x12!\n" +
+	"\fcommand_argv\x18\b \x03(\tR\vcommandArgv\x12\x18\n" +
+	"\aenabled\x18\t \x01(\bR\aenabled\x12\x16\n" +
+	"\x06remove\x18\n" +
+	" \x01(\bR\x06remove\"\xa6\x01\n" +
+	"\x1cManageHostingCronJobResponse\x12*\n" +
+	"\x11service_unit_name\x18\x01 \x01(\tR\x0fserviceUnitName\x12&\n" +
+	"\x0ftimer_unit_name\x18\x02 \x01(\tR\rtimerUnitName\x12\x18\n" +
+	"\aapplied\x18\x03 \x01(\bR\aapplied\x12\x18\n" +
+	"\aremoved\x18\x04 \x01(\bR\aremoved\"\xd8\x01\n" +
+	"\x19ManageHostingFilesRequest\x12'\n" +
+	"\x02op\x18\x01 \x01(\x0e2\x17.agent.v1.HostingFileOpR\x02op\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x03 \x01(\tR\busername\x12\x10\n" +
+	"\x03uid\x18\x04 \x01(\x05R\x03uid\x12\x10\n" +
+	"\x03gid\x18\x05 \x01(\x05R\x03gid\x12\x19\n" +
+	"\brel_path\x18\x06 \x01(\tR\arelPath\x12\x18\n" +
+	"\acontent\x18\a \x01(\fR\acontent\"\x7f\n" +
+	"\x1aManageHostingFilesResponse\x12-\n" +
+	"\aentries\x18\x01 \x03(\v2\x13.agent.v1.FileEntryR\aentries\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\fR\acontent\x12\x18\n" +
+	"\adeleted\x18\x03 \x01(\bR\adeleted\"z\n" +
+	"\x1aStreamAccountBackupRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12!\n" +
+	"\fstorage_path\x18\x03 \x01(\tR\vstoragePath\"@\n" +
+	"\x18StreamAccountBackupChunk\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x10\n" +
+	"\x03eof\x18\x02 \x01(\bR\x03eof*\xb7\x01\n" +
 	"\fUpstreamKind\x12\x1d\n" +
 	"\x19UPSTREAM_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12UPSTREAM_KIND_HTTP\x10\x01\x12\x19\n" +
@@ -15315,7 +16061,13 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x1fHOSTING_BACKUP_KIND_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18HOSTING_BACKUP_KIND_FULL\x10\x01\x12\x1c\n" +
 	"\x18HOSTING_BACKUP_KIND_HOME\x10\x02\x12!\n" +
-	"\x1dHOSTING_BACKUP_KIND_DATABASES\x10\x032\xcf(\n" +
+	"\x1dHOSTING_BACKUP_KIND_DATABASES\x10\x03*\xaf\x01\n" +
+	"\rHostingFileOp\x12\x1f\n" +
+	"\x1bHOSTING_FILE_OP_UNSPECIFIED\x10\x00\x12\x1c\n" +
+	"\x18HOSTING_FILE_OP_LIST_DIR\x10\x01\x12\x1d\n" +
+	"\x19HOSTING_FILE_OP_READ_FILE\x10\x02\x12\x1e\n" +
+	"\x1aHOSTING_FILE_OP_WRITE_FILE\x10\x03\x12 \n" +
+	"\x1cHOSTING_FILE_OP_DELETE_ENTRY\x10\x042\xea+\n" +
 	"\x10NodeAgentService\x12J\n" +
 	"\vGetHostInfo\x12\x1c.agent.v1.GetHostInfoRequest\x1a\x1d.agent.v1.GetHostInfoResponse\x12P\n" +
 	"\rEnsureAppUser\x12\x1e.agent.v1.EnsureAppUserRequest\x1a\x1f.agent.v1.EnsureAppUserResponse\x12M\n" +
@@ -15379,7 +16131,11 @@ const file_agent_v1_agent_proto_rawDesc = "" +
 	"\x14SyncLoopbackFirewall\x12%.agent.v1.SyncLoopbackFirewallRequest\x1a&.agent.v1.SyncLoopbackFirewallResponse\x12b\n" +
 	"\x13MeasureHostingUsage\x12$.agent.v1.MeasureHostingUsageRequest\x1a%.agent.v1.MeasureHostingUsageResponse\x12Y\n" +
 	"\x10RunAccountBackup\x12!.agent.v1.RunAccountBackupRequest\x1a\".agent.v1.RunAccountBackupResponse\x12e\n" +
-	"\x14RestoreAccountBackup\x12%.agent.v1.RestoreAccountBackupRequest\x1a&.agent.v1.RestoreAccountBackupResponse2\x8e\x02\n" +
+	"\x14RestoreAccountBackup\x12%.agent.v1.RestoreAccountBackupRequest\x1a&.agent.v1.RestoreAccountBackupResponse\x12n\n" +
+	"\x17ManageHostingFTPAccount\x12(.agent.v1.ManageHostingFTPAccountRequest\x1a).agent.v1.ManageHostingFTPAccountResponse\x12e\n" +
+	"\x14ManageHostingCronJob\x12%.agent.v1.ManageHostingCronJobRequest\x1a&.agent.v1.ManageHostingCronJobResponse\x12_\n" +
+	"\x12ManageHostingFiles\x12#.agent.v1.ManageHostingFilesRequest\x1a$.agent.v1.ManageHostingFilesResponse\x12a\n" +
+	"\x13StreamAccountBackup\x12$.agent.v1.StreamAccountBackupRequest\x1a\".agent.v1.StreamAccountBackupChunk0\x012\x8e\x02\n" +
 	"\x11AgentAddonService\x12P\n" +
 	"\rInvokeAddonOp\x12\x1e.agent.v1.InvokeAddonOpRequest\x1a\x1f.agent.v1.InvokeAddonOpResponse\x12O\n" +
 	"\rStreamAddonOp\x12\x1e.agent.v1.InvokeAddonOpRequest\x1a\x1c.agent.v1.StreamAddonOpChunk0\x01\x12V\n" +
@@ -15399,8 +16155,8 @@ func file_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_agent_v1_agent_proto_rawDescData
 }
 
-var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 16)
-var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 171)
+var file_agent_v1_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 17)
+var file_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 179)
 var file_agent_v1_agent_proto_goTypes = []any{
 	(UpstreamKind)(0),                        // 0: agent.v1.UpstreamKind
 	(ReleaseSourceType)(0),                   // 1: agent.v1.ReleaseSourceType
@@ -15418,405 +16174,424 @@ var file_agent_v1_agent_proto_goTypes = []any{
 	(HostingDomainKind)(0),                   // 13: agent.v1.HostingDomainKind
 	(HostingRuntimeType)(0),                  // 14: agent.v1.HostingRuntimeType
 	(HostingBackupKind)(0),                   // 15: agent.v1.HostingBackupKind
-	(*CgroupLimits)(nil),                     // 16: agent.v1.CgroupLimits
-	(*HardeningOptions)(nil),                 // 17: agent.v1.HardeningOptions
-	(*UpstreamTarget)(nil),                   // 18: agent.v1.UpstreamTarget
-	(*GetHostInfoRequest)(nil),               // 19: agent.v1.GetHostInfoRequest
-	(*InstalledRuntimeInfo)(nil),             // 20: agent.v1.InstalledRuntimeInfo
-	(*GetHostInfoResponse)(nil),              // 21: agent.v1.GetHostInfoResponse
-	(*EnsureAppUserRequest)(nil),             // 22: agent.v1.EnsureAppUserRequest
-	(*EnsureAppUserResponse)(nil),            // 23: agent.v1.EnsureAppUserResponse
-	(*StageReleaseRequest)(nil),              // 24: agent.v1.StageReleaseRequest
-	(*StageReleaseResponse)(nil),             // 25: agent.v1.StageReleaseResponse
-	(*RunBuildRequest)(nil),                  // 26: agent.v1.RunBuildRequest
-	(*BuildLogChunk)(nil),                    // 27: agent.v1.BuildLogChunk
-	(*WriteSecretsFileRequest)(nil),          // 28: agent.v1.WriteSecretsFileRequest
-	(*WriteSecretsFileResponse)(nil),         // 29: agent.v1.WriteSecretsFileResponse
-	(*ApplyServiceUnitRequest)(nil),          // 30: agent.v1.ApplyServiceUnitRequest
-	(*ApplyServiceUnitResponse)(nil),         // 31: agent.v1.ApplyServiceUnitResponse
-	(*StageAndValidateNginxRequest)(nil),     // 32: agent.v1.StageAndValidateNginxRequest
-	(*StageAndValidateNginxResponse)(nil),    // 33: agent.v1.StageAndValidateNginxResponse
-	(*RemoveNginxSiteRequest)(nil),           // 34: agent.v1.RemoveNginxSiteRequest
-	(*RemoveNginxSiteResponse)(nil),          // 35: agent.v1.RemoveNginxSiteResponse
-	(*AtomicCutoverRequest)(nil),             // 36: agent.v1.AtomicCutoverRequest
-	(*AtomicCutoverResponse)(nil),            // 37: agent.v1.AtomicCutoverResponse
-	(*ManageProcessRequest)(nil),             // 38: agent.v1.ManageProcessRequest
-	(*ManageProcessResponse)(nil),            // 39: agent.v1.ManageProcessResponse
-	(*RunHealthProbeRequest)(nil),            // 40: agent.v1.RunHealthProbeRequest
-	(*RunHealthProbeResponse)(nil),           // 41: agent.v1.RunHealthProbeResponse
-	(*GetMetricsRequest)(nil),                // 42: agent.v1.GetMetricsRequest
-	(*GetMetricsResponse)(nil),               // 43: agent.v1.GetMetricsResponse
-	(*StreamLogsRequest)(nil),                // 44: agent.v1.StreamLogsRequest
-	(*LogChunk)(nil),                         // 45: agent.v1.LogChunk
-	(*ManagedAsset)(nil),                     // 46: agent.v1.ManagedAsset
-	(*DriftItem)(nil),                        // 47: agent.v1.DriftItem
-	(*CheckDriftRequest)(nil),                // 48: agent.v1.CheckDriftRequest
-	(*CheckDriftResponse)(nil),               // 49: agent.v1.CheckDriftResponse
-	(*RunHostRuntimeCommandRequest)(nil),     // 50: agent.v1.RunHostRuntimeCommandRequest
-	(*RunHostRuntimeCommandResponse)(nil),    // 51: agent.v1.RunHostRuntimeCommandResponse
-	(*FileEntry)(nil),                        // 52: agent.v1.FileEntry
-	(*ListDirectoryRequest)(nil),             // 53: agent.v1.ListDirectoryRequest
-	(*ListDirectoryResponse)(nil),            // 54: agent.v1.ListDirectoryResponse
-	(*StatEntryRequest)(nil),                 // 55: agent.v1.StatEntryRequest
-	(*StatEntryResponse)(nil),                // 56: agent.v1.StatEntryResponse
-	(*ReadFileRequest)(nil),                  // 57: agent.v1.ReadFileRequest
-	(*ReadFileResponse)(nil),                 // 58: agent.v1.ReadFileResponse
-	(*WriteFileAtomicRequest)(nil),           // 59: agent.v1.WriteFileAtomicRequest
-	(*WriteFileAtomicResponse)(nil),          // 60: agent.v1.WriteFileAtomicResponse
-	(*CreateEntryRequest)(nil),               // 61: agent.v1.CreateEntryRequest
-	(*CreateEntryResponse)(nil),              // 62: agent.v1.CreateEntryResponse
-	(*MoveEntryRequest)(nil),                 // 63: agent.v1.MoveEntryRequest
-	(*MoveEntryResponse)(nil),                // 64: agent.v1.MoveEntryResponse
-	(*CopyEntryRequest)(nil),                 // 65: agent.v1.CopyEntryRequest
-	(*CopyEntryResponse)(nil),                // 66: agent.v1.CopyEntryResponse
-	(*DeleteEntriesRequest)(nil),             // 67: agent.v1.DeleteEntriesRequest
-	(*DeleteEntriesResponse)(nil),            // 68: agent.v1.DeleteEntriesResponse
-	(*ChmodEntriesRequest)(nil),              // 69: agent.v1.ChmodEntriesRequest
-	(*ChmodEntriesResponse)(nil),             // 70: agent.v1.ChmodEntriesResponse
-	(*CompressEntriesRequest)(nil),           // 71: agent.v1.CompressEntriesRequest
-	(*CompressEntriesResponse)(nil),          // 72: agent.v1.CompressEntriesResponse
-	(*ExtractArchiveFileRequest)(nil),        // 73: agent.v1.ExtractArchiveFileRequest
-	(*ExtractArchiveFileResponse)(nil),       // 74: agent.v1.ExtractArchiveFileResponse
-	(*SearchFilesRequest)(nil),               // 75: agent.v1.SearchFilesRequest
-	(*FileSearchMatch)(nil),                  // 76: agent.v1.FileSearchMatch
-	(*SearchFilesResponse)(nil),              // 77: agent.v1.SearchFilesResponse
-	(*SyncAccessAccountRequest)(nil),         // 78: agent.v1.SyncAccessAccountRequest
-	(*SyncAccessAccountResponse)(nil),        // 79: agent.v1.SyncAccessAccountResponse
-	(*DeleteAccessAccountRequest)(nil),       // 80: agent.v1.DeleteAccessAccountRequest
-	(*DeleteAccessAccountResponse)(nil),      // 81: agent.v1.DeleteAccessAccountResponse
-	(*SSHAuthorizedKey)(nil),                 // 82: agent.v1.SSHAuthorizedKey
-	(*SyncSSHKeysRequest)(nil),               // 83: agent.v1.SyncSSHKeysRequest
-	(*SyncSSHKeysResponse)(nil),              // 84: agent.v1.SyncSSHKeysResponse
-	(*ActiveAccessSession)(nil),              // 85: agent.v1.ActiveAccessSession
-	(*ListActiveAccessSessionsRequest)(nil),  // 86: agent.v1.ListActiveAccessSessionsRequest
-	(*ListActiveAccessSessionsResponse)(nil), // 87: agent.v1.ListActiveAccessSessionsResponse
-	(*KickAccessSessionRequest)(nil),         // 88: agent.v1.KickAccessSessionRequest
-	(*KickAccessSessionResponse)(nil),        // 89: agent.v1.KickAccessSessionResponse
-	(*TerminalInit)(nil),                     // 90: agent.v1.TerminalInit
-	(*TerminalResize)(nil),                   // 91: agent.v1.TerminalResize
-	(*TerminalInput)(nil),                    // 92: agent.v1.TerminalInput
-	(*TerminalOutput)(nil),                   // 93: agent.v1.TerminalOutput
-	(*ApplyCronUnitRequest)(nil),             // 94: agent.v1.ApplyCronUnitRequest
-	(*ApplyCronUnitResponse)(nil),            // 95: agent.v1.ApplyCronUnitResponse
-	(*RemoveCronUnitRequest)(nil),            // 96: agent.v1.RemoveCronUnitRequest
-	(*RemoveCronUnitResponse)(nil),           // 97: agent.v1.RemoveCronUnitResponse
-	(*RunCronNowRequest)(nil),                // 98: agent.v1.RunCronNowRequest
-	(*RunCronNowResponse)(nil),               // 99: agent.v1.RunCronNowResponse
-	(*ProvisionDatabaseRequest)(nil),         // 100: agent.v1.ProvisionDatabaseRequest
-	(*ProvisionDatabaseResponse)(nil),        // 101: agent.v1.ProvisionDatabaseResponse
-	(*DropDatabaseRequest)(nil),              // 102: agent.v1.DropDatabaseRequest
-	(*DropDatabaseResponse)(nil),             // 103: agent.v1.DropDatabaseResponse
-	(*DumpDatabaseRequest)(nil),              // 104: agent.v1.DumpDatabaseRequest
-	(*DumpDatabaseResponse)(nil),             // 105: agent.v1.DumpDatabaseResponse
-	(*RestoreDatabaseRequest)(nil),           // 106: agent.v1.RestoreDatabaseRequest
-	(*RestoreDatabaseResponse)(nil),          // 107: agent.v1.RestoreDatabaseResponse
-	(*BackupDatabaseSpec)(nil),               // 108: agent.v1.BackupDatabaseSpec
-	(*BackupS3Target)(nil),                   // 109: agent.v1.BackupS3Target
-	(*CreateAppBackupRequest)(nil),           // 110: agent.v1.CreateAppBackupRequest
-	(*CreateAppBackupResponse)(nil),          // 111: agent.v1.CreateAppBackupResponse
-	(*RestoreAppBackupRequest)(nil),          // 112: agent.v1.RestoreAppBackupRequest
-	(*RestoreAppBackupResponse)(nil),         // 113: agent.v1.RestoreAppBackupResponse
-	(*ApplyFirewallRuleRequest)(nil),         // 114: agent.v1.ApplyFirewallRuleRequest
-	(*ApplyFirewallRuleResponse)(nil),        // 115: agent.v1.ApplyFirewallRuleResponse
-	(*DeleteFirewallRuleRequest)(nil),        // 116: agent.v1.DeleteFirewallRuleRequest
-	(*DeleteFirewallRuleResponse)(nil),       // 117: agent.v1.DeleteFirewallRuleResponse
-	(*Fail2BanJailInfo)(nil),                 // 118: agent.v1.Fail2BanJailInfo
-	(*ListFail2BanJailsRequest)(nil),         // 119: agent.v1.ListFail2BanJailsRequest
-	(*ListFail2BanJailsResponse)(nil),        // 120: agent.v1.ListFail2BanJailsResponse
-	(*UnbanIPRequest)(nil),                   // 121: agent.v1.UnbanIPRequest
-	(*UnbanIPResponse)(nil),                  // 122: agent.v1.UnbanIPResponse
-	(*HostServiceInfo)(nil),                  // 123: agent.v1.HostServiceInfo
-	(*ListHostServicesRequest)(nil),          // 124: agent.v1.ListHostServicesRequest
-	(*ListHostServicesResponse)(nil),         // 125: agent.v1.ListHostServicesResponse
-	(*ManageHostServiceRequest)(nil),         // 126: agent.v1.ManageHostServiceRequest
-	(*ManageHostServiceResponse)(nil),        // 127: agent.v1.ManageHostServiceResponse
-	(*InvokeAddonOpRequest)(nil),             // 128: agent.v1.InvokeAddonOpRequest
-	(*InvokeAddonOpResponse)(nil),            // 129: agent.v1.InvokeAddonOpResponse
-	(*StreamAddonOpChunk)(nil),               // 130: agent.v1.StreamAddonOpChunk
-	(*ListAgentAddonsRequest)(nil),           // 131: agent.v1.ListAgentAddonsRequest
-	(*AgentAddonCapabilityInfo)(nil),         // 132: agent.v1.AgentAddonCapabilityInfo
-	(*AgentAddonInfo)(nil),                   // 133: agent.v1.AgentAddonInfo
-	(*ListAgentAddonsResponse)(nil),          // 134: agent.v1.ListAgentAddonsResponse
-	(*TunnelRegister)(nil),                   // 135: agent.v1.TunnelRegister
-	(*TunnelRegisterAck)(nil),                // 136: agent.v1.TunnelRegisterAck
-	(*TunnelHeartbeat)(nil),                  // 137: agent.v1.TunnelHeartbeat
-	(*TunnelDispatchRequest)(nil),            // 138: agent.v1.TunnelDispatchRequest
-	(*TunnelDispatchResponse)(nil),           // 139: agent.v1.TunnelDispatchResponse
-	(*TunnelStreamData)(nil),                 // 140: agent.v1.TunnelStreamData
-	(*TunnelCancel)(nil),                     // 141: agent.v1.TunnelCancel
-	(*TunnelMessage)(nil),                    // 142: agent.v1.TunnelMessage
-	(*HostingSliceLimits)(nil),               // 143: agent.v1.HostingSliceLimits
-	(*HostingQuotaLimits)(nil),               // 144: agent.v1.HostingQuotaLimits
-	(*HostingSuspendBranding)(nil),           // 145: agent.v1.HostingSuspendBranding
-	(*HostingDomainRedirect)(nil),            // 146: agent.v1.HostingDomainRedirect
-	(*HostingDomainSecurityRule)(nil),        // 147: agent.v1.HostingDomainSecurityRule
-	(*LoopbackPortBinding)(nil),              // 148: agent.v1.LoopbackPortBinding
-	(*HostingBackupAAD)(nil),                 // 149: agent.v1.HostingBackupAAD
-	(*ProvisionHostingUserRequest)(nil),      // 150: agent.v1.ProvisionHostingUserRequest
-	(*ProvisionHostingUserResponse)(nil),     // 151: agent.v1.ProvisionHostingUserResponse
-	(*UpdateHostingUserLimitsRequest)(nil),   // 152: agent.v1.UpdateHostingUserLimitsRequest
-	(*UpdateHostingUserLimitsResponse)(nil),  // 153: agent.v1.UpdateHostingUserLimitsResponse
-	(*SetHostingUserSuspendedRequest)(nil),   // 154: agent.v1.SetHostingUserSuspendedRequest
-	(*SetHostingUserSuspendedResponse)(nil),  // 155: agent.v1.SetHostingUserSuspendedResponse
-	(*TerminateHostingUserRequest)(nil),      // 156: agent.v1.TerminateHostingUserRequest
-	(*TerminateHostingUserResponse)(nil),     // 157: agent.v1.TerminateHostingUserResponse
-	(*ApplyHostingDomainVhostRequest)(nil),   // 158: agent.v1.ApplyHostingDomainVhostRequest
-	(*ApplyHostingDomainVhostResponse)(nil),  // 159: agent.v1.ApplyHostingDomainVhostResponse
-	(*ProvisionUserDatabaseRequest)(nil),     // 160: agent.v1.ProvisionUserDatabaseRequest
-	(*ProvisionUserDatabaseResponse)(nil),    // 161: agent.v1.ProvisionUserDatabaseResponse
-	(*ProvisionValkeyACLRequest)(nil),        // 162: agent.v1.ProvisionValkeyACLRequest
-	(*ProvisionValkeyACLResponse)(nil),       // 163: agent.v1.ProvisionValkeyACLResponse
-	(*SyncLoopbackFirewallRequest)(nil),      // 164: agent.v1.SyncLoopbackFirewallRequest
-	(*SyncLoopbackFirewallResponse)(nil),     // 165: agent.v1.SyncLoopbackFirewallResponse
-	(*MeasureHostingUsageRequest)(nil),       // 166: agent.v1.MeasureHostingUsageRequest
-	(*HostingAccountUsageReport)(nil),        // 167: agent.v1.HostingAccountUsageReport
-	(*MeasureHostingUsageResponse)(nil),      // 168: agent.v1.MeasureHostingUsageResponse
-	(*RunAccountBackupRequest)(nil),          // 169: agent.v1.RunAccountBackupRequest
-	(*RunAccountBackupResponse)(nil),         // 170: agent.v1.RunAccountBackupResponse
-	(*RestoreAccountBackupRequest)(nil),      // 171: agent.v1.RestoreAccountBackupRequest
-	(*RestoreAccountBackupResponse)(nil),     // 172: agent.v1.RestoreAccountBackupResponse
-	nil,                                      // 173: agent.v1.RunBuildRequest.EnvEntry
-	nil,                                      // 174: agent.v1.WriteSecretsFileRequest.EnvEntry
-	nil,                                      // 175: agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
-	nil,                                      // 176: agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
-	nil,                                      // 177: agent.v1.RunHealthProbeRequest.HeadersEntry
-	nil,                                      // 178: agent.v1.RunHostRuntimeCommandRequest.EnvEntry
-	nil,                                      // 179: agent.v1.TerminalInit.EnvEntry
-	nil,                                      // 180: agent.v1.InvokeAddonOpRequest.MetadataEntry
-	nil,                                      // 181: agent.v1.InvokeAddonOpResponse.MetadataEntry
-	nil,                                      // 182: agent.v1.StreamAddonOpChunk.MetadataEntry
-	nil,                                      // 183: agent.v1.TunnelRegister.MetadataEntry
-	nil,                                      // 184: agent.v1.TunnelDispatchRequest.MetadataEntry
-	nil,                                      // 185: agent.v1.TunnelDispatchResponse.MetadataEntry
-	nil,                                      // 186: agent.v1.ApplyHostingDomainVhostRequest.EnvEntry
+	(HostingFileOp)(0),                       // 16: agent.v1.HostingFileOp
+	(*CgroupLimits)(nil),                     // 17: agent.v1.CgroupLimits
+	(*HardeningOptions)(nil),                 // 18: agent.v1.HardeningOptions
+	(*UpstreamTarget)(nil),                   // 19: agent.v1.UpstreamTarget
+	(*GetHostInfoRequest)(nil),               // 20: agent.v1.GetHostInfoRequest
+	(*InstalledRuntimeInfo)(nil),             // 21: agent.v1.InstalledRuntimeInfo
+	(*GetHostInfoResponse)(nil),              // 22: agent.v1.GetHostInfoResponse
+	(*EnsureAppUserRequest)(nil),             // 23: agent.v1.EnsureAppUserRequest
+	(*EnsureAppUserResponse)(nil),            // 24: agent.v1.EnsureAppUserResponse
+	(*StageReleaseRequest)(nil),              // 25: agent.v1.StageReleaseRequest
+	(*StageReleaseResponse)(nil),             // 26: agent.v1.StageReleaseResponse
+	(*RunBuildRequest)(nil),                  // 27: agent.v1.RunBuildRequest
+	(*BuildLogChunk)(nil),                    // 28: agent.v1.BuildLogChunk
+	(*WriteSecretsFileRequest)(nil),          // 29: agent.v1.WriteSecretsFileRequest
+	(*WriteSecretsFileResponse)(nil),         // 30: agent.v1.WriteSecretsFileResponse
+	(*ApplyServiceUnitRequest)(nil),          // 31: agent.v1.ApplyServiceUnitRequest
+	(*ApplyServiceUnitResponse)(nil),         // 32: agent.v1.ApplyServiceUnitResponse
+	(*StageAndValidateNginxRequest)(nil),     // 33: agent.v1.StageAndValidateNginxRequest
+	(*StageAndValidateNginxResponse)(nil),    // 34: agent.v1.StageAndValidateNginxResponse
+	(*RemoveNginxSiteRequest)(nil),           // 35: agent.v1.RemoveNginxSiteRequest
+	(*RemoveNginxSiteResponse)(nil),          // 36: agent.v1.RemoveNginxSiteResponse
+	(*AtomicCutoverRequest)(nil),             // 37: agent.v1.AtomicCutoverRequest
+	(*AtomicCutoverResponse)(nil),            // 38: agent.v1.AtomicCutoverResponse
+	(*ManageProcessRequest)(nil),             // 39: agent.v1.ManageProcessRequest
+	(*ManageProcessResponse)(nil),            // 40: agent.v1.ManageProcessResponse
+	(*RunHealthProbeRequest)(nil),            // 41: agent.v1.RunHealthProbeRequest
+	(*RunHealthProbeResponse)(nil),           // 42: agent.v1.RunHealthProbeResponse
+	(*GetMetricsRequest)(nil),                // 43: agent.v1.GetMetricsRequest
+	(*GetMetricsResponse)(nil),               // 44: agent.v1.GetMetricsResponse
+	(*StreamLogsRequest)(nil),                // 45: agent.v1.StreamLogsRequest
+	(*LogChunk)(nil),                         // 46: agent.v1.LogChunk
+	(*ManagedAsset)(nil),                     // 47: agent.v1.ManagedAsset
+	(*DriftItem)(nil),                        // 48: agent.v1.DriftItem
+	(*CheckDriftRequest)(nil),                // 49: agent.v1.CheckDriftRequest
+	(*CheckDriftResponse)(nil),               // 50: agent.v1.CheckDriftResponse
+	(*RunHostRuntimeCommandRequest)(nil),     // 51: agent.v1.RunHostRuntimeCommandRequest
+	(*RunHostRuntimeCommandResponse)(nil),    // 52: agent.v1.RunHostRuntimeCommandResponse
+	(*FileEntry)(nil),                        // 53: agent.v1.FileEntry
+	(*ListDirectoryRequest)(nil),             // 54: agent.v1.ListDirectoryRequest
+	(*ListDirectoryResponse)(nil),            // 55: agent.v1.ListDirectoryResponse
+	(*StatEntryRequest)(nil),                 // 56: agent.v1.StatEntryRequest
+	(*StatEntryResponse)(nil),                // 57: agent.v1.StatEntryResponse
+	(*ReadFileRequest)(nil),                  // 58: agent.v1.ReadFileRequest
+	(*ReadFileResponse)(nil),                 // 59: agent.v1.ReadFileResponse
+	(*WriteFileAtomicRequest)(nil),           // 60: agent.v1.WriteFileAtomicRequest
+	(*WriteFileAtomicResponse)(nil),          // 61: agent.v1.WriteFileAtomicResponse
+	(*CreateEntryRequest)(nil),               // 62: agent.v1.CreateEntryRequest
+	(*CreateEntryResponse)(nil),              // 63: agent.v1.CreateEntryResponse
+	(*MoveEntryRequest)(nil),                 // 64: agent.v1.MoveEntryRequest
+	(*MoveEntryResponse)(nil),                // 65: agent.v1.MoveEntryResponse
+	(*CopyEntryRequest)(nil),                 // 66: agent.v1.CopyEntryRequest
+	(*CopyEntryResponse)(nil),                // 67: agent.v1.CopyEntryResponse
+	(*DeleteEntriesRequest)(nil),             // 68: agent.v1.DeleteEntriesRequest
+	(*DeleteEntriesResponse)(nil),            // 69: agent.v1.DeleteEntriesResponse
+	(*ChmodEntriesRequest)(nil),              // 70: agent.v1.ChmodEntriesRequest
+	(*ChmodEntriesResponse)(nil),             // 71: agent.v1.ChmodEntriesResponse
+	(*CompressEntriesRequest)(nil),           // 72: agent.v1.CompressEntriesRequest
+	(*CompressEntriesResponse)(nil),          // 73: agent.v1.CompressEntriesResponse
+	(*ExtractArchiveFileRequest)(nil),        // 74: agent.v1.ExtractArchiveFileRequest
+	(*ExtractArchiveFileResponse)(nil),       // 75: agent.v1.ExtractArchiveFileResponse
+	(*SearchFilesRequest)(nil),               // 76: agent.v1.SearchFilesRequest
+	(*FileSearchMatch)(nil),                  // 77: agent.v1.FileSearchMatch
+	(*SearchFilesResponse)(nil),              // 78: agent.v1.SearchFilesResponse
+	(*SyncAccessAccountRequest)(nil),         // 79: agent.v1.SyncAccessAccountRequest
+	(*SyncAccessAccountResponse)(nil),        // 80: agent.v1.SyncAccessAccountResponse
+	(*DeleteAccessAccountRequest)(nil),       // 81: agent.v1.DeleteAccessAccountRequest
+	(*DeleteAccessAccountResponse)(nil),      // 82: agent.v1.DeleteAccessAccountResponse
+	(*SSHAuthorizedKey)(nil),                 // 83: agent.v1.SSHAuthorizedKey
+	(*SyncSSHKeysRequest)(nil),               // 84: agent.v1.SyncSSHKeysRequest
+	(*SyncSSHKeysResponse)(nil),              // 85: agent.v1.SyncSSHKeysResponse
+	(*ActiveAccessSession)(nil),              // 86: agent.v1.ActiveAccessSession
+	(*ListActiveAccessSessionsRequest)(nil),  // 87: agent.v1.ListActiveAccessSessionsRequest
+	(*ListActiveAccessSessionsResponse)(nil), // 88: agent.v1.ListActiveAccessSessionsResponse
+	(*KickAccessSessionRequest)(nil),         // 89: agent.v1.KickAccessSessionRequest
+	(*KickAccessSessionResponse)(nil),        // 90: agent.v1.KickAccessSessionResponse
+	(*TerminalInit)(nil),                     // 91: agent.v1.TerminalInit
+	(*TerminalResize)(nil),                   // 92: agent.v1.TerminalResize
+	(*TerminalInput)(nil),                    // 93: agent.v1.TerminalInput
+	(*TerminalOutput)(nil),                   // 94: agent.v1.TerminalOutput
+	(*ApplyCronUnitRequest)(nil),             // 95: agent.v1.ApplyCronUnitRequest
+	(*ApplyCronUnitResponse)(nil),            // 96: agent.v1.ApplyCronUnitResponse
+	(*RemoveCronUnitRequest)(nil),            // 97: agent.v1.RemoveCronUnitRequest
+	(*RemoveCronUnitResponse)(nil),           // 98: agent.v1.RemoveCronUnitResponse
+	(*RunCronNowRequest)(nil),                // 99: agent.v1.RunCronNowRequest
+	(*RunCronNowResponse)(nil),               // 100: agent.v1.RunCronNowResponse
+	(*ProvisionDatabaseRequest)(nil),         // 101: agent.v1.ProvisionDatabaseRequest
+	(*ProvisionDatabaseResponse)(nil),        // 102: agent.v1.ProvisionDatabaseResponse
+	(*DropDatabaseRequest)(nil),              // 103: agent.v1.DropDatabaseRequest
+	(*DropDatabaseResponse)(nil),             // 104: agent.v1.DropDatabaseResponse
+	(*DumpDatabaseRequest)(nil),              // 105: agent.v1.DumpDatabaseRequest
+	(*DumpDatabaseResponse)(nil),             // 106: agent.v1.DumpDatabaseResponse
+	(*RestoreDatabaseRequest)(nil),           // 107: agent.v1.RestoreDatabaseRequest
+	(*RestoreDatabaseResponse)(nil),          // 108: agent.v1.RestoreDatabaseResponse
+	(*BackupDatabaseSpec)(nil),               // 109: agent.v1.BackupDatabaseSpec
+	(*BackupS3Target)(nil),                   // 110: agent.v1.BackupS3Target
+	(*CreateAppBackupRequest)(nil),           // 111: agent.v1.CreateAppBackupRequest
+	(*CreateAppBackupResponse)(nil),          // 112: agent.v1.CreateAppBackupResponse
+	(*RestoreAppBackupRequest)(nil),          // 113: agent.v1.RestoreAppBackupRequest
+	(*RestoreAppBackupResponse)(nil),         // 114: agent.v1.RestoreAppBackupResponse
+	(*ApplyFirewallRuleRequest)(nil),         // 115: agent.v1.ApplyFirewallRuleRequest
+	(*ApplyFirewallRuleResponse)(nil),        // 116: agent.v1.ApplyFirewallRuleResponse
+	(*DeleteFirewallRuleRequest)(nil),        // 117: agent.v1.DeleteFirewallRuleRequest
+	(*DeleteFirewallRuleResponse)(nil),       // 118: agent.v1.DeleteFirewallRuleResponse
+	(*Fail2BanJailInfo)(nil),                 // 119: agent.v1.Fail2BanJailInfo
+	(*ListFail2BanJailsRequest)(nil),         // 120: agent.v1.ListFail2BanJailsRequest
+	(*ListFail2BanJailsResponse)(nil),        // 121: agent.v1.ListFail2BanJailsResponse
+	(*UnbanIPRequest)(nil),                   // 122: agent.v1.UnbanIPRequest
+	(*UnbanIPResponse)(nil),                  // 123: agent.v1.UnbanIPResponse
+	(*HostServiceInfo)(nil),                  // 124: agent.v1.HostServiceInfo
+	(*ListHostServicesRequest)(nil),          // 125: agent.v1.ListHostServicesRequest
+	(*ListHostServicesResponse)(nil),         // 126: agent.v1.ListHostServicesResponse
+	(*ManageHostServiceRequest)(nil),         // 127: agent.v1.ManageHostServiceRequest
+	(*ManageHostServiceResponse)(nil),        // 128: agent.v1.ManageHostServiceResponse
+	(*InvokeAddonOpRequest)(nil),             // 129: agent.v1.InvokeAddonOpRequest
+	(*InvokeAddonOpResponse)(nil),            // 130: agent.v1.InvokeAddonOpResponse
+	(*StreamAddonOpChunk)(nil),               // 131: agent.v1.StreamAddonOpChunk
+	(*ListAgentAddonsRequest)(nil),           // 132: agent.v1.ListAgentAddonsRequest
+	(*AgentAddonCapabilityInfo)(nil),         // 133: agent.v1.AgentAddonCapabilityInfo
+	(*AgentAddonInfo)(nil),                   // 134: agent.v1.AgentAddonInfo
+	(*ListAgentAddonsResponse)(nil),          // 135: agent.v1.ListAgentAddonsResponse
+	(*TunnelRegister)(nil),                   // 136: agent.v1.TunnelRegister
+	(*TunnelRegisterAck)(nil),                // 137: agent.v1.TunnelRegisterAck
+	(*TunnelHeartbeat)(nil),                  // 138: agent.v1.TunnelHeartbeat
+	(*TunnelDispatchRequest)(nil),            // 139: agent.v1.TunnelDispatchRequest
+	(*TunnelDispatchResponse)(nil),           // 140: agent.v1.TunnelDispatchResponse
+	(*TunnelStreamData)(nil),                 // 141: agent.v1.TunnelStreamData
+	(*TunnelCancel)(nil),                     // 142: agent.v1.TunnelCancel
+	(*TunnelMessage)(nil),                    // 143: agent.v1.TunnelMessage
+	(*HostingSliceLimits)(nil),               // 144: agent.v1.HostingSliceLimits
+	(*HostingQuotaLimits)(nil),               // 145: agent.v1.HostingQuotaLimits
+	(*HostingSuspendBranding)(nil),           // 146: agent.v1.HostingSuspendBranding
+	(*HostingDomainRedirect)(nil),            // 147: agent.v1.HostingDomainRedirect
+	(*HostingDomainSecurityRule)(nil),        // 148: agent.v1.HostingDomainSecurityRule
+	(*LoopbackPortBinding)(nil),              // 149: agent.v1.LoopbackPortBinding
+	(*HostingBackupAAD)(nil),                 // 150: agent.v1.HostingBackupAAD
+	(*ProvisionHostingUserRequest)(nil),      // 151: agent.v1.ProvisionHostingUserRequest
+	(*ProvisionHostingUserResponse)(nil),     // 152: agent.v1.ProvisionHostingUserResponse
+	(*UpdateHostingUserLimitsRequest)(nil),   // 153: agent.v1.UpdateHostingUserLimitsRequest
+	(*UpdateHostingUserLimitsResponse)(nil),  // 154: agent.v1.UpdateHostingUserLimitsResponse
+	(*SetHostingUserSuspendedRequest)(nil),   // 155: agent.v1.SetHostingUserSuspendedRequest
+	(*SetHostingUserSuspendedResponse)(nil),  // 156: agent.v1.SetHostingUserSuspendedResponse
+	(*TerminateHostingUserRequest)(nil),      // 157: agent.v1.TerminateHostingUserRequest
+	(*TerminateHostingUserResponse)(nil),     // 158: agent.v1.TerminateHostingUserResponse
+	(*ApplyHostingDomainVhostRequest)(nil),   // 159: agent.v1.ApplyHostingDomainVhostRequest
+	(*ApplyHostingDomainVhostResponse)(nil),  // 160: agent.v1.ApplyHostingDomainVhostResponse
+	(*ProvisionUserDatabaseRequest)(nil),     // 161: agent.v1.ProvisionUserDatabaseRequest
+	(*ProvisionUserDatabaseResponse)(nil),    // 162: agent.v1.ProvisionUserDatabaseResponse
+	(*ProvisionValkeyACLRequest)(nil),        // 163: agent.v1.ProvisionValkeyACLRequest
+	(*ProvisionValkeyACLResponse)(nil),       // 164: agent.v1.ProvisionValkeyACLResponse
+	(*SyncLoopbackFirewallRequest)(nil),      // 165: agent.v1.SyncLoopbackFirewallRequest
+	(*SyncLoopbackFirewallResponse)(nil),     // 166: agent.v1.SyncLoopbackFirewallResponse
+	(*MeasureHostingUsageRequest)(nil),       // 167: agent.v1.MeasureHostingUsageRequest
+	(*HostingAccountUsageReport)(nil),        // 168: agent.v1.HostingAccountUsageReport
+	(*MeasureHostingUsageResponse)(nil),      // 169: agent.v1.MeasureHostingUsageResponse
+	(*RunAccountBackupRequest)(nil),          // 170: agent.v1.RunAccountBackupRequest
+	(*RunAccountBackupResponse)(nil),         // 171: agent.v1.RunAccountBackupResponse
+	(*RestoreAccountBackupRequest)(nil),      // 172: agent.v1.RestoreAccountBackupRequest
+	(*RestoreAccountBackupResponse)(nil),     // 173: agent.v1.RestoreAccountBackupResponse
+	(*ManageHostingFTPAccountRequest)(nil),   // 174: agent.v1.ManageHostingFTPAccountRequest
+	(*ManageHostingFTPAccountResponse)(nil),  // 175: agent.v1.ManageHostingFTPAccountResponse
+	(*ManageHostingCronJobRequest)(nil),      // 176: agent.v1.ManageHostingCronJobRequest
+	(*ManageHostingCronJobResponse)(nil),     // 177: agent.v1.ManageHostingCronJobResponse
+	(*ManageHostingFilesRequest)(nil),        // 178: agent.v1.ManageHostingFilesRequest
+	(*ManageHostingFilesResponse)(nil),       // 179: agent.v1.ManageHostingFilesResponse
+	(*StreamAccountBackupRequest)(nil),       // 180: agent.v1.StreamAccountBackupRequest
+	(*StreamAccountBackupChunk)(nil),         // 181: agent.v1.StreamAccountBackupChunk
+	nil,                                      // 182: agent.v1.RunBuildRequest.EnvEntry
+	nil,                                      // 183: agent.v1.WriteSecretsFileRequest.EnvEntry
+	nil,                                      // 184: agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
+	nil,                                      // 185: agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
+	nil,                                      // 186: agent.v1.RunHealthProbeRequest.HeadersEntry
+	nil,                                      // 187: agent.v1.RunHostRuntimeCommandRequest.EnvEntry
+	nil,                                      // 188: agent.v1.TerminalInit.EnvEntry
+	nil,                                      // 189: agent.v1.InvokeAddonOpRequest.MetadataEntry
+	nil,                                      // 190: agent.v1.InvokeAddonOpResponse.MetadataEntry
+	nil,                                      // 191: agent.v1.StreamAddonOpChunk.MetadataEntry
+	nil,                                      // 192: agent.v1.TunnelRegister.MetadataEntry
+	nil,                                      // 193: agent.v1.TunnelDispatchRequest.MetadataEntry
+	nil,                                      // 194: agent.v1.TunnelDispatchResponse.MetadataEntry
+	nil,                                      // 195: agent.v1.ApplyHostingDomainVhostRequest.EnvEntry
 }
 var file_agent_v1_agent_proto_depIdxs = []int32{
 	0,   // 0: agent.v1.UpstreamTarget.kind:type_name -> agent.v1.UpstreamKind
-	20,  // 1: agent.v1.GetHostInfoResponse.installed_runtimes:type_name -> agent.v1.InstalledRuntimeInfo
+	21,  // 1: agent.v1.GetHostInfoResponse.installed_runtimes:type_name -> agent.v1.InstalledRuntimeInfo
 	1,   // 2: agent.v1.StageReleaseRequest.source_type:type_name -> agent.v1.ReleaseSourceType
-	173, // 3: agent.v1.RunBuildRequest.env:type_name -> agent.v1.RunBuildRequest.EnvEntry
-	16,  // 4: agent.v1.RunBuildRequest.limits:type_name -> agent.v1.CgroupLimits
-	174, // 5: agent.v1.WriteSecretsFileRequest.env:type_name -> agent.v1.WriteSecretsFileRequest.EnvEntry
-	16,  // 6: agent.v1.ApplyServiceUnitRequest.limits:type_name -> agent.v1.CgroupLimits
-	17,  // 7: agent.v1.ApplyServiceUnitRequest.hardening:type_name -> agent.v1.HardeningOptions
-	18,  // 8: agent.v1.StageAndValidateNginxRequest.upstream:type_name -> agent.v1.UpstreamTarget
-	175, // 9: agent.v1.StageAndValidateNginxRequest.static_locations:type_name -> agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
-	176, // 10: agent.v1.StageAndValidateNginxRequest.extra_headers:type_name -> agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
+	182, // 3: agent.v1.RunBuildRequest.env:type_name -> agent.v1.RunBuildRequest.EnvEntry
+	17,  // 4: agent.v1.RunBuildRequest.limits:type_name -> agent.v1.CgroupLimits
+	183, // 5: agent.v1.WriteSecretsFileRequest.env:type_name -> agent.v1.WriteSecretsFileRequest.EnvEntry
+	17,  // 6: agent.v1.ApplyServiceUnitRequest.limits:type_name -> agent.v1.CgroupLimits
+	18,  // 7: agent.v1.ApplyServiceUnitRequest.hardening:type_name -> agent.v1.HardeningOptions
+	19,  // 8: agent.v1.StageAndValidateNginxRequest.upstream:type_name -> agent.v1.UpstreamTarget
+	184, // 9: agent.v1.StageAndValidateNginxRequest.static_locations:type_name -> agent.v1.StageAndValidateNginxRequest.StaticLocationsEntry
+	185, // 10: agent.v1.StageAndValidateNginxRequest.extra_headers:type_name -> agent.v1.StageAndValidateNginxRequest.ExtraHeadersEntry
 	2,   // 11: agent.v1.ManageProcessRequest.action:type_name -> agent.v1.ProcessAction
 	3,   // 12: agent.v1.ManageProcessResponse.status:type_name -> agent.v1.ProcessStatus
 	4,   // 13: agent.v1.RunHealthProbeRequest.probe_type:type_name -> agent.v1.ProbeType
-	177, // 14: agent.v1.RunHealthProbeRequest.headers:type_name -> agent.v1.RunHealthProbeRequest.HeadersEntry
+	186, // 14: agent.v1.RunHealthProbeRequest.headers:type_name -> agent.v1.RunHealthProbeRequest.HeadersEntry
 	5,   // 15: agent.v1.StreamLogsRequest.source:type_name -> agent.v1.LogSource
 	5,   // 16: agent.v1.LogChunk.source:type_name -> agent.v1.LogSource
 	6,   // 17: agent.v1.DriftItem.drift_kind:type_name -> agent.v1.DriftKind
-	46,  // 18: agent.v1.CheckDriftRequest.assets:type_name -> agent.v1.ManagedAsset
-	47,  // 19: agent.v1.CheckDriftResponse.items:type_name -> agent.v1.DriftItem
-	178, // 20: agent.v1.RunHostRuntimeCommandRequest.env:type_name -> agent.v1.RunHostRuntimeCommandRequest.EnvEntry
-	52,  // 21: agent.v1.ListDirectoryResponse.entries:type_name -> agent.v1.FileEntry
-	52,  // 22: agent.v1.StatEntryResponse.entry:type_name -> agent.v1.FileEntry
-	52,  // 23: agent.v1.CreateEntryResponse.entry:type_name -> agent.v1.FileEntry
-	52,  // 24: agent.v1.MoveEntryResponse.entry:type_name -> agent.v1.FileEntry
-	52,  // 25: agent.v1.CopyEntryResponse.entry:type_name -> agent.v1.FileEntry
+	47,  // 18: agent.v1.CheckDriftRequest.assets:type_name -> agent.v1.ManagedAsset
+	48,  // 19: agent.v1.CheckDriftResponse.items:type_name -> agent.v1.DriftItem
+	187, // 20: agent.v1.RunHostRuntimeCommandRequest.env:type_name -> agent.v1.RunHostRuntimeCommandRequest.EnvEntry
+	53,  // 21: agent.v1.ListDirectoryResponse.entries:type_name -> agent.v1.FileEntry
+	53,  // 22: agent.v1.StatEntryResponse.entry:type_name -> agent.v1.FileEntry
+	53,  // 23: agent.v1.CreateEntryResponse.entry:type_name -> agent.v1.FileEntry
+	53,  // 24: agent.v1.MoveEntryResponse.entry:type_name -> agent.v1.FileEntry
+	53,  // 25: agent.v1.CopyEntryResponse.entry:type_name -> agent.v1.FileEntry
 	7,   // 26: agent.v1.CompressEntriesRequest.format:type_name -> agent.v1.ArchiveFormat
-	52,  // 27: agent.v1.FileSearchMatch.entry:type_name -> agent.v1.FileEntry
-	76,  // 28: agent.v1.SearchFilesResponse.matches:type_name -> agent.v1.FileSearchMatch
+	53,  // 27: agent.v1.FileSearchMatch.entry:type_name -> agent.v1.FileEntry
+	77,  // 28: agent.v1.SearchFilesResponse.matches:type_name -> agent.v1.FileSearchMatch
 	8,   // 29: agent.v1.SyncAccessAccountRequest.protocol:type_name -> agent.v1.AccessProtocol
 	8,   // 30: agent.v1.DeleteAccessAccountRequest.protocol:type_name -> agent.v1.AccessProtocol
-	82,  // 31: agent.v1.SyncSSHKeysRequest.keys:type_name -> agent.v1.SSHAuthorizedKey
+	83,  // 31: agent.v1.SyncSSHKeysRequest.keys:type_name -> agent.v1.SSHAuthorizedKey
 	8,   // 32: agent.v1.ActiveAccessSession.protocol:type_name -> agent.v1.AccessProtocol
-	85,  // 33: agent.v1.ListActiveAccessSessionsResponse.sessions:type_name -> agent.v1.ActiveAccessSession
+	86,  // 33: agent.v1.ListActiveAccessSessionsResponse.sessions:type_name -> agent.v1.ActiveAccessSession
 	8,   // 34: agent.v1.KickAccessSessionRequest.protocol:type_name -> agent.v1.AccessProtocol
-	179, // 35: agent.v1.TerminalInit.env:type_name -> agent.v1.TerminalInit.EnvEntry
-	90,  // 36: agent.v1.TerminalInput.init:type_name -> agent.v1.TerminalInit
-	91,  // 37: agent.v1.TerminalInput.resize:type_name -> agent.v1.TerminalResize
+	188, // 35: agent.v1.TerminalInit.env:type_name -> agent.v1.TerminalInit.EnvEntry
+	91,  // 36: agent.v1.TerminalInput.init:type_name -> agent.v1.TerminalInit
+	92,  // 37: agent.v1.TerminalInput.resize:type_name -> agent.v1.TerminalResize
 	9,   // 38: agent.v1.ProvisionDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 39: agent.v1.DropDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 40: agent.v1.DumpDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 41: agent.v1.RestoreDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 42: agent.v1.BackupDatabaseSpec.engine:type_name -> agent.v1.DatabaseEngine
-	108, // 43: agent.v1.CreateAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
-	109, // 44: agent.v1.CreateAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
-	109, // 45: agent.v1.RestoreAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
-	108, // 46: agent.v1.RestoreAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
-	118, // 47: agent.v1.ListFail2BanJailsResponse.jails:type_name -> agent.v1.Fail2BanJailInfo
-	123, // 48: agent.v1.ListHostServicesResponse.services:type_name -> agent.v1.HostServiceInfo
+	109, // 43: agent.v1.CreateAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	110, // 44: agent.v1.CreateAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	110, // 45: agent.v1.RestoreAppBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	109, // 46: agent.v1.RestoreAppBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	119, // 47: agent.v1.ListFail2BanJailsResponse.jails:type_name -> agent.v1.Fail2BanJailInfo
+	124, // 48: agent.v1.ListHostServicesResponse.services:type_name -> agent.v1.HostServiceInfo
 	2,   // 49: agent.v1.ManageHostServiceRequest.action:type_name -> agent.v1.ProcessAction
-	123, // 50: agent.v1.ManageHostServiceResponse.service:type_name -> agent.v1.HostServiceInfo
-	180, // 51: agent.v1.InvokeAddonOpRequest.metadata:type_name -> agent.v1.InvokeAddonOpRequest.MetadataEntry
-	181, // 52: agent.v1.InvokeAddonOpResponse.metadata:type_name -> agent.v1.InvokeAddonOpResponse.MetadataEntry
-	182, // 53: agent.v1.StreamAddonOpChunk.metadata:type_name -> agent.v1.StreamAddonOpChunk.MetadataEntry
-	132, // 54: agent.v1.AgentAddonInfo.operations:type_name -> agent.v1.AgentAddonCapabilityInfo
-	133, // 55: agent.v1.ListAgentAddonsResponse.addons:type_name -> agent.v1.AgentAddonInfo
-	183, // 56: agent.v1.TunnelRegister.metadata:type_name -> agent.v1.TunnelRegister.MetadataEntry
+	124, // 50: agent.v1.ManageHostServiceResponse.service:type_name -> agent.v1.HostServiceInfo
+	189, // 51: agent.v1.InvokeAddonOpRequest.metadata:type_name -> agent.v1.InvokeAddonOpRequest.MetadataEntry
+	190, // 52: agent.v1.InvokeAddonOpResponse.metadata:type_name -> agent.v1.InvokeAddonOpResponse.MetadataEntry
+	191, // 53: agent.v1.StreamAddonOpChunk.metadata:type_name -> agent.v1.StreamAddonOpChunk.MetadataEntry
+	133, // 54: agent.v1.AgentAddonInfo.operations:type_name -> agent.v1.AgentAddonCapabilityInfo
+	134, // 55: agent.v1.ListAgentAddonsResponse.addons:type_name -> agent.v1.AgentAddonInfo
+	192, // 56: agent.v1.TunnelRegister.metadata:type_name -> agent.v1.TunnelRegister.MetadataEntry
 	10,  // 57: agent.v1.TunnelDispatchRequest.call_kind:type_name -> agent.v1.TunnelCallKind
-	184, // 58: agent.v1.TunnelDispatchRequest.metadata:type_name -> agent.v1.TunnelDispatchRequest.MetadataEntry
-	185, // 59: agent.v1.TunnelDispatchResponse.metadata:type_name -> agent.v1.TunnelDispatchResponse.MetadataEntry
-	135, // 60: agent.v1.TunnelMessage.register:type_name -> agent.v1.TunnelRegister
-	136, // 61: agent.v1.TunnelMessage.register_ack:type_name -> agent.v1.TunnelRegisterAck
-	137, // 62: agent.v1.TunnelMessage.heartbeat:type_name -> agent.v1.TunnelHeartbeat
-	138, // 63: agent.v1.TunnelMessage.dispatch_request:type_name -> agent.v1.TunnelDispatchRequest
-	139, // 64: agent.v1.TunnelMessage.dispatch_response:type_name -> agent.v1.TunnelDispatchResponse
-	140, // 65: agent.v1.TunnelMessage.stream_data:type_name -> agent.v1.TunnelStreamData
-	141, // 66: agent.v1.TunnelMessage.cancel:type_name -> agent.v1.TunnelCancel
+	193, // 58: agent.v1.TunnelDispatchRequest.metadata:type_name -> agent.v1.TunnelDispatchRequest.MetadataEntry
+	194, // 59: agent.v1.TunnelDispatchResponse.metadata:type_name -> agent.v1.TunnelDispatchResponse.MetadataEntry
+	136, // 60: agent.v1.TunnelMessage.register:type_name -> agent.v1.TunnelRegister
+	137, // 61: agent.v1.TunnelMessage.register_ack:type_name -> agent.v1.TunnelRegisterAck
+	138, // 62: agent.v1.TunnelMessage.heartbeat:type_name -> agent.v1.TunnelHeartbeat
+	139, // 63: agent.v1.TunnelMessage.dispatch_request:type_name -> agent.v1.TunnelDispatchRequest
+	140, // 64: agent.v1.TunnelMessage.dispatch_response:type_name -> agent.v1.TunnelDispatchResponse
+	141, // 65: agent.v1.TunnelMessage.stream_data:type_name -> agent.v1.TunnelStreamData
+	142, // 66: agent.v1.TunnelMessage.cancel:type_name -> agent.v1.TunnelCancel
 	11,  // 67: agent.v1.ProvisionHostingUserRequest.shell_access:type_name -> agent.v1.HostingShellAccess
-	143, // 68: agent.v1.ProvisionHostingUserRequest.slice_limits:type_name -> agent.v1.HostingSliceLimits
-	144, // 69: agent.v1.ProvisionHostingUserRequest.quota_limits:type_name -> agent.v1.HostingQuotaLimits
-	143, // 70: agent.v1.UpdateHostingUserLimitsRequest.slice_limits:type_name -> agent.v1.HostingSliceLimits
-	144, // 71: agent.v1.UpdateHostingUserLimitsRequest.quota_limits:type_name -> agent.v1.HostingQuotaLimits
+	144, // 68: agent.v1.ProvisionHostingUserRequest.slice_limits:type_name -> agent.v1.HostingSliceLimits
+	145, // 69: agent.v1.ProvisionHostingUserRequest.quota_limits:type_name -> agent.v1.HostingQuotaLimits
+	144, // 70: agent.v1.UpdateHostingUserLimitsRequest.slice_limits:type_name -> agent.v1.HostingSliceLimits
+	145, // 71: agent.v1.UpdateHostingUserLimitsRequest.quota_limits:type_name -> agent.v1.HostingQuotaLimits
 	11,  // 72: agent.v1.UpdateHostingUserLimitsRequest.shell_access:type_name -> agent.v1.HostingShellAccess
 	12,  // 73: agent.v1.SetHostingUserSuspendedRequest.template_kind:type_name -> agent.v1.HostingSuspendTemplateKind
-	145, // 74: agent.v1.SetHostingUserSuspendedRequest.branding:type_name -> agent.v1.HostingSuspendBranding
+	146, // 74: agent.v1.SetHostingUserSuspendedRequest.branding:type_name -> agent.v1.HostingSuspendBranding
 	12,  // 75: agent.v1.SetHostingUserSuspendedResponse.template_kind:type_name -> agent.v1.HostingSuspendTemplateKind
 	13,  // 76: agent.v1.ApplyHostingDomainVhostRequest.kind:type_name -> agent.v1.HostingDomainKind
 	14,  // 77: agent.v1.ApplyHostingDomainVhostRequest.runtime_type:type_name -> agent.v1.HostingRuntimeType
-	186, // 78: agent.v1.ApplyHostingDomainVhostRequest.env:type_name -> agent.v1.ApplyHostingDomainVhostRequest.EnvEntry
-	146, // 79: agent.v1.ApplyHostingDomainVhostRequest.redirects:type_name -> agent.v1.HostingDomainRedirect
-	147, // 80: agent.v1.ApplyHostingDomainVhostRequest.security_rules:type_name -> agent.v1.HostingDomainSecurityRule
+	195, // 78: agent.v1.ApplyHostingDomainVhostRequest.env:type_name -> agent.v1.ApplyHostingDomainVhostRequest.EnvEntry
+	147, // 79: agent.v1.ApplyHostingDomainVhostRequest.redirects:type_name -> agent.v1.HostingDomainRedirect
+	148, // 80: agent.v1.ApplyHostingDomainVhostRequest.security_rules:type_name -> agent.v1.HostingDomainSecurityRule
 	11,  // 81: agent.v1.ApplyHostingDomainVhostRequest.shell_access:type_name -> agent.v1.HostingShellAccess
-	143, // 82: agent.v1.ApplyHostingDomainVhostRequest.slice_limits:type_name -> agent.v1.HostingSliceLimits
+	144, // 82: agent.v1.ApplyHostingDomainVhostRequest.slice_limits:type_name -> agent.v1.HostingSliceLimits
 	9,   // 83: agent.v1.ProvisionUserDatabaseRequest.engine:type_name -> agent.v1.DatabaseEngine
 	9,   // 84: agent.v1.ProvisionUserDatabaseResponse.engine:type_name -> agent.v1.DatabaseEngine
-	148, // 85: agent.v1.SyncLoopbackFirewallRequest.port_bindings:type_name -> agent.v1.LoopbackPortBinding
-	167, // 86: agent.v1.MeasureHostingUsageResponse.reports:type_name -> agent.v1.HostingAccountUsageReport
+	149, // 85: agent.v1.SyncLoopbackFirewallRequest.port_bindings:type_name -> agent.v1.LoopbackPortBinding
+	168, // 86: agent.v1.MeasureHostingUsageResponse.reports:type_name -> agent.v1.HostingAccountUsageReport
 	15,  // 87: agent.v1.RunAccountBackupRequest.kind:type_name -> agent.v1.HostingBackupKind
-	108, // 88: agent.v1.RunAccountBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
-	109, // 89: agent.v1.RunAccountBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
-	149, // 90: agent.v1.RunAccountBackupRequest.aad_metadata:type_name -> agent.v1.HostingBackupAAD
+	109, // 88: agent.v1.RunAccountBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	110, // 89: agent.v1.RunAccountBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	150, // 90: agent.v1.RunAccountBackupRequest.aad_metadata:type_name -> agent.v1.HostingBackupAAD
 	15,  // 91: agent.v1.RestoreAccountBackupRequest.kind:type_name -> agent.v1.HostingBackupKind
-	109, // 92: agent.v1.RestoreAccountBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
-	108, // 93: agent.v1.RestoreAccountBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
-	149, // 94: agent.v1.RestoreAccountBackupRequest.aad_metadata:type_name -> agent.v1.HostingBackupAAD
-	19,  // 95: agent.v1.NodeAgentService.GetHostInfo:input_type -> agent.v1.GetHostInfoRequest
-	22,  // 96: agent.v1.NodeAgentService.EnsureAppUser:input_type -> agent.v1.EnsureAppUserRequest
-	24,  // 97: agent.v1.NodeAgentService.StageRelease:input_type -> agent.v1.StageReleaseRequest
-	26,  // 98: agent.v1.NodeAgentService.RunBuild:input_type -> agent.v1.RunBuildRequest
-	28,  // 99: agent.v1.NodeAgentService.WriteSecretsFile:input_type -> agent.v1.WriteSecretsFileRequest
-	30,  // 100: agent.v1.NodeAgentService.ApplyServiceUnit:input_type -> agent.v1.ApplyServiceUnitRequest
-	32,  // 101: agent.v1.NodeAgentService.StageAndValidateNginx:input_type -> agent.v1.StageAndValidateNginxRequest
-	34,  // 102: agent.v1.NodeAgentService.RemoveNginxSite:input_type -> agent.v1.RemoveNginxSiteRequest
-	36,  // 103: agent.v1.NodeAgentService.AtomicCutover:input_type -> agent.v1.AtomicCutoverRequest
-	38,  // 104: agent.v1.NodeAgentService.ManageProcess:input_type -> agent.v1.ManageProcessRequest
-	40,  // 105: agent.v1.NodeAgentService.RunHealthProbe:input_type -> agent.v1.RunHealthProbeRequest
-	42,  // 106: agent.v1.NodeAgentService.GetMetrics:input_type -> agent.v1.GetMetricsRequest
-	44,  // 107: agent.v1.NodeAgentService.StreamLogs:input_type -> agent.v1.StreamLogsRequest
-	48,  // 108: agent.v1.NodeAgentService.CheckDrift:input_type -> agent.v1.CheckDriftRequest
-	50,  // 109: agent.v1.NodeAgentService.RunHostRuntimeCommand:input_type -> agent.v1.RunHostRuntimeCommandRequest
-	53,  // 110: agent.v1.NodeAgentService.ListDirectory:input_type -> agent.v1.ListDirectoryRequest
-	55,  // 111: agent.v1.NodeAgentService.StatEntry:input_type -> agent.v1.StatEntryRequest
-	57,  // 112: agent.v1.NodeAgentService.ReadFile:input_type -> agent.v1.ReadFileRequest
-	59,  // 113: agent.v1.NodeAgentService.WriteFileAtomic:input_type -> agent.v1.WriteFileAtomicRequest
-	61,  // 114: agent.v1.NodeAgentService.CreateEntry:input_type -> agent.v1.CreateEntryRequest
-	63,  // 115: agent.v1.NodeAgentService.MoveEntry:input_type -> agent.v1.MoveEntryRequest
-	65,  // 116: agent.v1.NodeAgentService.CopyEntry:input_type -> agent.v1.CopyEntryRequest
-	67,  // 117: agent.v1.NodeAgentService.DeleteEntries:input_type -> agent.v1.DeleteEntriesRequest
-	69,  // 118: agent.v1.NodeAgentService.ChmodEntries:input_type -> agent.v1.ChmodEntriesRequest
-	71,  // 119: agent.v1.NodeAgentService.CompressEntries:input_type -> agent.v1.CompressEntriesRequest
-	73,  // 120: agent.v1.NodeAgentService.ExtractArchiveFile:input_type -> agent.v1.ExtractArchiveFileRequest
-	75,  // 121: agent.v1.NodeAgentService.SearchFiles:input_type -> agent.v1.SearchFilesRequest
-	78,  // 122: agent.v1.NodeAgentService.SyncAccessAccount:input_type -> agent.v1.SyncAccessAccountRequest
-	80,  // 123: agent.v1.NodeAgentService.DeleteAccessAccount:input_type -> agent.v1.DeleteAccessAccountRequest
-	83,  // 124: agent.v1.NodeAgentService.SyncSSHKeys:input_type -> agent.v1.SyncSSHKeysRequest
-	86,  // 125: agent.v1.NodeAgentService.ListActiveAccessSessions:input_type -> agent.v1.ListActiveAccessSessionsRequest
-	88,  // 126: agent.v1.NodeAgentService.KickAccessSession:input_type -> agent.v1.KickAccessSessionRequest
-	92,  // 127: agent.v1.NodeAgentService.OpenTerminalStream:input_type -> agent.v1.TerminalInput
-	94,  // 128: agent.v1.NodeAgentService.ApplyCronUnit:input_type -> agent.v1.ApplyCronUnitRequest
-	96,  // 129: agent.v1.NodeAgentService.RemoveCronUnit:input_type -> agent.v1.RemoveCronUnitRequest
-	98,  // 130: agent.v1.NodeAgentService.RunCronNow:input_type -> agent.v1.RunCronNowRequest
-	100, // 131: agent.v1.NodeAgentService.ProvisionDatabase:input_type -> agent.v1.ProvisionDatabaseRequest
-	102, // 132: agent.v1.NodeAgentService.DropDatabase:input_type -> agent.v1.DropDatabaseRequest
-	104, // 133: agent.v1.NodeAgentService.DumpDatabase:input_type -> agent.v1.DumpDatabaseRequest
-	106, // 134: agent.v1.NodeAgentService.RestoreDatabase:input_type -> agent.v1.RestoreDatabaseRequest
-	110, // 135: agent.v1.NodeAgentService.CreateAppBackup:input_type -> agent.v1.CreateAppBackupRequest
-	112, // 136: agent.v1.NodeAgentService.RestoreAppBackup:input_type -> agent.v1.RestoreAppBackupRequest
-	114, // 137: agent.v1.NodeAgentService.ApplyFirewallRule:input_type -> agent.v1.ApplyFirewallRuleRequest
-	116, // 138: agent.v1.NodeAgentService.DeleteFirewallRule:input_type -> agent.v1.DeleteFirewallRuleRequest
-	119, // 139: agent.v1.NodeAgentService.ListFail2BanJails:input_type -> agent.v1.ListFail2BanJailsRequest
-	121, // 140: agent.v1.NodeAgentService.UnbanIP:input_type -> agent.v1.UnbanIPRequest
-	124, // 141: agent.v1.NodeAgentService.ListHostServices:input_type -> agent.v1.ListHostServicesRequest
-	126, // 142: agent.v1.NodeAgentService.ManageHostService:input_type -> agent.v1.ManageHostServiceRequest
-	150, // 143: agent.v1.NodeAgentService.ProvisionHostingUser:input_type -> agent.v1.ProvisionHostingUserRequest
-	152, // 144: agent.v1.NodeAgentService.UpdateHostingUserLimits:input_type -> agent.v1.UpdateHostingUserLimitsRequest
-	154, // 145: agent.v1.NodeAgentService.SetHostingUserSuspended:input_type -> agent.v1.SetHostingUserSuspendedRequest
-	156, // 146: agent.v1.NodeAgentService.TerminateHostingUser:input_type -> agent.v1.TerminateHostingUserRequest
-	158, // 147: agent.v1.NodeAgentService.ApplyHostingDomainVhost:input_type -> agent.v1.ApplyHostingDomainVhostRequest
-	160, // 148: agent.v1.NodeAgentService.ProvisionUserDatabase:input_type -> agent.v1.ProvisionUserDatabaseRequest
-	162, // 149: agent.v1.NodeAgentService.ProvisionValkeyACL:input_type -> agent.v1.ProvisionValkeyACLRequest
-	164, // 150: agent.v1.NodeAgentService.SyncLoopbackFirewall:input_type -> agent.v1.SyncLoopbackFirewallRequest
-	166, // 151: agent.v1.NodeAgentService.MeasureHostingUsage:input_type -> agent.v1.MeasureHostingUsageRequest
-	169, // 152: agent.v1.NodeAgentService.RunAccountBackup:input_type -> agent.v1.RunAccountBackupRequest
-	171, // 153: agent.v1.NodeAgentService.RestoreAccountBackup:input_type -> agent.v1.RestoreAccountBackupRequest
-	128, // 154: agent.v1.AgentAddonService.InvokeAddonOp:input_type -> agent.v1.InvokeAddonOpRequest
-	128, // 155: agent.v1.AgentAddonService.StreamAddonOp:input_type -> agent.v1.InvokeAddonOpRequest
-	131, // 156: agent.v1.AgentAddonService.ListAgentAddons:input_type -> agent.v1.ListAgentAddonsRequest
-	142, // 157: agent.v1.AgentTunnelService.AgentConnect:input_type -> agent.v1.TunnelMessage
-	21,  // 158: agent.v1.NodeAgentService.GetHostInfo:output_type -> agent.v1.GetHostInfoResponse
-	23,  // 159: agent.v1.NodeAgentService.EnsureAppUser:output_type -> agent.v1.EnsureAppUserResponse
-	25,  // 160: agent.v1.NodeAgentService.StageRelease:output_type -> agent.v1.StageReleaseResponse
-	27,  // 161: agent.v1.NodeAgentService.RunBuild:output_type -> agent.v1.BuildLogChunk
-	29,  // 162: agent.v1.NodeAgentService.WriteSecretsFile:output_type -> agent.v1.WriteSecretsFileResponse
-	31,  // 163: agent.v1.NodeAgentService.ApplyServiceUnit:output_type -> agent.v1.ApplyServiceUnitResponse
-	33,  // 164: agent.v1.NodeAgentService.StageAndValidateNginx:output_type -> agent.v1.StageAndValidateNginxResponse
-	35,  // 165: agent.v1.NodeAgentService.RemoveNginxSite:output_type -> agent.v1.RemoveNginxSiteResponse
-	37,  // 166: agent.v1.NodeAgentService.AtomicCutover:output_type -> agent.v1.AtomicCutoverResponse
-	39,  // 167: agent.v1.NodeAgentService.ManageProcess:output_type -> agent.v1.ManageProcessResponse
-	41,  // 168: agent.v1.NodeAgentService.RunHealthProbe:output_type -> agent.v1.RunHealthProbeResponse
-	43,  // 169: agent.v1.NodeAgentService.GetMetrics:output_type -> agent.v1.GetMetricsResponse
-	45,  // 170: agent.v1.NodeAgentService.StreamLogs:output_type -> agent.v1.LogChunk
-	49,  // 171: agent.v1.NodeAgentService.CheckDrift:output_type -> agent.v1.CheckDriftResponse
-	51,  // 172: agent.v1.NodeAgentService.RunHostRuntimeCommand:output_type -> agent.v1.RunHostRuntimeCommandResponse
-	54,  // 173: agent.v1.NodeAgentService.ListDirectory:output_type -> agent.v1.ListDirectoryResponse
-	56,  // 174: agent.v1.NodeAgentService.StatEntry:output_type -> agent.v1.StatEntryResponse
-	58,  // 175: agent.v1.NodeAgentService.ReadFile:output_type -> agent.v1.ReadFileResponse
-	60,  // 176: agent.v1.NodeAgentService.WriteFileAtomic:output_type -> agent.v1.WriteFileAtomicResponse
-	62,  // 177: agent.v1.NodeAgentService.CreateEntry:output_type -> agent.v1.CreateEntryResponse
-	64,  // 178: agent.v1.NodeAgentService.MoveEntry:output_type -> agent.v1.MoveEntryResponse
-	66,  // 179: agent.v1.NodeAgentService.CopyEntry:output_type -> agent.v1.CopyEntryResponse
-	68,  // 180: agent.v1.NodeAgentService.DeleteEntries:output_type -> agent.v1.DeleteEntriesResponse
-	70,  // 181: agent.v1.NodeAgentService.ChmodEntries:output_type -> agent.v1.ChmodEntriesResponse
-	72,  // 182: agent.v1.NodeAgentService.CompressEntries:output_type -> agent.v1.CompressEntriesResponse
-	74,  // 183: agent.v1.NodeAgentService.ExtractArchiveFile:output_type -> agent.v1.ExtractArchiveFileResponse
-	77,  // 184: agent.v1.NodeAgentService.SearchFiles:output_type -> agent.v1.SearchFilesResponse
-	79,  // 185: agent.v1.NodeAgentService.SyncAccessAccount:output_type -> agent.v1.SyncAccessAccountResponse
-	81,  // 186: agent.v1.NodeAgentService.DeleteAccessAccount:output_type -> agent.v1.DeleteAccessAccountResponse
-	84,  // 187: agent.v1.NodeAgentService.SyncSSHKeys:output_type -> agent.v1.SyncSSHKeysResponse
-	87,  // 188: agent.v1.NodeAgentService.ListActiveAccessSessions:output_type -> agent.v1.ListActiveAccessSessionsResponse
-	89,  // 189: agent.v1.NodeAgentService.KickAccessSession:output_type -> agent.v1.KickAccessSessionResponse
-	93,  // 190: agent.v1.NodeAgentService.OpenTerminalStream:output_type -> agent.v1.TerminalOutput
-	95,  // 191: agent.v1.NodeAgentService.ApplyCronUnit:output_type -> agent.v1.ApplyCronUnitResponse
-	97,  // 192: agent.v1.NodeAgentService.RemoveCronUnit:output_type -> agent.v1.RemoveCronUnitResponse
-	99,  // 193: agent.v1.NodeAgentService.RunCronNow:output_type -> agent.v1.RunCronNowResponse
-	101, // 194: agent.v1.NodeAgentService.ProvisionDatabase:output_type -> agent.v1.ProvisionDatabaseResponse
-	103, // 195: agent.v1.NodeAgentService.DropDatabase:output_type -> agent.v1.DropDatabaseResponse
-	105, // 196: agent.v1.NodeAgentService.DumpDatabase:output_type -> agent.v1.DumpDatabaseResponse
-	107, // 197: agent.v1.NodeAgentService.RestoreDatabase:output_type -> agent.v1.RestoreDatabaseResponse
-	111, // 198: agent.v1.NodeAgentService.CreateAppBackup:output_type -> agent.v1.CreateAppBackupResponse
-	113, // 199: agent.v1.NodeAgentService.RestoreAppBackup:output_type -> agent.v1.RestoreAppBackupResponse
-	115, // 200: agent.v1.NodeAgentService.ApplyFirewallRule:output_type -> agent.v1.ApplyFirewallRuleResponse
-	117, // 201: agent.v1.NodeAgentService.DeleteFirewallRule:output_type -> agent.v1.DeleteFirewallRuleResponse
-	120, // 202: agent.v1.NodeAgentService.ListFail2BanJails:output_type -> agent.v1.ListFail2BanJailsResponse
-	122, // 203: agent.v1.NodeAgentService.UnbanIP:output_type -> agent.v1.UnbanIPResponse
-	125, // 204: agent.v1.NodeAgentService.ListHostServices:output_type -> agent.v1.ListHostServicesResponse
-	127, // 205: agent.v1.NodeAgentService.ManageHostService:output_type -> agent.v1.ManageHostServiceResponse
-	151, // 206: agent.v1.NodeAgentService.ProvisionHostingUser:output_type -> agent.v1.ProvisionHostingUserResponse
-	153, // 207: agent.v1.NodeAgentService.UpdateHostingUserLimits:output_type -> agent.v1.UpdateHostingUserLimitsResponse
-	155, // 208: agent.v1.NodeAgentService.SetHostingUserSuspended:output_type -> agent.v1.SetHostingUserSuspendedResponse
-	157, // 209: agent.v1.NodeAgentService.TerminateHostingUser:output_type -> agent.v1.TerminateHostingUserResponse
-	159, // 210: agent.v1.NodeAgentService.ApplyHostingDomainVhost:output_type -> agent.v1.ApplyHostingDomainVhostResponse
-	161, // 211: agent.v1.NodeAgentService.ProvisionUserDatabase:output_type -> agent.v1.ProvisionUserDatabaseResponse
-	163, // 212: agent.v1.NodeAgentService.ProvisionValkeyACL:output_type -> agent.v1.ProvisionValkeyACLResponse
-	165, // 213: agent.v1.NodeAgentService.SyncLoopbackFirewall:output_type -> agent.v1.SyncLoopbackFirewallResponse
-	168, // 214: agent.v1.NodeAgentService.MeasureHostingUsage:output_type -> agent.v1.MeasureHostingUsageResponse
-	170, // 215: agent.v1.NodeAgentService.RunAccountBackup:output_type -> agent.v1.RunAccountBackupResponse
-	172, // 216: agent.v1.NodeAgentService.RestoreAccountBackup:output_type -> agent.v1.RestoreAccountBackupResponse
-	129, // 217: agent.v1.AgentAddonService.InvokeAddonOp:output_type -> agent.v1.InvokeAddonOpResponse
-	130, // 218: agent.v1.AgentAddonService.StreamAddonOp:output_type -> agent.v1.StreamAddonOpChunk
-	134, // 219: agent.v1.AgentAddonService.ListAgentAddons:output_type -> agent.v1.ListAgentAddonsResponse
-	142, // 220: agent.v1.AgentTunnelService.AgentConnect:output_type -> agent.v1.TunnelMessage
-	158, // [158:221] is the sub-list for method output_type
-	95,  // [95:158] is the sub-list for method input_type
-	95,  // [95:95] is the sub-list for extension type_name
-	95,  // [95:95] is the sub-list for extension extendee
-	0,   // [0:95] is the sub-list for field type_name
+	110, // 92: agent.v1.RestoreAccountBackupRequest.s3_target:type_name -> agent.v1.BackupS3Target
+	109, // 93: agent.v1.RestoreAccountBackupRequest.databases:type_name -> agent.v1.BackupDatabaseSpec
+	150, // 94: agent.v1.RestoreAccountBackupRequest.aad_metadata:type_name -> agent.v1.HostingBackupAAD
+	16,  // 95: agent.v1.ManageHostingFilesRequest.op:type_name -> agent.v1.HostingFileOp
+	53,  // 96: agent.v1.ManageHostingFilesResponse.entries:type_name -> agent.v1.FileEntry
+	20,  // 97: agent.v1.NodeAgentService.GetHostInfo:input_type -> agent.v1.GetHostInfoRequest
+	23,  // 98: agent.v1.NodeAgentService.EnsureAppUser:input_type -> agent.v1.EnsureAppUserRequest
+	25,  // 99: agent.v1.NodeAgentService.StageRelease:input_type -> agent.v1.StageReleaseRequest
+	27,  // 100: agent.v1.NodeAgentService.RunBuild:input_type -> agent.v1.RunBuildRequest
+	29,  // 101: agent.v1.NodeAgentService.WriteSecretsFile:input_type -> agent.v1.WriteSecretsFileRequest
+	31,  // 102: agent.v1.NodeAgentService.ApplyServiceUnit:input_type -> agent.v1.ApplyServiceUnitRequest
+	33,  // 103: agent.v1.NodeAgentService.StageAndValidateNginx:input_type -> agent.v1.StageAndValidateNginxRequest
+	35,  // 104: agent.v1.NodeAgentService.RemoveNginxSite:input_type -> agent.v1.RemoveNginxSiteRequest
+	37,  // 105: agent.v1.NodeAgentService.AtomicCutover:input_type -> agent.v1.AtomicCutoverRequest
+	39,  // 106: agent.v1.NodeAgentService.ManageProcess:input_type -> agent.v1.ManageProcessRequest
+	41,  // 107: agent.v1.NodeAgentService.RunHealthProbe:input_type -> agent.v1.RunHealthProbeRequest
+	43,  // 108: agent.v1.NodeAgentService.GetMetrics:input_type -> agent.v1.GetMetricsRequest
+	45,  // 109: agent.v1.NodeAgentService.StreamLogs:input_type -> agent.v1.StreamLogsRequest
+	49,  // 110: agent.v1.NodeAgentService.CheckDrift:input_type -> agent.v1.CheckDriftRequest
+	51,  // 111: agent.v1.NodeAgentService.RunHostRuntimeCommand:input_type -> agent.v1.RunHostRuntimeCommandRequest
+	54,  // 112: agent.v1.NodeAgentService.ListDirectory:input_type -> agent.v1.ListDirectoryRequest
+	56,  // 113: agent.v1.NodeAgentService.StatEntry:input_type -> agent.v1.StatEntryRequest
+	58,  // 114: agent.v1.NodeAgentService.ReadFile:input_type -> agent.v1.ReadFileRequest
+	60,  // 115: agent.v1.NodeAgentService.WriteFileAtomic:input_type -> agent.v1.WriteFileAtomicRequest
+	62,  // 116: agent.v1.NodeAgentService.CreateEntry:input_type -> agent.v1.CreateEntryRequest
+	64,  // 117: agent.v1.NodeAgentService.MoveEntry:input_type -> agent.v1.MoveEntryRequest
+	66,  // 118: agent.v1.NodeAgentService.CopyEntry:input_type -> agent.v1.CopyEntryRequest
+	68,  // 119: agent.v1.NodeAgentService.DeleteEntries:input_type -> agent.v1.DeleteEntriesRequest
+	70,  // 120: agent.v1.NodeAgentService.ChmodEntries:input_type -> agent.v1.ChmodEntriesRequest
+	72,  // 121: agent.v1.NodeAgentService.CompressEntries:input_type -> agent.v1.CompressEntriesRequest
+	74,  // 122: agent.v1.NodeAgentService.ExtractArchiveFile:input_type -> agent.v1.ExtractArchiveFileRequest
+	76,  // 123: agent.v1.NodeAgentService.SearchFiles:input_type -> agent.v1.SearchFilesRequest
+	79,  // 124: agent.v1.NodeAgentService.SyncAccessAccount:input_type -> agent.v1.SyncAccessAccountRequest
+	81,  // 125: agent.v1.NodeAgentService.DeleteAccessAccount:input_type -> agent.v1.DeleteAccessAccountRequest
+	84,  // 126: agent.v1.NodeAgentService.SyncSSHKeys:input_type -> agent.v1.SyncSSHKeysRequest
+	87,  // 127: agent.v1.NodeAgentService.ListActiveAccessSessions:input_type -> agent.v1.ListActiveAccessSessionsRequest
+	89,  // 128: agent.v1.NodeAgentService.KickAccessSession:input_type -> agent.v1.KickAccessSessionRequest
+	93,  // 129: agent.v1.NodeAgentService.OpenTerminalStream:input_type -> agent.v1.TerminalInput
+	95,  // 130: agent.v1.NodeAgentService.ApplyCronUnit:input_type -> agent.v1.ApplyCronUnitRequest
+	97,  // 131: agent.v1.NodeAgentService.RemoveCronUnit:input_type -> agent.v1.RemoveCronUnitRequest
+	99,  // 132: agent.v1.NodeAgentService.RunCronNow:input_type -> agent.v1.RunCronNowRequest
+	101, // 133: agent.v1.NodeAgentService.ProvisionDatabase:input_type -> agent.v1.ProvisionDatabaseRequest
+	103, // 134: agent.v1.NodeAgentService.DropDatabase:input_type -> agent.v1.DropDatabaseRequest
+	105, // 135: agent.v1.NodeAgentService.DumpDatabase:input_type -> agent.v1.DumpDatabaseRequest
+	107, // 136: agent.v1.NodeAgentService.RestoreDatabase:input_type -> agent.v1.RestoreDatabaseRequest
+	111, // 137: agent.v1.NodeAgentService.CreateAppBackup:input_type -> agent.v1.CreateAppBackupRequest
+	113, // 138: agent.v1.NodeAgentService.RestoreAppBackup:input_type -> agent.v1.RestoreAppBackupRequest
+	115, // 139: agent.v1.NodeAgentService.ApplyFirewallRule:input_type -> agent.v1.ApplyFirewallRuleRequest
+	117, // 140: agent.v1.NodeAgentService.DeleteFirewallRule:input_type -> agent.v1.DeleteFirewallRuleRequest
+	120, // 141: agent.v1.NodeAgentService.ListFail2BanJails:input_type -> agent.v1.ListFail2BanJailsRequest
+	122, // 142: agent.v1.NodeAgentService.UnbanIP:input_type -> agent.v1.UnbanIPRequest
+	125, // 143: agent.v1.NodeAgentService.ListHostServices:input_type -> agent.v1.ListHostServicesRequest
+	127, // 144: agent.v1.NodeAgentService.ManageHostService:input_type -> agent.v1.ManageHostServiceRequest
+	151, // 145: agent.v1.NodeAgentService.ProvisionHostingUser:input_type -> agent.v1.ProvisionHostingUserRequest
+	153, // 146: agent.v1.NodeAgentService.UpdateHostingUserLimits:input_type -> agent.v1.UpdateHostingUserLimitsRequest
+	155, // 147: agent.v1.NodeAgentService.SetHostingUserSuspended:input_type -> agent.v1.SetHostingUserSuspendedRequest
+	157, // 148: agent.v1.NodeAgentService.TerminateHostingUser:input_type -> agent.v1.TerminateHostingUserRequest
+	159, // 149: agent.v1.NodeAgentService.ApplyHostingDomainVhost:input_type -> agent.v1.ApplyHostingDomainVhostRequest
+	161, // 150: agent.v1.NodeAgentService.ProvisionUserDatabase:input_type -> agent.v1.ProvisionUserDatabaseRequest
+	163, // 151: agent.v1.NodeAgentService.ProvisionValkeyACL:input_type -> agent.v1.ProvisionValkeyACLRequest
+	165, // 152: agent.v1.NodeAgentService.SyncLoopbackFirewall:input_type -> agent.v1.SyncLoopbackFirewallRequest
+	167, // 153: agent.v1.NodeAgentService.MeasureHostingUsage:input_type -> agent.v1.MeasureHostingUsageRequest
+	170, // 154: agent.v1.NodeAgentService.RunAccountBackup:input_type -> agent.v1.RunAccountBackupRequest
+	172, // 155: agent.v1.NodeAgentService.RestoreAccountBackup:input_type -> agent.v1.RestoreAccountBackupRequest
+	174, // 156: agent.v1.NodeAgentService.ManageHostingFTPAccount:input_type -> agent.v1.ManageHostingFTPAccountRequest
+	176, // 157: agent.v1.NodeAgentService.ManageHostingCronJob:input_type -> agent.v1.ManageHostingCronJobRequest
+	178, // 158: agent.v1.NodeAgentService.ManageHostingFiles:input_type -> agent.v1.ManageHostingFilesRequest
+	180, // 159: agent.v1.NodeAgentService.StreamAccountBackup:input_type -> agent.v1.StreamAccountBackupRequest
+	129, // 160: agent.v1.AgentAddonService.InvokeAddonOp:input_type -> agent.v1.InvokeAddonOpRequest
+	129, // 161: agent.v1.AgentAddonService.StreamAddonOp:input_type -> agent.v1.InvokeAddonOpRequest
+	132, // 162: agent.v1.AgentAddonService.ListAgentAddons:input_type -> agent.v1.ListAgentAddonsRequest
+	143, // 163: agent.v1.AgentTunnelService.AgentConnect:input_type -> agent.v1.TunnelMessage
+	22,  // 164: agent.v1.NodeAgentService.GetHostInfo:output_type -> agent.v1.GetHostInfoResponse
+	24,  // 165: agent.v1.NodeAgentService.EnsureAppUser:output_type -> agent.v1.EnsureAppUserResponse
+	26,  // 166: agent.v1.NodeAgentService.StageRelease:output_type -> agent.v1.StageReleaseResponse
+	28,  // 167: agent.v1.NodeAgentService.RunBuild:output_type -> agent.v1.BuildLogChunk
+	30,  // 168: agent.v1.NodeAgentService.WriteSecretsFile:output_type -> agent.v1.WriteSecretsFileResponse
+	32,  // 169: agent.v1.NodeAgentService.ApplyServiceUnit:output_type -> agent.v1.ApplyServiceUnitResponse
+	34,  // 170: agent.v1.NodeAgentService.StageAndValidateNginx:output_type -> agent.v1.StageAndValidateNginxResponse
+	36,  // 171: agent.v1.NodeAgentService.RemoveNginxSite:output_type -> agent.v1.RemoveNginxSiteResponse
+	38,  // 172: agent.v1.NodeAgentService.AtomicCutover:output_type -> agent.v1.AtomicCutoverResponse
+	40,  // 173: agent.v1.NodeAgentService.ManageProcess:output_type -> agent.v1.ManageProcessResponse
+	42,  // 174: agent.v1.NodeAgentService.RunHealthProbe:output_type -> agent.v1.RunHealthProbeResponse
+	44,  // 175: agent.v1.NodeAgentService.GetMetrics:output_type -> agent.v1.GetMetricsResponse
+	46,  // 176: agent.v1.NodeAgentService.StreamLogs:output_type -> agent.v1.LogChunk
+	50,  // 177: agent.v1.NodeAgentService.CheckDrift:output_type -> agent.v1.CheckDriftResponse
+	52,  // 178: agent.v1.NodeAgentService.RunHostRuntimeCommand:output_type -> agent.v1.RunHostRuntimeCommandResponse
+	55,  // 179: agent.v1.NodeAgentService.ListDirectory:output_type -> agent.v1.ListDirectoryResponse
+	57,  // 180: agent.v1.NodeAgentService.StatEntry:output_type -> agent.v1.StatEntryResponse
+	59,  // 181: agent.v1.NodeAgentService.ReadFile:output_type -> agent.v1.ReadFileResponse
+	61,  // 182: agent.v1.NodeAgentService.WriteFileAtomic:output_type -> agent.v1.WriteFileAtomicResponse
+	63,  // 183: agent.v1.NodeAgentService.CreateEntry:output_type -> agent.v1.CreateEntryResponse
+	65,  // 184: agent.v1.NodeAgentService.MoveEntry:output_type -> agent.v1.MoveEntryResponse
+	67,  // 185: agent.v1.NodeAgentService.CopyEntry:output_type -> agent.v1.CopyEntryResponse
+	69,  // 186: agent.v1.NodeAgentService.DeleteEntries:output_type -> agent.v1.DeleteEntriesResponse
+	71,  // 187: agent.v1.NodeAgentService.ChmodEntries:output_type -> agent.v1.ChmodEntriesResponse
+	73,  // 188: agent.v1.NodeAgentService.CompressEntries:output_type -> agent.v1.CompressEntriesResponse
+	75,  // 189: agent.v1.NodeAgentService.ExtractArchiveFile:output_type -> agent.v1.ExtractArchiveFileResponse
+	78,  // 190: agent.v1.NodeAgentService.SearchFiles:output_type -> agent.v1.SearchFilesResponse
+	80,  // 191: agent.v1.NodeAgentService.SyncAccessAccount:output_type -> agent.v1.SyncAccessAccountResponse
+	82,  // 192: agent.v1.NodeAgentService.DeleteAccessAccount:output_type -> agent.v1.DeleteAccessAccountResponse
+	85,  // 193: agent.v1.NodeAgentService.SyncSSHKeys:output_type -> agent.v1.SyncSSHKeysResponse
+	88,  // 194: agent.v1.NodeAgentService.ListActiveAccessSessions:output_type -> agent.v1.ListActiveAccessSessionsResponse
+	90,  // 195: agent.v1.NodeAgentService.KickAccessSession:output_type -> agent.v1.KickAccessSessionResponse
+	94,  // 196: agent.v1.NodeAgentService.OpenTerminalStream:output_type -> agent.v1.TerminalOutput
+	96,  // 197: agent.v1.NodeAgentService.ApplyCronUnit:output_type -> agent.v1.ApplyCronUnitResponse
+	98,  // 198: agent.v1.NodeAgentService.RemoveCronUnit:output_type -> agent.v1.RemoveCronUnitResponse
+	100, // 199: agent.v1.NodeAgentService.RunCronNow:output_type -> agent.v1.RunCronNowResponse
+	102, // 200: agent.v1.NodeAgentService.ProvisionDatabase:output_type -> agent.v1.ProvisionDatabaseResponse
+	104, // 201: agent.v1.NodeAgentService.DropDatabase:output_type -> agent.v1.DropDatabaseResponse
+	106, // 202: agent.v1.NodeAgentService.DumpDatabase:output_type -> agent.v1.DumpDatabaseResponse
+	108, // 203: agent.v1.NodeAgentService.RestoreDatabase:output_type -> agent.v1.RestoreDatabaseResponse
+	112, // 204: agent.v1.NodeAgentService.CreateAppBackup:output_type -> agent.v1.CreateAppBackupResponse
+	114, // 205: agent.v1.NodeAgentService.RestoreAppBackup:output_type -> agent.v1.RestoreAppBackupResponse
+	116, // 206: agent.v1.NodeAgentService.ApplyFirewallRule:output_type -> agent.v1.ApplyFirewallRuleResponse
+	118, // 207: agent.v1.NodeAgentService.DeleteFirewallRule:output_type -> agent.v1.DeleteFirewallRuleResponse
+	121, // 208: agent.v1.NodeAgentService.ListFail2BanJails:output_type -> agent.v1.ListFail2BanJailsResponse
+	123, // 209: agent.v1.NodeAgentService.UnbanIP:output_type -> agent.v1.UnbanIPResponse
+	126, // 210: agent.v1.NodeAgentService.ListHostServices:output_type -> agent.v1.ListHostServicesResponse
+	128, // 211: agent.v1.NodeAgentService.ManageHostService:output_type -> agent.v1.ManageHostServiceResponse
+	152, // 212: agent.v1.NodeAgentService.ProvisionHostingUser:output_type -> agent.v1.ProvisionHostingUserResponse
+	154, // 213: agent.v1.NodeAgentService.UpdateHostingUserLimits:output_type -> agent.v1.UpdateHostingUserLimitsResponse
+	156, // 214: agent.v1.NodeAgentService.SetHostingUserSuspended:output_type -> agent.v1.SetHostingUserSuspendedResponse
+	158, // 215: agent.v1.NodeAgentService.TerminateHostingUser:output_type -> agent.v1.TerminateHostingUserResponse
+	160, // 216: agent.v1.NodeAgentService.ApplyHostingDomainVhost:output_type -> agent.v1.ApplyHostingDomainVhostResponse
+	162, // 217: agent.v1.NodeAgentService.ProvisionUserDatabase:output_type -> agent.v1.ProvisionUserDatabaseResponse
+	164, // 218: agent.v1.NodeAgentService.ProvisionValkeyACL:output_type -> agent.v1.ProvisionValkeyACLResponse
+	166, // 219: agent.v1.NodeAgentService.SyncLoopbackFirewall:output_type -> agent.v1.SyncLoopbackFirewallResponse
+	169, // 220: agent.v1.NodeAgentService.MeasureHostingUsage:output_type -> agent.v1.MeasureHostingUsageResponse
+	171, // 221: agent.v1.NodeAgentService.RunAccountBackup:output_type -> agent.v1.RunAccountBackupResponse
+	173, // 222: agent.v1.NodeAgentService.RestoreAccountBackup:output_type -> agent.v1.RestoreAccountBackupResponse
+	175, // 223: agent.v1.NodeAgentService.ManageHostingFTPAccount:output_type -> agent.v1.ManageHostingFTPAccountResponse
+	177, // 224: agent.v1.NodeAgentService.ManageHostingCronJob:output_type -> agent.v1.ManageHostingCronJobResponse
+	179, // 225: agent.v1.NodeAgentService.ManageHostingFiles:output_type -> agent.v1.ManageHostingFilesResponse
+	181, // 226: agent.v1.NodeAgentService.StreamAccountBackup:output_type -> agent.v1.StreamAccountBackupChunk
+	130, // 227: agent.v1.AgentAddonService.InvokeAddonOp:output_type -> agent.v1.InvokeAddonOpResponse
+	131, // 228: agent.v1.AgentAddonService.StreamAddonOp:output_type -> agent.v1.StreamAddonOpChunk
+	135, // 229: agent.v1.AgentAddonService.ListAgentAddons:output_type -> agent.v1.ListAgentAddonsResponse
+	143, // 230: agent.v1.AgentTunnelService.AgentConnect:output_type -> agent.v1.TunnelMessage
+	164, // [164:231] is the sub-list for method output_type
+	97,  // [97:164] is the sub-list for method input_type
+	97,  // [97:97] is the sub-list for extension type_name
+	97,  // [97:97] is the sub-list for extension extendee
+	0,   // [0:97] is the sub-list for field type_name
 }
 
 func init() { file_agent_v1_agent_proto_init() }
@@ -15844,8 +16619,8 @@ func file_agent_v1_agent_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_agent_v1_agent_proto_rawDesc), len(file_agent_v1_agent_proto_rawDesc)),
-			NumEnums:      16,
-			NumMessages:   171,
+			NumEnums:      17,
+			NumMessages:   179,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

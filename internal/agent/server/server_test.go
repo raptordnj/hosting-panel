@@ -1726,6 +1726,59 @@ func (f *fakeHostingOps) RestoreAccountBackup(_ context.Context, _ *agentv1.Rest
 	}, nil
 }
 
+func (f *fakeHostingOps) ManageHostingFTPAccount(_ context.Context, req *agentv1.ManageHostingFTPAccountRequest) (*agentv1.ManageHostingFTPAccountResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.ManageHostingFTPAccountResponse{
+		Login:         req.GetLogin(),
+		JailedHomeDir: "/home/" + req.GetUsername() + "/" + req.GetHomeRelpath(),
+		Applied:       !req.GetRemove(),
+		Removed:       req.GetRemove(),
+	}, nil
+}
+
+func (f *fakeHostingOps) ManageHostingCronJob(_ context.Context, req *agentv1.ManageHostingCronJobRequest) (*agentv1.ManageHostingCronJobResponse, error) {
+	f.calls.Add(1)
+	return &agentv1.ManageHostingCronJobResponse{
+		ServiceUnitName: "hoist-ucron-" + req.GetUsername() + "-" + req.GetJobId() + ".service",
+		TimerUnitName:   "hoist-ucron-" + req.GetUsername() + "-" + req.GetJobId() + ".timer",
+		Applied:         !req.GetRemove(),
+		Removed:         req.GetRemove(),
+	}, nil
+}
+
+func (f *fakeHostingOps) ManageHostingFiles(_ context.Context, req *agentv1.ManageHostingFilesRequest) (*agentv1.ManageHostingFilesResponse, error) {
+	f.calls.Add(1)
+	switch req.GetOp() {
+	case agentv1.HostingFileOp_HOSTING_FILE_OP_LIST_DIR:
+		return &agentv1.ManageHostingFilesResponse{
+			Entries: []*agentv1.FileEntry{{Name: "index.html", RelPath: "index.html"}},
+		}, nil
+	case agentv1.HostingFileOp_HOSTING_FILE_OP_READ_FILE:
+		return &agentv1.ManageHostingFilesResponse{Content: []byte("ok")}, nil
+	case agentv1.HostingFileOp_HOSTING_FILE_OP_DELETE_ENTRY:
+		return &agentv1.ManageHostingFilesResponse{Deleted: true}, nil
+	default:
+		return &agentv1.ManageHostingFilesResponse{}, nil
+	}
+}
+
+func (f *fakeHostingOps) StreamAccountBackup(_ context.Context, _ *agentv1.StreamAccountBackupRequest, emit func(*agentv1.StreamAccountBackupChunk) error) error {
+	f.calls.Add(1)
+	return emit(&agentv1.StreamAccountBackupChunk{Data: []byte("ciphertext"), Eof: true})
+}
+
+type fakeBackupStreamServer struct {
+	grpc.ServerStream
+	ctx    context.Context
+	chunks []*agentv1.StreamAccountBackupChunk
+}
+
+func (s *fakeBackupStreamServer) Context() context.Context { return s.ctx }
+func (s *fakeBackupStreamServer) Send(ch *agentv1.StreamAccountBackupChunk) error {
+	s.chunks = append(s.chunks, ch)
+	return nil
+}
+
 func TestAgentServerHostingUserRPCValidation(t *testing.T) {
 	deps, _ := newFakeDeps()
 	hostingFake := &fakeHostingOps{}
@@ -2451,6 +2504,171 @@ func TestAgentServerHostingUserRPCValidation(t *testing.T) {
 				return err
 			},
 		},
+
+		// ProvisionUserDatabase drop_user & revoke_privileges invalid cases
+		{
+			name: "provision user db drop_user wrong prefix rejected",
+			call: func() error {
+				_, err := srv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:  "acct_1",
+					Username:   "alice",
+					Engine:     agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+					DbUsername: "bob_user",
+					DropUser:   true,
+				})
+				return err
+			},
+		},
+		{
+			name: "provision user db revoke_privileges missing database_name rejected",
+			call: func() error {
+				_, err := srv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:        "acct_1",
+					Username:         "alice",
+					Engine:           agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+					DbUsername:       "alice_u",
+					RevokePrivileges: true,
+				})
+				return err
+			},
+		},
+
+		// ManageHostingFTPAccount
+		{
+			name: "manage ftp invalid login without @domain rejected",
+			call: func() error {
+				_, err := srv.ManageHostingFTPAccount(ctx, &agentv1.ManageHostingFTPAccountRequest{
+					Username:     "alice",
+					Uid:          2001,
+					Gid:          2001,
+					Login:        "deployonly",
+					PasswordHash: "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
+				})
+				return err
+			},
+		},
+		{
+			name: "manage ftp traversal home_relpath rejected",
+			call: func() error {
+				_, err := srv.ManageHostingFTPAccount(ctx, &agentv1.ManageHostingFTPAccountRequest{
+					Username:     "alice",
+					Uid:          2001,
+					Gid:          2001,
+					Login:        "deploy@alice.example.com",
+					HomeRelpath:  "../bob",
+					PasswordHash: "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
+				})
+				return err
+			},
+		},
+		{
+			name: "manage ftp uid out of range rejected",
+			call: func() error {
+				_, err := srv.ManageHostingFTPAccount(ctx, &agentv1.ManageHostingFTPAccountRequest{
+					Username:     "alice",
+					Uid:          1000,
+					Gid:          1000,
+					Login:        "deploy@alice.example.com",
+					PasswordHash: "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
+				})
+				return err
+			},
+		},
+
+		// ManageHostingCronJob
+		{
+			name: "manage cron shell wrapper /bin/sh rejected",
+			call: func() error {
+				_, err := srv.ManageHostingCronJob(ctx, &agentv1.ManageHostingCronJobRequest{
+					Username:    "alice",
+					Uid:         2001,
+					Gid:         2001,
+					JobId:       "job_1",
+					Name:        "bad",
+					Schedule:    "0 * * * *",
+					CommandArgv: []string{"/bin/sh", "-c", "id"},
+					Enabled:     true,
+				})
+				return err
+			},
+		},
+		{
+			name: "manage cron env shell wrapper rejected",
+			call: func() error {
+				_, err := srv.ManageHostingCronJob(ctx, &agentv1.ManageHostingCronJobRequest{
+					Username:    "alice",
+					Uid:         2001,
+					Gid:         2001,
+					JobId:       "job_1",
+					Name:        "badenv",
+					Schedule:    "0 * * * *",
+					CommandArgv: []string{"/usr/bin/env", "bash", "-c", "id"},
+					Enabled:     true,
+				})
+				return err
+			},
+		},
+
+		// ManageHostingFiles
+		{
+			name: "manage files parent traversal rejected",
+			call: func() error {
+				_, err := srv.ManageHostingFiles(ctx, &agentv1.ManageHostingFilesRequest{
+					Op:       agentv1.HostingFileOp_HOSTING_FILE_OP_READ_FILE,
+					Username: "alice",
+					Uid:      2001,
+					Gid:      2001,
+					RelPath:  "../bob/secret.txt",
+				})
+				return err
+			},
+		},
+		{
+			name: "manage files absolute path rejected",
+			call: func() error {
+				_, err := srv.ManageHostingFiles(ctx, &agentv1.ManageHostingFilesRequest{
+					Op:       agentv1.HostingFileOp_HOSTING_FILE_OP_READ_FILE,
+					Username: "alice",
+					Uid:      2001,
+					Gid:      2001,
+					RelPath:  "/etc/passwd",
+				})
+				return err
+			},
+		},
+		{
+			name: "manage files delete home root rejected",
+			call: func() error {
+				_, err := srv.ManageHostingFiles(ctx, &agentv1.ManageHostingFilesRequest{
+					Op:       agentv1.HostingFileOp_HOSTING_FILE_OP_DELETE_ENTRY,
+					Username: "alice",
+					Uid:      2001,
+					Gid:      2001,
+					RelPath:  "",
+				})
+				return err
+			},
+		},
+
+		// StreamAccountBackup
+		{
+			name: "stream backup cross-user path rejected",
+			call: func() error {
+				return srv.StreamAccountBackup(&agentv1.StreamAccountBackupRequest{
+					Username:    "alice",
+					StoragePath: "/var/lib/hosting-panel/account-backups/bob/bkp_1.tar.gz.enc",
+				}, &fakeBackupStreamServer{ctx: ctx})
+			},
+		},
+		{
+			name: "stream backup path outside backup root rejected",
+			call: func() error {
+				return srv.StreamAccountBackup(&agentv1.StreamAccountBackupRequest{
+					Username:    "alice",
+					StoragePath: "/etc/passwd",
+				}, &fakeBackupStreamServer{ctx: ctx})
+			},
+		},
 	}
 
 	for _, c := range invalidCases {
@@ -2858,6 +3076,171 @@ func TestAgentServerHostingUserRPCValidation(t *testing.T) {
 				}
 				if !resp.GetRestored() {
 					t.Fatalf("unexpected RestoreAccountBackup response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "ProvisionUserDatabaseDropUser",
+			callNil: func() error {
+				_, err := nilSrv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:  "acct_1",
+					Username:   "alice",
+					Engine:     agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+					DbUsername: "alice_wpuser",
+					DropUser:   true,
+				})
+				return err
+			},
+			callWired: func() error {
+				_, err := srv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:  "acct_1",
+					Username:   "alice",
+					Engine:     agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+					DbUsername: "alice_wpuser",
+					DropUser:   true,
+				})
+				return err
+			},
+		},
+		{
+			name: "ProvisionUserDatabaseRevokePrivileges",
+			callNil: func() error {
+				_, err := nilSrv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:        "acct_1",
+					Username:         "alice",
+					Engine:           agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+					DatabaseName:     "alice_wp",
+					DbUsername:       "alice_wpuser",
+					RevokePrivileges: true,
+				})
+				return err
+			},
+			callWired: func() error {
+				_, err := srv.ProvisionUserDatabase(ctx, &agentv1.ProvisionUserDatabaseRequest{
+					AccountId:        "acct_1",
+					Username:         "alice",
+					Engine:           agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+					DatabaseName:     "alice_wp",
+					DbUsername:       "alice_wpuser",
+					RevokePrivileges: true,
+				})
+				return err
+			},
+		},
+		{
+			name: "ManageHostingFTPAccount",
+			callNil: func() error {
+				_, err := nilSrv.ManageHostingFTPAccount(ctx, &agentv1.ManageHostingFTPAccountRequest{
+					Username:     "alice",
+					Uid:          2001,
+					Gid:          2001,
+					Login:        "deploy@alice.example.com",
+					HomeRelpath:  "public_html",
+					PasswordHash: "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.ManageHostingFTPAccount(ctx, &agentv1.ManageHostingFTPAccountRequest{
+					Username:     "alice",
+					Uid:          2001,
+					Gid:          2001,
+					Login:        "deploy@alice.example.com",
+					HomeRelpath:  "public_html",
+					PasswordHash: "$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy",
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetApplied() || resp.GetLogin() != "deploy@alice.example.com" {
+					t.Fatalf("unexpected ManageHostingFTPAccount response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "ManageHostingCronJob",
+			callNil: func() error {
+				_, err := nilSrv.ManageHostingCronJob(ctx, &agentv1.ManageHostingCronJobRequest{
+					Username:    "alice",
+					Uid:         2001,
+					Gid:         2001,
+					JobId:       "job_1",
+					Name:        "nightly",
+					Schedule:    "0 2 * * *",
+					CommandArgv: []string{"/usr/bin/php", "/home/alice/public_html/cron.php"},
+					Enabled:     true,
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.ManageHostingCronJob(ctx, &agentv1.ManageHostingCronJobRequest{
+					Username:    "alice",
+					Uid:         2001,
+					Gid:         2001,
+					JobId:       "job_1",
+					Name:        "nightly",
+					Schedule:    "0 2 * * *",
+					CommandArgv: []string{"/usr/bin/php", "/home/alice/public_html/cron.php"},
+					Enabled:     true,
+				})
+				if err != nil {
+					return err
+				}
+				if !resp.GetApplied() || resp.GetTimerUnitName() != "hoist-ucron-alice-job_1.timer" {
+					t.Fatalf("unexpected ManageHostingCronJob response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "ManageHostingFiles",
+			callNil: func() error {
+				_, err := nilSrv.ManageHostingFiles(ctx, &agentv1.ManageHostingFilesRequest{
+					Op:       agentv1.HostingFileOp_HOSTING_FILE_OP_LIST_DIR,
+					Username: "alice",
+					Uid:      2001,
+					Gid:      2001,
+					RelPath:  "public_html",
+				})
+				return err
+			},
+			callWired: func() error {
+				resp, err := srv.ManageHostingFiles(ctx, &agentv1.ManageHostingFilesRequest{
+					Op:       agentv1.HostingFileOp_HOSTING_FILE_OP_LIST_DIR,
+					Username: "alice",
+					Uid:      2001,
+					Gid:      2001,
+					RelPath:  "public_html",
+				})
+				if err != nil {
+					return err
+				}
+				if len(resp.GetEntries()) != 1 {
+					t.Fatalf("unexpected ManageHostingFiles response: %+v", resp)
+				}
+				return nil
+			},
+		},
+		{
+			name: "StreamAccountBackup",
+			callNil: func() error {
+				return nilSrv.StreamAccountBackup(&agentv1.StreamAccountBackupRequest{
+					Username:    "alice",
+					StoragePath: "/var/lib/hosting-panel/account-backups/alice/bkp_1.tar.gz.enc",
+				}, &fakeBackupStreamServer{ctx: ctx})
+			},
+			callWired: func() error {
+				st := &fakeBackupStreamServer{ctx: ctx}
+				if err := srv.StreamAccountBackup(&agentv1.StreamAccountBackupRequest{
+					Username:    "alice",
+					StoragePath: "/var/lib/hosting-panel/account-backups/alice/bkp_1.tar.gz.enc",
+				}, st); err != nil {
+					return err
+				}
+				if len(st.chunks) != 1 || string(st.chunks[0].GetData()) != "ciphertext" {
+					t.Fatalf("unexpected StreamAccountBackup chunks: %+v", st.chunks)
 				}
 				return nil
 			},

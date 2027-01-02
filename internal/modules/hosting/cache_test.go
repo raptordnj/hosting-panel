@@ -482,3 +482,64 @@ func TestResellerPackageCatalogInvalidatedBySharedPackagesTag(t *testing.T) {
 		t.Fatalf("expected 2 catalog loads, got %d", loads.Load())
 	}
 }
+
+func TestIdentityUserIDMappingsNegativeCacheAndTagEviction(t *testing.T) {
+	ctx := context.Background()
+	l1 := cache.NewTwoTierCache(nil, cache.Options{MaxEntries: 1024})
+	hc := NewTwoTierHostingCache(l1)
+
+	// 1. Negative miss caching for missing identity user -> 0 loader calls on 2nd lookup.
+	var missLoads atomic.Int32
+	for i := 0; i < 2; i++ {
+		id, found, err := hc.GetOrLoadAccountIDByIdentityUser(ctx, "usr_missing", func(context.Context) (string, bool, error) {
+			missLoads.Add(1)
+			return "", false, nil
+		})
+		if err != nil || found || id != "" {
+			t.Fatalf("miss lookup %d: id=%q found=%v err=%v", i, id, found, err)
+		}
+	}
+	if missLoads.Load() != 1 {
+		t.Fatalf("expected 1 loader call with negative caching, got %d", missLoads.Load())
+	}
+
+	// 2. Positive hit cached + evicted dynamically by AccountTag(accountID).
+	var acctLoads atomic.Int32
+	acctLoader := func(context.Context) (string, bool, error) {
+		n := acctLoads.Add(1)
+		return fmt.Sprintf("acct_%d", n), true, nil
+	}
+	id1, found, err := hc.GetOrLoadAccountIDByIdentityUser(ctx, "usr_alice", acctLoader)
+	if err != nil || !found || id1 != "acct_1" {
+		t.Fatalf("1st account ID load: id=%q found=%v err=%v", id1, found, err)
+	}
+	id2, found, err := hc.GetOrLoadAccountIDByIdentityUser(ctx, "usr_alice", acctLoader)
+	if err != nil || !found || id2 != "acct_1" || acctLoads.Load() != 1 {
+		t.Fatalf("2nd account ID load should hit L1: id=%q found=%v err=%v loads=%d", id2, found, err, acctLoads.Load())
+	}
+	l1.DeleteLocal(nil, []string{AccountTag("acct_1")})
+	id3, found, err := hc.GetOrLoadAccountIDByIdentityUser(ctx, "usr_alice", acctLoader)
+	if err != nil || !found || id3 != "acct_2" || acctLoads.Load() != 2 {
+		t.Fatalf("after AccountTag eviction expected reload: id=%q found=%v err=%v loads=%d", id3, found, err, acctLoads.Load())
+	}
+
+	// 3. Reseller ID mapping cached + evicted dynamically by ResellerTag(resellerID).
+	var resLoads atomic.Int32
+	resLoader := func(context.Context) (string, bool, error) {
+		n := resLoads.Add(1)
+		return fmt.Sprintf("res_%d", n), true, nil
+	}
+	rid1, found, err := hc.GetOrLoadResellerIDByIdentityUser(ctx, "usr_res", resLoader)
+	if err != nil || !found || rid1 != "res_1" {
+		t.Fatalf("1st reseller ID load: id=%q found=%v err=%v", rid1, found, err)
+	}
+	rid2, found, err := hc.GetOrLoadResellerIDByIdentityUser(ctx, "usr_res", resLoader)
+	if err != nil || !found || rid2 != "res_1" || resLoads.Load() != 1 {
+		t.Fatalf("2nd reseller ID load should hit L1: id=%q found=%v err=%v loads=%d", rid2, found, err, resLoads.Load())
+	}
+	l1.DeleteLocal(nil, []string{ResellerTag("res_1")})
+	rid3, found, err := hc.GetOrLoadResellerIDByIdentityUser(ctx, "usr_res", resLoader)
+	if err != nil || !found || rid3 != "res_2" || resLoads.Load() != 2 {
+		t.Fatalf("after ResellerTag eviction expected reload: id=%q found=%v err=%v loads=%d", rid3, found, err, resLoads.Load())
+	}
+}
