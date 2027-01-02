@@ -28,6 +28,10 @@ const (
 	// master 'disabled' feature list changes.
 	RootDisabledFeaturesTag = "cpanel:features:disabled"
 
+	// SharedPackagesTag invalidates reseller package catalogs whenever Root creates or
+	// modifies a Root-owned package (including toggling SharedWithResellers).
+	SharedPackagesTag = "cpanel:pkgs:shared"
+
 	rootOwnerCacheSegment = "__root__"
 )
 
@@ -152,6 +156,7 @@ func (h *TwoTierHostingCache) GetOrLoadAccountGate(
 	loader func(context.Context) (EffectiveAccountGate, bool, error),
 ) (EffectiveAccountGate, bool, error) {
 	key := AccountGateCacheKey(accountID)
+	l1OnlyOpts := cache.EntryOptions{DisableL2: true}
 	baseOpts := cache.EntryOptions{
 		L1TTL:   AccountGateL1TTL,
 		L2TTL:   AccountGateL2TTL,
@@ -159,41 +164,40 @@ func (h *TwoTierHostingCache) GetOrLoadAccountGate(
 		Tags:    []string{AccountTag(accountID), RootDisabledFeaturesTag},
 	}
 
-	// Lock-free probe of L1 (zero-copy) and L2.
-	l2Before := h.tc.Stats().L2Hits
-	box, hit, err := cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, baseOpts)
-	if err != nil {
+	// 1. Lock-free L1-only fast path: warm L1 hits return immediately with zero
+	// L2 access, zero global stats inspection, and zero re-indexing.
+	if box, hit, err := cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, l1OnlyOpts); err != nil {
 		return EffectiveAccountGate{}, false, err
-	}
-	if hit {
-		if box.Found && h.tc.Stats().L2Hits > l2Before {
-			// L1-cold/L2-warm promotion: re-index L1 locally with complete dynamic tags
-			// (including PackageTag and ResellerTag) without hitting DB or L2 again.
-			h.reindexAccountGateLocal(ctx, key, box.Value)
-		}
+	} else if hit {
 		if !box.Found {
 			return EffectiveAccountGate{}, false, nil
 		}
 		return box.Value.Clone(), true, nil
 	}
 
-	// Coalesce concurrent misses per key under an instance-scoped 128-stripe SingleFlight lock.
+	// 2. On L1 miss, acquire the instance-scoped 128-stripe SingleFlight lock for key.
 	unlock := h.sf.Lock(key)
 	defer unlock()
 
-	// Double-check L1/L2 after acquiring the stripe lock.
-	l2Before = h.tc.Stats().L2Hits
-	box, hit, err = cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, baseOpts)
-	if err != nil {
+	// Double-check L1 under lock so coalesced waiters avoid redundant L2/DB work.
+	if box, hit, err := cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, l1OnlyOpts); err != nil {
 		return EffectiveAccountGate{}, false, err
-	}
-	if hit {
-		if box.Found && h.tc.Stats().L2Hits > l2Before {
-			h.reindexAccountGateLocal(ctx, key, box.Value)
-		}
+	} else if hit {
 		if !box.Found {
 			return EffectiveAccountGate{}, false, nil
 		}
+		return box.Value.Clone(), true, nil
+	}
+
+	// 3. L1 confirmed cold for key under stripe lock: probe L2 and promote into L1
+	// with complete dynamic tags (AccountTag, ResellerTag, PackageTag, RootDisabledFeaturesTag).
+	if box, hit, err := cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, baseOpts); err != nil {
+		return EffectiveAccountGate{}, false, err
+	} else if hit {
+		if !box.Found {
+			return EffectiveAccountGate{}, false, nil
+		}
+		h.reindexAccountGateLocal(ctx, key, box.Value)
 		return box.Value.Clone(), true, nil
 	}
 
@@ -296,7 +300,7 @@ func (h *TwoTierHostingCache) GetOrLoadPackagesByOwner(
 	key := PackagesByOwnerCacheKey(ownerResellerID)
 	tags := []string{OwnerPackagesTag(ownerResellerID)}
 	if ownerResellerID != nil && strings.TrimSpace(*ownerResellerID) != "" {
-		tags = append(tags, ResellerTag(*ownerResellerID))
+		tags = append(tags, ResellerTag(*ownerResellerID), SharedPackagesTag)
 	}
 	opts := cache.EntryOptions{
 		L1TTL:   CatalogL1TTL,

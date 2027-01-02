@@ -239,28 +239,8 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 	}
 
 	identityUserID := strings.TrimSpace(req.IdentityUserID)
-	if identityUserID == "" {
-		if s.identity == nil {
-			return Reseller{}, fmt.Errorf("%w: identity_user_id is required when identity gateway is unconfigured", ErrInvalidInput)
-		}
-		email := strings.TrimSpace(req.Email)
-		if email == "" {
-			email = strings.TrimSpace(req.SelfContactEmail)
-		}
-		if email == "" {
-			email = username + ".reseller@hoist.internal"
-		}
-		u, uerr := s.identity.CreateUser(ctx, identity.CreateUserInput{
-			Email:       email,
-			Username:    username,
-			Persona:     identity.PersonaReseller,
-			DisplayName: strings.TrimSpace(req.CompanyName),
-			Password:    req.Password,
-		})
-		if uerr != nil {
-			return Reseller{}, mapIdentityErr(uerr)
-		}
-		identityUserID = u.ID
+	if identityUserID == "" && s.identity == nil {
+		return Reseller{}, fmt.Errorf("%w: identity_user_id is required when identity gateway is unconfigured", ErrInvalidInput)
 	}
 
 	now := s.now().UTC()
@@ -271,10 +251,58 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 			return aclErr
 		}
 
+		// Pre-check reseller username uniqueness before creating identity_users to avoid orphans.
+		if _, rerr := s.repo.GetResellerByUsername(txCtx, username); rerr == nil {
+			return ErrConflict
+		} else if !errors.Is(rerr, ErrNotFound) {
+			return rerr
+		}
+
+		var selfPkg Package
+		if req.OwnsSelfAccount {
+			var perr error
+			selfPkg, perr = s.repo.GetPackage(txCtx, req.SelfPackageID)
+			if perr != nil {
+				return perr
+			}
+			if _, aerr := s.repo.GetAccountByUsername(txCtx, username); aerr == nil {
+				return ErrConflict
+			} else if !errors.Is(aerr, ErrNotFound) {
+				return aerr
+			}
+			if existingClaim, cerr := s.repo.GetClaimedRootDomain(txCtx, selfETLD); cerr == nil && existingClaim.AccountID != "" {
+				return ErrDomainConflict
+			} else if cerr != nil && !errors.Is(cerr, ErrNotFound) {
+				return cerr
+			}
+		}
+
+		resolvedIdentityUserID := identityUserID
+		if resolvedIdentityUserID == "" {
+			email := strings.TrimSpace(req.Email)
+			if email == "" {
+				email = strings.TrimSpace(req.SelfContactEmail)
+			}
+			if email == "" {
+				email = username + ".reseller@hoist.internal"
+			}
+			u, uerr := s.identity.CreateUser(txCtx, identity.CreateUserInput{
+				Email:       email,
+				Username:    username,
+				Persona:     identity.PersonaReseller,
+				DisplayName: strings.TrimSpace(req.CompanyName),
+				Password:    req.Password,
+			})
+			if uerr != nil {
+				return mapIdentityErr(uerr)
+			}
+			resolvedIdentityUserID = u.ID
+		}
+
 		reseller := Reseller{
 			ID:                   s.newID(),
 			Username:             username,
-			IdentityUserID:       identityUserID,
+			IdentityUserID:       resolvedIdentityUserID,
 			CompanyName:          strings.TrimSpace(req.CompanyName),
 			OwnsSelfAccount:      req.OwnsSelfAccount,
 			ACLListID:            cloneStringPtr(req.ACLListID),
@@ -302,10 +330,6 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 		evictTags := []string{ResellerTag(reseller.ID)}
 
 		if req.OwnsSelfAccount {
-			selfPkg, perr := s.repo.GetPackage(txCtx, req.SelfPackageID)
-			if perr != nil {
-				return perr
-			}
 			uid, uerr := s.repo.NextLinuxUID(txCtx)
 			if uerr != nil {
 				return uerr
@@ -318,7 +342,7 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 				LinuxGID:        uid,
 				NodeID:          strings.TrimSpace(req.SelfNodeID),
 				OwnerResellerID: nil, // MUST be root-owned per Spec §3.1
-				IdentityUserID:  identityUserID,
+				IdentityUserID:  resolvedIdentityUserID,
 				PackageID:       selfPkg.ID,
 				PrimaryDomain:   selfFQDN,
 				HomeDir:         "/home/" + username,
@@ -781,9 +805,13 @@ func (s *Service) CreatePackage(ctx context.Context, actor Actor, req CreatePack
 			return err
 		}
 
+		evictTags := []string{OwnerPackagesTag(ownerID)}
+		if ownerID == nil {
+			evictTags = append(evictTags, SharedPackagesTag)
+		}
 		tx.DeferEvict(
 			[]string{PackagesByOwnerCacheKey(ownerID)},
-			[]string{OwnerPackagesTag(ownerID)},
+			evictTags,
 		)
 		created = pkg.Clone()
 		return nil
@@ -935,9 +963,13 @@ func (s *Service) UpdatePackage(ctx context.Context, actor Actor, packageID stri
 			FeatureListID:      pkg.FeatureListID,
 			UpdatedAt:          now,
 		})
+		evictTags := []string{OwnerPackagesTag(pkg.OwnerResellerID), PackageTag(pkg.ID)}
+		if pkg.OwnerResellerID == nil {
+			evictTags = append(evictTags, SharedPackagesTag)
+		}
 		tx.DeferEvict(
 			[]string{PackagesByOwnerCacheKey(pkg.OwnerResellerID)},
-			[]string{OwnerPackagesTag(pkg.OwnerResellerID), PackageTag(pkg.ID)},
+			evictTags,
 		)
 
 		updated = pkg.Clone()
@@ -1009,6 +1041,11 @@ func (s *Service) CreateAccount(ctx context.Context, actor Actor, req CreateAcco
 			}
 			if actor.IsReseller() && !res.ACL.Has(ACLCreateAcct) {
 				return fmt.Errorf("%w: missing reseller ACL %s", ErrForbidden, ACLCreateAcct)
+			}
+			if actor.IsReseller() {
+				if err := validateResellerPackageConstraints(res, pkg.PackageLimits); err != nil {
+					return err
+				}
 			}
 			if len(res.AllowedNodeIDs) > 0 && !slices.Contains(res.AllowedNodeIDs, nodeID) {
 				return fmt.Errorf("%w: node %q is not permitted for reseller", ErrForbidden, nodeID)
@@ -1200,23 +1237,33 @@ func (s *Service) UpgradeAccountPackage(ctx context.Context, actor Actor, accoun
 			if err != nil {
 				return err
 			}
-			existingAlloc, err := s.repo.GetResellerPoolAllocation(txCtx, res.ID)
-			if err != nil {
-				return err
-			}
-			existingUsage, err := s.repo.GetResellerPoolMeasuredUsage(txCtx, res.ID)
-			if err != nil {
-				return err
+			if actor.IsReseller() {
+				if err := validateResellerPackageConstraints(res, newPkg.PackageLimits); err != nil {
+					return err
+				}
 			}
 
-			delta := PoolUsage{
-				Accounts:    0,
-				DiskMB:      newPkg.DiskQuotaMB - oldPkg.DiskQuotaMB,
-				BandwidthMB: newPkg.BandwidthQuotaMB - oldPkg.BandwidthQuotaMB,
-				Databases:   max(0, newPkg.MaxDatabases) - max(0, oldPkg.MaxDatabases),
-			}
-			if err := evaluateResellerPoolDelta(res, existingAlloc, existingUsage, newPkg.PackageLimits, delta); err != nil {
-				return err
+			// Allow pure package downgrades even when the reseller is grandfathered or
+			// currently over measured usage; enforce pool expansion checks only when limits rise.
+			if limitsIncreased(oldPkg.PackageLimits, newPkg.PackageLimits) {
+				existingAlloc, err := s.repo.GetResellerPoolAllocation(txCtx, res.ID)
+				if err != nil {
+					return err
+				}
+				existingUsage, err := s.repo.GetResellerPoolMeasuredUsage(txCtx, res.ID)
+				if err != nil {
+					return err
+				}
+
+				delta := PoolUsage{
+					Accounts:    0,
+					DiskMB:      newPkg.DiskQuotaMB - oldPkg.DiskQuotaMB,
+					BandwidthMB: newPkg.BandwidthQuotaMB - oldPkg.BandwidthQuotaMB,
+					Databases:   max(0, newPkg.MaxDatabases) - max(0, oldPkg.MaxDatabases),
+				}
+				if err := evaluateResellerPoolDelta(res, existingAlloc, existingUsage, newPkg.PackageLimits, delta); err != nil {
+					return err
+				}
 			}
 		}
 
@@ -1238,7 +1285,7 @@ func (s *Service) UpgradeAccountPackage(ctx context.Context, actor Actor, accoun
 		})
 		tx.DeferEvict(
 			[]string{AccountGateCacheKey(acct.ID)},
-			[]string{AccountTag(acct.ID), PackageTag(oldPkg.ID), PackageTag(newPkg.ID)},
+			[]string{AccountTag(acct.ID)},
 		)
 		updated = acct.Clone()
 		return nil
@@ -1250,8 +1297,10 @@ func (s *Service) UpgradeAccountPackage(ctx context.Context, actor Actor, accoun
 }
 
 // TransferAccountOwner transfers account ownership between Root and any Reseller (Root Admin only),
-// re-validating the target Reseller's quota pool and allowed nodes atomically.
-func (s *Service) TransferAccountOwner(ctx context.Context, actor Actor, accountID string, targetResellerID *string) (Account, error) {
+// re-validating package ownership compatibility, target Reseller quota pool, and allowed nodes atomically.
+// An optional targetPackageID may be supplied to atomically reassign an account off its previous
+// reseller's private package onto a Root-owned or target-reseller-owned package.
+func (s *Service) TransferAccountOwner(ctx context.Context, actor Actor, accountID string, targetResellerID *string, targetPackageID ...string) (Account, error) {
 	if !actor.IsRootAdmin() {
 		return Account{}, ErrForbidden
 	}
@@ -1260,6 +1309,10 @@ func (s *Service) TransferAccountOwner(ctx context.Context, actor Actor, account
 	if targetResellerID != nil && strings.TrimSpace(*targetResellerID) != "" {
 		id := strings.TrimSpace(*targetResellerID)
 		normTarget = &id
+	}
+	requestedPkgID := ""
+	if len(targetPackageID) > 0 {
+		requestedPkgID = strings.TrimSpace(targetPackageID[0])
 	}
 
 	now := s.now().UTC()
@@ -1272,18 +1325,39 @@ func (s *Service) TransferAccountOwner(ctx context.Context, actor Actor, account
 		if acct.IsResellerSelf {
 			return fmt.Errorf("%w: reseller self-account must remain root-owned", ErrForbidden)
 		}
+		if acct.Status == AccountStatusTerminating {
+			return fmt.Errorf("%w: cannot transfer terminating account", ErrInvalidStateTransition)
+		}
+
+		effectivePkgID := acct.PackageID
+		if requestedPkgID != "" {
+			effectivePkgID = requestedPkgID
+		}
+		pkg, err := s.repo.GetPackage(txCtx, effectivePkgID)
+		if err != nil {
+			return err
+		}
+		// Prevent cross-reseller package coupling: target owner must be compatible with pkg.OwnerResellerID.
+		if normTarget == nil {
+			if pkg.OwnerResellerID != nil {
+				return fmt.Errorf("%w: account package %q belongs to a reseller; specify a root-owned target package", ErrInvalidInput, pkg.ID)
+			}
+		} else {
+			if pkg.OwnerResellerID != nil && *pkg.OwnerResellerID != *normTarget {
+				return fmt.Errorf("%w: account package %q belongs to another reseller; specify a root or target-reseller package", ErrInvalidInput, pkg.ID)
+			}
+		}
+
 		oldOwner := cloneStringPtr(acct.OwnerResellerID)
 		if stringPtrEqual(oldOwner, normTarget) {
+			if acct.PackageID != pkg.ID {
+				return fmt.Errorf("%w: use UpgradeAccountPackage to change package without changing owner", ErrInvalidInput)
+			}
 			updated = acct.Clone()
 			return nil
 		}
 
-		pkg, err := s.repo.GetPackage(txCtx, acct.PackageID)
-		if err != nil {
-			return err
-		}
-
-		if normTarget != nil {
+		if normTarget != nil && !stringPtrEqual(oldOwner, normTarget) {
 			target, err := s.repo.GetResellerForUpdate(txCtx, *normTarget)
 			if err != nil {
 				return err
@@ -1308,18 +1382,12 @@ func (s *Service) TransferAccountOwner(ctx context.Context, actor Actor, account
 		}
 
 		acct.OwnerResellerID = cloneStringPtr(normTarget)
+		acct.PackageID = pkg.ID
 		acct.UpdatedAt = now
 		if err := s.repo.UpdateAccount(txCtx, acct); err != nil {
 			return err
 		}
 
-		evictTags := []string{AccountTag(acct.ID)}
-		if oldOwner != nil {
-			evictTags = append(evictTags, ResellerTag(*oldOwner))
-		}
-		if normTarget != nil {
-			evictTags = append(evictTags, ResellerTag(*normTarget))
-		}
 		tx.DeferEvent(AccountLifecycleEvent{
 			Name:            EventAccountOwnerTransferred,
 			AccountID:       acct.ID,
@@ -1330,7 +1398,7 @@ func (s *Service) TransferAccountOwner(ctx context.Context, actor Actor, account
 			Status:          acct.Status,
 			OccurredAt:      now,
 		})
-		tx.DeferEvict([]string{AccountGateCacheKey(acct.ID)}, evictTags)
+		tx.DeferEvict([]string{AccountGateCacheKey(acct.ID)}, []string{AccountTag(acct.ID)})
 		updated = acct.Clone()
 		return nil
 	})
@@ -1673,6 +1741,9 @@ func (s *Service) DeleteDomain(ctx context.Context, actor Actor, accountID, doma
 		if err := s.authorizeAccountOperation(txCtx, actor, acct); err != nil {
 			return err
 		}
+		if acct.Status == AccountStatusSuspended || acct.Status == AccountStatusTerminating {
+			return ErrAccountSuspended
+		}
 
 		dom, err := s.repo.GetDomain(txCtx, domainID)
 		if err != nil {
@@ -1871,6 +1942,7 @@ func (s *Service) computeEffectiveAccountGate(ctx context.Context, acct Account)
 		return EffectiveAccountGate{}, err
 	}
 
+	limits := pkg.PackageLimits.Clone()
 	var resellerACL ResellerACL
 	if acct.OwnerResellerID != nil && strings.TrimSpace(*acct.OwnerResellerID) != "" {
 		res, err := s.repo.GetReseller(ctx, *acct.OwnerResellerID)
@@ -1878,11 +1950,22 @@ func (s *Service) computeEffectiveAccountGate(ctx context.Context, acct Account)
 			return EffectiveAccountGate{}, err
 		}
 		resellerACL = res.ACL
+		// Clamp package runtimes and shell access by the owning reseller's ceilings so
+		// Root shared packages or subsequent UpdateReseller tightenings take effect immediately.
+		limits.AllowedRuntimes = intersectStrings(limits.AllowedRuntimes, res.AllowedRuntimes)
+		if !res.ACL.Has(ACLAddPkgShell) {
+			limits.ShellAccess = ShellAccessDisabled
+		}
 	}
 
 	effectiveFeatures := ResolveEffectiveFeatures(rootDisabledMap, pkgFL.Features, resellerACL)
-	if pkg.ShellAccess == ShellAccessDisabled {
+	if limits.ShellAccess == ShellAccessDisabled {
 		effectiveFeatures[FeatureSSHTerminal] = false
+	}
+	for _, rt := range DefaultResellerAllowedRuntimes() {
+		if rtFeature := RuntimeFeatureKey(rt); rtFeature != "" && !slices.Contains(limits.AllowedRuntimes, rt) {
+			effectiveFeatures[rtFeature] = false
+		}
 	}
 
 	return EffectiveAccountGate{
@@ -1896,7 +1979,7 @@ func (s *Service) computeEffectiveAccountGate(ctx context.Context, acct Account)
 		Status:          acct.Status,
 		SuspendedBy:     acct.SuspendedBy,
 		SuspendReason:   acct.SuspendReason,
-		Limits:          pkg.PackageLimits.Clone(),
+		Limits:          limits,
 		Features:        effectiveFeatures,
 	}, nil
 }
@@ -2197,6 +2280,23 @@ func dedupeStrings(in []string) []string {
 		}
 		seen[trimmed] = struct{}{}
 		out = append(out, trimmed)
+	}
+	return out
+}
+
+func intersectStrings(a, b []string) []string {
+	if len(a) == 0 || len(b) == 0 {
+		return nil
+	}
+	allowed := make(map[string]struct{}, len(b))
+	for _, v := range b {
+		allowed[v] = struct{}{}
+	}
+	out := make([]string, 0, len(a))
+	for _, v := range a {
+		if _, ok := allowed[v]; ok {
+			out = append(out, v)
+		}
 	}
 	return out
 }

@@ -370,3 +370,115 @@ func TestResellerDomainOwnerAndCatalogTwoTierCaching(t *testing.T) {
 		t.Fatalf("expected reloaded claim after eviction, got %+v found=%v err=%v", claim, found, err)
 	}
 }
+
+func TestAccountGateWarmL1HitDoesNotTouchL2OrReindexUnderConcurrentL2Traffic(t *testing.T) {
+	valkey := startEphemeralCacheValkey(t)
+	ctx := context.Background()
+
+	l1a := cache.NewTwoTierCache(valkey, cache.Options{MaxEntries: 1024, InstanceID: "rep-a"})
+	l1b := cache.NewTwoTierCache(valkey, cache.Options{MaxEntries: 1024, InstanceID: "rep-b"})
+	hcA := NewTwoTierHostingCache(l1a)
+	hcB := NewTwoTierHostingCache(l1b)
+
+	// Populate hot key on l1a + L2, and populate another key in L2 only (via l1b).
+	_, ok, err := hcA.GetOrLoadAccountGate(ctx, "acct_hot", func(context.Context) (EffectiveAccountGate, bool, error) {
+		return EffectiveAccountGate{AccountID: "acct_hot", Username: "hotu", PackageID: "pkg_1", Status: AccountStatusActive}, true, nil
+	})
+	if err != nil || !ok {
+		t.Fatalf("seed acct_hot failed: ok=%v err=%v", ok, err)
+	}
+	_, ok, err = hcB.GetOrLoadAccountGate(ctx, "acct_other", func(context.Context) (EffectiveAccountGate, bool, error) {
+		return EffectiveAccountGate{AccountID: "acct_other", Username: "otheru", PackageID: "pkg_2", Status: AccountStatusActive}, true, nil
+	})
+	if err != nil || !ok {
+		t.Fatalf("seed acct_other failed: ok=%v err=%v", ok, err)
+	}
+
+	// Delete acct_hot from L2 so if hcA ever probed L2 on a warm L1 hit, it would miss L2.
+	if err := valkey.Del(ctx, AccountGateCacheKey("acct_hot")).Err(); err != nil {
+		t.Fatalf("del acct_hot from L2: %v", err)
+	}
+
+	beforeL1Hits := l1a.Stats().L1Hits
+	beforeL2Hits := l1a.Stats().L2Hits
+
+	// Concurrently read acct_hot (warm L1) while other goroutines cause L2 hits on acct_other.
+	var wg sync.WaitGroup
+	errs := make(chan error, 64)
+	for i := 0; i < 16; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			g, found, gerr := hcA.GetOrLoadAccountGate(ctx, "acct_hot", func(context.Context) (EffectiveAccountGate, bool, error) {
+				return EffectiveAccountGate{}, false, fmt.Errorf("loader must not run on warm L1 hit")
+			})
+			if gerr != nil || !found || g.Username != "hotu" {
+				errs <- fmt.Errorf("warm L1 hit failed: found=%v err=%v gate=%+v", found, gerr, g)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			l1a.DeleteLocal([]string{AccountGateCacheKey("acct_other")}, nil)
+			_, _, gerr := hcA.GetOrLoadAccountGate(ctx, "acct_other", func(context.Context) (EffectiveAccountGate, bool, error) {
+				return EffectiveAccountGate{}, false, fmt.Errorf("loader must not run on L2 hit")
+			})
+			if gerr != nil {
+				errs <- gerr
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatalf("concurrent read error: %v", err)
+	}
+
+	// Warm L1 hits on acct_hot must never have triggered reindexAccountGateLocal (which calls DeleteLocal + GetOrLoad L1).
+	// Verify acct_hot is still present in L1 and was served via L1 hits.
+	if l1a.Stats().L1Hits <= beforeL1Hits {
+		t.Fatalf("expected L1Hits to advance above %d, got %d", beforeL1Hits, l1a.Stats().L1Hits)
+	}
+	if l1a.Stats().L2Hits <= beforeL2Hits {
+		t.Fatalf("expected unrelated acct_other L2Hits to advance above %d, got %d", beforeL2Hits, l1a.Stats().L2Hits)
+	}
+	// If acct_hot had been dropped or corrupted, reading it now (with L2 deleted) would invoke loader and fail.
+	if _, found, err := hcA.GetOrLoadAccountGate(ctx, "acct_hot", func(context.Context) (EffectiveAccountGate, bool, error) {
+		return EffectiveAccountGate{}, false, fmt.Errorf("unexpected reload of acct_hot")
+	}); err != nil || !found {
+		t.Fatalf("acct_hot L1 entry unexpectedly missing after concurrent L2 traffic: found=%v err=%v", found, err)
+	}
+}
+
+func TestResellerPackageCatalogInvalidatedBySharedPackagesTag(t *testing.T) {
+	valkey := startEphemeralCacheValkey(t)
+	ctx := context.Background()
+
+	l1 := cache.NewTwoTierCache(valkey, cache.Options{MaxEntries: 1024})
+	inv := cache.NewRedisInvalidator(l1, valkey)
+	hc := NewTwoTierHostingCache(l1)
+
+	resID := "res_cat"
+	var loads atomic.Int32
+	loader := func(context.Context) ([]Package, bool, error) {
+		n := loads.Add(1)
+		return []Package{{ID: fmt.Sprintf("pkg_v%d", n), Name: "Shared"}}, true, nil
+	}
+
+	pkgs1, ok, err := hc.GetOrLoadPackagesByOwner(ctx, &resID, loader)
+	if err != nil || !ok || len(pkgs1) != 1 || pkgs1[0].ID != "pkg_v1" {
+		t.Fatalf("initial catalog load failed: ok=%v err=%v pkgs=%+v", ok, err, pkgs1)
+	}
+
+	// Evict SharedPackagesTag (emitted when Root creates/updates a Root package).
+	if err := inv.Evict(ctx, nil, []string{SharedPackagesTag}); err != nil {
+		t.Fatalf("evict SharedPackagesTag: %v", err)
+	}
+
+	pkgs2, ok, err := hc.GetOrLoadPackagesByOwner(ctx, &resID, loader)
+	if err != nil || !ok || len(pkgs2) != 1 || pkgs2[0].ID != "pkg_v2" {
+		t.Fatalf("expected reseller package catalog reload after SharedPackagesTag eviction, got ok=%v err=%v pkgs=%+v", ok, err, pkgs2)
+	}
+	if loads.Load() != 2 {
+		t.Fatalf("expected 2 catalog loads, got %d", loads.Load())
+	}
+}

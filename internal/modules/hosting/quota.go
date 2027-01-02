@@ -188,8 +188,9 @@ func evaluateResellerPoolDelta(
 	pkgLimits PackageLimits,
 	allocDelta PoolUsage,
 ) error {
-	// 1. Account count cap (-1 = unlimited).
-	if reseller.MaxAccounts >= 0 && existingAlloc.Accounts+allocDelta.Accounts > reseller.MaxAccounts {
+	// 1. Account count cap (-1 = unlimited); checked only when adding accounts so
+	// grandfathered resellers above MaxAccounts can still adjust existing accounts.
+	if allocDelta.Accounts > 0 && reseller.MaxAccounts >= 0 && existingAlloc.Accounts+allocDelta.Accounts > reseller.MaxAccounts {
 		return fmt.Errorf("%w: reseller max_accounts limit (%d) reached", ErrQuotaExceeded, reseller.MaxAccounts)
 	}
 
@@ -244,22 +245,20 @@ func evaluateResellerPoolDelta(
 		}
 	}
 
-	// 5. Database cap check (-1 = unlimited).
+	// 5. Database cap check (-1 = unlimited). Single-package unlimited (-1) or oversized DB caps
+	// are always rejected under a finite reseller max_databases cap, even in overselling mode.
 	if reseller.MaxDatabases >= 0 {
+		if pkgLimits.MaxDatabases < 0 {
+			return fmt.Errorf("%w: unlimited package databases disallowed under finite reseller max_databases (%d)", ErrQuotaExceeded, reseller.MaxDatabases)
+		}
+		if pkgLimits.MaxDatabases > reseller.MaxDatabases {
+			return fmt.Errorf("%w: package max_databases (%d) exceeds reseller max_databases (%d)", ErrQuotaExceeded, pkgLimits.MaxDatabases, reseller.MaxDatabases)
+		}
 		if !reseller.OversellingDisk {
-			if pkgLimits.MaxDatabases < 0 {
-				return fmt.Errorf("%w: unlimited package databases disallowed under finite reseller max_databases (%d)", ErrQuotaExceeded, reseller.MaxDatabases)
-			}
-			if pkgLimits.MaxDatabases > reseller.MaxDatabases {
-				return fmt.Errorf("%w: package max_databases (%d) exceeds reseller max_databases (%d)", ErrQuotaExceeded, pkgLimits.MaxDatabases, reseller.MaxDatabases)
-			}
 			if existingAlloc.Databases+allocDelta.Databases > reseller.MaxDatabases {
 				return fmt.Errorf("%w: reseller max_databases pool (%d) exceeded", ErrQuotaExceeded, reseller.MaxDatabases)
 			}
 		} else {
-			if pkgLimits.MaxDatabases > reseller.MaxDatabases {
-				return fmt.Errorf("%w: package max_databases (%d) exceeds reseller max_databases (%d)", ErrQuotaExceeded, pkgLimits.MaxDatabases, reseller.MaxDatabases)
-			}
 			if existingUsage.Databases > reseller.MaxDatabases {
 				return fmt.Errorf("%w: reseller measured database count (%d) exceeds pool (%d)", ErrQuotaExceeded, existingUsage.Databases, reseller.MaxDatabases)
 			}

@@ -444,3 +444,27 @@ func TestResellerACLRejectsServerRootPermissions(t *testing.T) {
 		t.Fatalf("expected ErrInvalidInput for non-reseller root permission, got %v", err)
 	}
 }
+
+func TestEvaluateResellerPoolOversellingRejectsUnlimitedDatabasesUnderFiniteCap(t *testing.T) {
+	reseller := Reseller{
+		ID:                   "res_dbcap",
+		MaxAccounts:          10,
+		DiskQuotaMB:          50_000,
+		BandwidthQuotaMB:     500_000,
+		MaxDatabases:         5,
+		OversellingDisk:      true,
+		OversellingBandwidth: true,
+	}
+	existingAlloc := PoolUsage{Accounts: 0, DiskMB: 0, BandwidthMB: 0, Databases: 0}
+	existingUsage := PoolUsage{Accounts: 0, DiskMB: 0, BandwidthMB: 0, Databases: 0}
+	unlimitedDBPkg := PackageLimits{
+		DiskQuotaMB:      1_000,
+		BandwidthQuotaMB: 10_000,
+		MaxDatabases:     -1,
+	}
+
+	err := EvaluateResellerPool(reseller, existingAlloc, existingUsage, unlimitedDBPkg)
+	if !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("expected ErrQuotaExceeded when package has unlimited databases (-1) under finite reseller max_databases=5 in overselling mode, got %v", err)
+	}
+}

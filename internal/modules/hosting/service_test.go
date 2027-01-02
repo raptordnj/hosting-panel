@@ -1395,7 +1395,7 @@ func TestRootDisabledFeatureUpdateInvalidatesAccountGatesAndTransfers(t *testing
 		t.Fatal("failed transaction must not emit cache evictions or outbox events")
 	}
 
-	// Root raises Reseller A pool via UpdateReseller, then transfers carol to Reseller B.
+	// Root raises Reseller A pool via UpdateReseller, then transfers carol to Reseller B using a compatible Root package.
 	if _, err := svc.UpdateReseller(ctx, root, resA.ID, UpdateResellerRequest{
 		CompanyName:      resA.CompanyName,
 		MaxAccounts:      10,
@@ -1406,16 +1406,369 @@ func TestRootDisabledFeatureUpdateInvalidatesAccountGatesAndTransfers(t *testing
 	}); err != nil {
 		t.Fatalf("UpdateReseller: %v", err)
 	}
-	transferred, err := svc.TransferAccountOwner(ctx, root, acct.ID, &resB.ID)
+	rootSharedPkg, err := svc.CreatePackage(ctx, root, CreatePackageRequest{
+		Name:                "GlobalSmall",
+		SharedWithResellers: true,
+		FeatureListID:       RootDefaultFeatureListID,
+		Limits:              smallPkg.PackageLimits,
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage rootSharedPkg: %v", err)
+	}
+
+	// Transferring carol while still on Reseller A's private package without a compatible targetPackageID MUST fail.
+	if _, err := svc.TransferAccountOwner(ctx, root, acct.ID, &resB.ID); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput when transferring account on another reseller's private package, got %v", err)
+	}
+
+	transferred, err := svc.TransferAccountOwner(ctx, root, acct.ID, &resB.ID, rootSharedPkg.ID)
 	if err != nil {
 		t.Fatalf("TransferAccountOwner: %v", err)
 	}
-	if transferred.OwnerResellerID == nil || *transferred.OwnerResellerID != resB.ID {
-		t.Fatalf("expected owner %s, got %+v", resB.ID, transferred.OwnerResellerID)
+	if transferred.OwnerResellerID == nil || *transferred.OwnerResellerID != resB.ID || transferred.PackageID != rootSharedPkg.ID {
+		t.Fatalf("expected owner %s and pkg %s, got %+v", resB.ID, rootSharedPkg.ID, transferred)
 	}
 	// Reseller A can no longer touch carol (must receive ErrNotFound!).
 	if _, err := svc.ModifyAccount(ctx, actorA, acct.ID, ModifyAccountRequest{ContactEmail: "stale@test.com"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("old reseller touching transferred account expected ErrNotFound, got %v", err)
+	}
+}
+
+func TestResellerRuntimeAndShellClampingOnSharedPackagesAndUpdateReseller(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _ := newTestService(t)
+	root := rootActor()
+
+	// Root creates a shared package with NodeJS + jailed_shell.
+	sharedNodeShellPkg, err := svc.CreatePackage(ctx, root, CreatePackageRequest{
+		Name:                "SharedNodeShell",
+		SharedWithResellers: true,
+		FeatureListID:       RootDefaultFeatureListID,
+		Limits: PackageLimits{
+			DiskQuotaMB: 2_000, BandwidthQuotaMB: 20_000, MaxInodes: 250_000,
+			CPUMillicores: 1000, MemoryMB: 1024, IOMbps: 50, MaxProcesses: 64,
+			MaxAddonDomains: 2, MaxSubdomains: 2, MaxParkedDomains: 2, MaxDatabases: 5,
+			MaxDBConnections: 25, MaxFTPAccounts: 5, MaxCronJobs: 10,
+			ShellAccess:     ShellAccessJailedShell,
+			AllowedRuntimes: []string{RuntimeStatic, RuntimePHP, RuntimeNodeJS},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage sharedNodeShellPkg: %v", err)
+	}
+
+	// Reseller restricted to static+php only and without add_pkg_shell.
+	restrictedACL := DefaultResellerACL()
+	restrictedACL[ACLAddPkgShell] = false
+	res, err := svc.CreateReseller(ctx, root, CreateResellerRequest{
+		Username:         "limited",
+		IdentityUserID:   "usr_limited",
+		ACL:              restrictedACL,
+		MaxAccounts:      5,
+		DiskQuotaMB:      20_000,
+		BandwidthQuotaMB: 200_000,
+		MaxDatabases:     -1,
+		AllowedRuntimes:  []string{RuntimeStatic, RuntimePHP},
+	})
+	if err != nil {
+		t.Fatalf("CreateReseller limited: %v", err)
+	}
+	actorRes := Actor{UserID: res.IdentityUserID, Persona: identity.PersonaReseller, ResellerID: res.ID}
+
+	// 1. Reseller cannot bypass AllowedRuntimes / add_pkg_shell via Root shared package on CreateAccount.
+	if _, err := svc.CreateAccount(ctx, actorRes, CreateAccountRequest{
+		Username: "bypass1", PrimaryDomain: "bypass1.com", ContactEmail: "b@test.com", Password: "pw",
+		PackageID: sharedNodeShellPkg.ID, NodeID: "node_1",
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when reseller assigns shared package exceeding reseller runtimes/shell, got %v", err)
+	}
+
+	// Create reseller with full runtimes + add_pkg_shell, create account on sharedNodeShellPkg,
+	// then Root tightens reseller via UpdateReseller -> gate MUST clamp AllowedRuntimes, ShellAccess, and runtime_nodejs/ssh_terminal!
+	fullACL := DefaultResellerACL()
+	fullACL[ACLAddPkgShell] = true
+	resFull, err := svc.CreateReseller(ctx, root, CreateResellerRequest{
+		Username:         "fullres",
+		IdentityUserID:   "usr_fullres",
+		ACL:              fullACL,
+		MaxAccounts:      5,
+		DiskQuotaMB:      20_000,
+		BandwidthQuotaMB: 200_000,
+		MaxDatabases:     -1,
+		AllowedRuntimes:  []string{RuntimeStatic, RuntimePHP, RuntimeNodeJS},
+	})
+	if err != nil {
+		t.Fatalf("CreateReseller fullres: %v", err)
+	}
+	actorFull := Actor{UserID: resFull.IdentityUserID, Persona: identity.PersonaReseller, ResellerID: resFull.ID}
+
+	// Also verify UpgradeAccountPackage blocks upgrading a restricted reseller's account to sharedNodeShellPkg.
+	basicPkg, err := svc.CreatePackage(ctx, actorRes, CreatePackageRequest{
+		Name:          "Basic",
+		FeatureListID: RootDefaultFeatureListID,
+		Limits: PackageLimits{
+			DiskQuotaMB: 1_000, BandwidthQuotaMB: 10_000, MaxInodes: 250_000,
+			CPUMillicores: 1000, MemoryMB: 512, IOMbps: 50, MaxProcesses: 64,
+			MaxAddonDomains: 2, MaxSubdomains: 2, MaxParkedDomains: 2, MaxDatabases: 5,
+			MaxDBConnections: 25, MaxFTPAccounts: 5, MaxCronJobs: 10,
+			ShellAccess:     ShellAccessDisabled,
+			AllowedRuntimes: []string{RuntimeStatic, RuntimePHP},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage Basic: %v", err)
+	}
+	limitedAcct, err := svc.CreateAccount(ctx, actorRes, CreateAccountRequest{
+		Username: "limuser", PrimaryDomain: "limuser.com", ContactEmail: "l@test.com", Password: "pw",
+		PackageID: basicPkg.ID, NodeID: "node_1",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount limuser: %v", err)
+	}
+	if _, err := svc.UpgradeAccountPackage(ctx, actorRes, limitedAcct.ID, sharedNodeShellPkg.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when reseller upgrades to shared package exceeding runtimes/shell, got %v", err)
+	}
+
+	acct, err := svc.CreateAccount(ctx, actorFull, CreateAccountRequest{
+		Username: "nodeusr", PrimaryDomain: "nodeusr.com", ContactEmail: "n@test.com", Password: "pw",
+		PackageID: sharedNodeShellPkg.ID, NodeID: "node_1",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount nodeusr: %v", err)
+	}
+
+	// Verify gate initially permits nodejs and jailed_shell.
+	gateBefore, err := svc.ResolveEffectiveAccountGate(ctx, acct.ID)
+	if err != nil || !gateBefore.HasFeature(FeatureRuntimeNodeJS) || !gateBefore.HasFeature(FeatureSSHTerminal) || gateBefore.Limits.ShellAccess != ShellAccessJailedShell {
+		t.Fatalf("expected nodejs + jailed_shell before UpdateReseller clamp, got %+v err=%v", gateBefore, err)
+	}
+
+	// Root revokes nodejs and add_pkg_shell via UpdateReseller.
+	revokedACL := DefaultResellerACL()
+	revokedACL[ACLAddPkgShell] = false
+	if _, err := svc.UpdateReseller(ctx, root, resFull.ID, UpdateResellerRequest{
+		CompanyName:      resFull.CompanyName,
+		ACL:              revokedACL,
+		MaxAccounts:      5,
+		DiskQuotaMB:      20_000,
+		BandwidthQuotaMB: 200_000,
+		MaxDatabases:     -1,
+		AllowedRuntimes:  []string{RuntimeStatic, RuntimePHP},
+	}); err != nil {
+		t.Fatalf("UpdateReseller revoke nodejs/shell: %v", err)
+	}
+
+	gateAfter, err := svc.ResolveEffectiveAccountGate(ctx, acct.ID)
+	if err != nil {
+		t.Fatalf("ResolveEffectiveAccountGate after clamp: %v", err)
+	}
+	if gateAfter.Limits.ShellAccess != ShellAccessDisabled {
+		t.Fatalf("expected clamped ShellAccess=disabled, got %s", gateAfter.Limits.ShellAccess)
+	}
+	if gateAfter.HasFeature(FeatureSSHTerminal) {
+		t.Fatal("expected ssh_terminal disabled after reseller add_pkg_shell revoked")
+	}
+	if gateAfter.HasFeature(FeatureRuntimeNodeJS) {
+		t.Fatal("expected runtime_nodejs disabled after nodejs removed from reseller AllowedRuntimes")
+	}
+	for _, rt := range gateAfter.Limits.AllowedRuntimes {
+		if rt == RuntimeNodeJS {
+			t.Fatalf("expected nodejs clamped out of gate.Limits.AllowedRuntimes, got %v", gateAfter.Limits.AllowedRuntimes)
+		}
+	}
+}
+
+func TestDeleteDomainRejectedWhenAccountSuspended(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _ := newTestService(t)
+	root := rootActor()
+
+	pkg, err := svc.CreatePackage(ctx, root, CreatePackageRequest{
+		Name:          "RootStd",
+		FeatureListID: RootDefaultFeatureListID,
+		Limits: PackageLimits{
+			DiskQuotaMB: 5_000, BandwidthQuotaMB: 50_000, MaxInodes: 250_000,
+			CPUMillicores: 1000, MemoryMB: 1024, IOMbps: 50, MaxProcesses: 64,
+			MaxAddonDomains: 2, MaxSubdomains: 2, MaxParkedDomains: 2, MaxDatabases: 5,
+			MaxDBConnections: 25, MaxFTPAccounts: 5, MaxCronJobs: 10,
+			ShellAccess: ShellAccessDisabled, AllowedRuntimes: []string{RuntimeStatic, RuntimePHP},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage: %v", err)
+	}
+
+	acct, err := svc.CreateAccount(ctx, root, CreateAccountRequest{
+		Username: "suspdom", PrimaryDomain: "suspdom.com", ContactEmail: "s@test.com", Password: "pw",
+		PackageID: pkg.ID, NodeID: "node_1",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount: %v", err)
+	}
+	actorUser := Actor{UserID: acct.IdentityUserID, Persona: identity.PersonaEndUser, AccountID: acct.ID}
+	addon, err := svc.CreateDomain(ctx, actorUser, acct.ID, CreateDomainRequest{
+		Domain: "extra.org", Kind: DomainKindAddon, DocrootRelpath: "domains/extra.org/public_html", RuntimeType: RuntimeStatic,
+	})
+	if err != nil {
+		t.Fatalf("CreateDomain: %v", err)
+	}
+
+	if _, err := svc.SuspendAccount(ctx, root, acct.ID, "abuse"); err != nil {
+		t.Fatalf("SuspendAccount: %v", err)
+	}
+	if err := svc.DeleteDomain(ctx, actorUser, acct.ID, addon.ID); !errors.Is(err, ErrAccountSuspended) {
+		t.Fatalf("expected ErrAccountSuspended when deleting domain on suspended account, got %v", err)
+	}
+}
+
+func TestCreateResellerNoOrphanIdentityAndPureDowngradeAndScopedEvictions(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, idGW := newTestService(t)
+	root := rootActor()
+
+	// 1. Important #3: CreateReseller failing inside tx (invalid ACLListID) MUST NOT create an identity_users row.
+	if _, err := svc.CreateReseller(ctx, root, CreateResellerRequest{
+		Username:         "orphan1",
+		Email:            "orphan1@test.com",
+		Password:         "S3cure!Pass",
+		ACLListID:        strPtr("acl_does_not_exist"),
+		MaxAccounts:      5,
+		DiskQuotaMB:      10_000,
+		BandwidthQuotaMB: 100_000,
+		MaxDatabases:     -1,
+	}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for nonexistent ACLListID, got %v", err)
+	}
+	if len(idGW.usersByEmail) != 0 {
+		t.Fatalf("expected 0 identity users created after failed CreateReseller tx, got %d", len(idGW.usersByEmail))
+	}
+
+	// Create valid reseller with overselling_disk=true and 2 accounts, then exceed measured usage
+	// and verify Important #4 (pure downgrade still succeeds) and Important #2 (scoped evictions only).
+	res, err := svc.CreateReseller(ctx, root, CreateResellerRequest{
+		Username:         "overres",
+		IdentityUserID:   "usr_overres",
+		ACLListID:        strPtr(DefaultACLListID),
+		MaxAccounts:      2,
+		DiskQuotaMB:      10_000,
+		BandwidthQuotaMB: 100_000,
+		MaxDatabases:     -1,
+		OversellingDisk:  true,
+	})
+	if err != nil {
+		t.Fatalf("CreateReseller overres: %v", err)
+	}
+	actorRes := Actor{UserID: res.IdentityUserID, Persona: identity.PersonaReseller, ResellerID: res.ID}
+
+	largePkg, err := svc.CreatePackage(ctx, actorRes, CreatePackageRequest{
+		Name:          "Large",
+		FeatureListID: RootDefaultFeatureListID,
+		Limits: PackageLimits{
+			DiskQuotaMB: 8_000, BandwidthQuotaMB: 50_000, MaxInodes: 250_000,
+			CPUMillicores: 1000, MemoryMB: 1024, IOMbps: 50, MaxProcesses: 64,
+			MaxAddonDomains: 2, MaxSubdomains: 2, MaxParkedDomains: 2, MaxDatabases: 5,
+			MaxDBConnections: 25, MaxFTPAccounts: 5, MaxCronJobs: 10,
+			ShellAccess: ShellAccessDisabled, AllowedRuntimes: []string{RuntimeStatic, RuntimePHP},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage Large: %v", err)
+	}
+	smallPkg, err := svc.CreatePackage(ctx, actorRes, CreatePackageRequest{
+		Name:          "Small",
+		FeatureListID: RootDefaultFeatureListID,
+		Limits: PackageLimits{
+			DiskQuotaMB: 2_000, BandwidthQuotaMB: 10_000, MaxInodes: 250_000,
+			CPUMillicores: 1000, MemoryMB: 512, IOMbps: 50, MaxProcesses: 64,
+			MaxAddonDomains: 1, MaxSubdomains: 1, MaxParkedDomains: 1, MaxDatabases: 2,
+			MaxDBConnections: 25, MaxFTPAccounts: 5, MaxCronJobs: 10,
+			ShellAccess: ShellAccessDisabled, AllowedRuntimes: []string{RuntimeStatic, RuntimePHP},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage Small: %v", err)
+	}
+
+	acct1, err := svc.CreateAccount(ctx, actorRes, CreateAccountRequest{
+		Username: "downg1", PrimaryDomain: "downg1.com", ContactEmail: "d1@test.com", Password: "pw", PackageID: largePkg.ID, NodeID: "node_1",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount downg1: %v", err)
+	}
+	acct2, err := svc.CreateAccount(ctx, actorRes, CreateAccountRequest{
+		Username: "downg2", PrimaryDomain: "downg2.com", ContactEmail: "d2@test.com", Password: "pw", PackageID: largePkg.ID, NodeID: "node_1",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount downg2: %v", err)
+	}
+
+	// Simulate oversold measured usage > reseller pool (12 GiB > 10000 MB) AND grandfathered MaxAccounts=1 (< 2 existing).
+	repo.mu.Lock()
+	repo.snap.accountUsage[acct1.ID] = AccountUsage{AccountID: acct1.ID, FSDiskBytes: 12 * (1 << 30)}
+	resRow := repo.snap.resellers[res.ID]
+	resRow.MaxAccounts = 1
+	repo.snap.resellers[res.ID] = resRow
+	repo.mu.Unlock()
+
+	// Warm both accounts in cache, then record evicted tags slice start.
+	_, _ = svc.ResolveEffectiveAccountGate(ctx, acct1.ID)
+	_, _ = svc.ResolveEffectiveAccountGate(ctx, acct2.ID)
+	tagsBefore := len(repo.evictedTags)
+
+	// Important #4: Pure downgrade from Large -> Small MUST SUCCEED despite oversold/grandfathered pool.
+	if _, err := svc.UpgradeAccountPackage(ctx, actorRes, acct1.ID, smallPkg.ID); err != nil {
+		t.Fatalf("pure package downgrade should succeed even when oversold/grandfathered, got %v", err)
+	}
+
+	// Important #2: UpgradeAccountPackage must evict ONLY AccountTag(acct1.ID), NOT PackageTag(largePkg) or PackageTag(smallPkg).
+	newTags := repo.evictedTags[tagsBefore:]
+	for _, tag := range newTags {
+		if tag == PackageTag(largePkg.ID) || tag == PackageTag(smallPkg.ID) {
+			t.Fatalf("UpgradeAccountPackage over-broadly evicted package tag %q (all tags: %v)", tag, newTags)
+		}
+	}
+
+	// Important #5: TransferAccountOwner rejects terminating accounts and evicts ONLY AccountTag(acct).
+	rootPkg, err := svc.CreatePackage(ctx, root, CreatePackageRequest{
+		Name:                "RootTransfer",
+		SharedWithResellers: true,
+		FeatureListID:       RootDefaultFeatureListID,
+		Limits:              smallPkg.PackageLimits,
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage RootTransfer: %v", err)
+	}
+	// Important #6: Creating a Root package must emit SharedPackagesTag eviction.
+	foundSharedTag := false
+	for _, tag := range repo.evictedTags {
+		if tag == SharedPackagesTag {
+			foundSharedTag = true
+			break
+		}
+	}
+	if !foundSharedTag {
+		t.Fatalf("expected Root CreatePackage to evict %q, got tags %v", SharedPackagesTag, repo.evictedTags)
+	}
+
+	tagsBeforeTransfer := len(repo.evictedTags)
+	if _, err := svc.TransferAccountOwner(ctx, root, acct1.ID, nil, rootPkg.ID); err != nil {
+		t.Fatalf("TransferAccountOwner to root with rootPkg failed: %v", err)
+	}
+	transferTags := repo.evictedTags[tagsBeforeTransfer:]
+	for _, tag := range transferTags {
+		if tag == ResellerTag(res.ID) {
+			t.Fatalf("TransferAccountOwner over-broadly evicted reseller tag %q (all tags: %v)", tag, transferTags)
+		}
+	}
+
+	// Mark acct2 terminating and confirm TransferAccountOwner rejects it.
+	repo.mu.Lock()
+	a2 := repo.snap.accounts[acct2.ID]
+	a2.Status = AccountStatusTerminating
+	repo.snap.accounts[acct2.ID] = a2
+	repo.mu.Unlock()
+	if _, err := svc.TransferAccountOwner(ctx, root, acct2.ID, nil, rootPkg.ID); !errors.Is(err, ErrInvalidStateTransition) {
+		t.Fatalf("expected ErrInvalidStateTransition transferring terminating account, got %v", err)
 	}
 }
 
