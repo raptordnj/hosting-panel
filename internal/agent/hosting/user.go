@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"github.com/hosting-panel/hosting-panel/internal/agent/linux"
@@ -44,6 +45,7 @@ const (
 	DefaultNginxUID          = 33
 	DefaultNologinShell      = "/usr/sbin/nologin"
 	DefaultHoistCageBinary   = "/usr/local/bin/hoist-cage"
+	DefaultBwrapBinary       = "/usr/bin/bwrap"
 )
 
 var (
@@ -163,6 +165,8 @@ type Manager struct {
 	ValkeyAdminPasswordFile string
 	ProFTPDAuthUserFile     string
 
+	ftpMu sync.Mutex
+
 	// Binary overrides (default to standard PATH names).
 	UseraddBinary   string
 	GroupaddBinary  string
@@ -229,7 +233,7 @@ func NewManager(runner ops.CommandRunner) *Manager {
 		RepquotaBinary:    "repquota",
 		SystemctlBinary:   "systemctl",
 		NginxBinary:       "nginx",
-		BwrapBinary:       "bwrap",
+		BwrapBinary:       DefaultBwrapBinary,
 		NftBinary:         "nft",
 		HoistCageBinary:   DefaultHoistCageBinary,
 	}
@@ -881,12 +885,21 @@ func (m *Manager) SetHostingUserSuspended(ctx context.Context, req *agentv1.SetH
 		}
 		resp.UnitsAffected = 1
 
+		cronAffected, err := m.setUserCronTimersSuspended(ctx, username, true)
+		if err != nil {
+			return nil, err
+		}
+		resp.UnitsAffected += cronAffected
+
 		if req.GetLockShellAndFtp() {
 			if _, err := m.runner().Run(ctx, ops.CommandSpec{
 				Binary: m.binaryOrDefault(m.UsermodBinary, "usermod"),
 				Args:   []string{"-L", "--", username},
 			}); err != nil {
 				return nil, fmt.Errorf("usermod -L %s: %w", username, err)
+			}
+			if err := m.SetUserFTPSuspended(ctx, username, true); err != nil {
+				return nil, err
 			}
 			resp.UserLocked = true
 
@@ -902,13 +915,16 @@ func (m *Manager) SetHostingUserSuspended(ctx context.Context, req *agentv1.SetH
 		return resp, nil
 	}
 
-	// Unsuspend flow: unlock shell, restart slice, and restore vhosts.
+	// Unsuspend flow: unlock shell & FTP, restart slice & cron timers, and restore vhosts.
 	if req.GetLockShellAndFtp() {
 		if _, err := m.runner().Run(ctx, ops.CommandSpec{
 			Binary: m.binaryOrDefault(m.UsermodBinary, "usermod"),
 			Args:   []string{"-U", "--", username},
 		}); err != nil {
 			return nil, fmt.Errorf("usermod -U %s: %w", username, err)
+		}
+		if err := m.SetUserFTPSuspended(ctx, username, false); err != nil {
+			return nil, err
 		}
 		resp.UserLocked = false
 	}
@@ -920,6 +936,12 @@ func (m *Manager) SetHostingUserSuspended(ctx context.Context, req *agentv1.SetH
 		return nil, fmt.Errorf("systemctl start %s: %w", sliceUnit, err)
 	}
 	resp.UnitsAffected = 1
+
+	cronAffected, err := m.setUserCronTimersSuspended(ctx, username, false)
+	if err != nil {
+		return nil, err
+	}
+	resp.UnitsAffected += cronAffected
 
 	if m.SuspendVhostsHook != nil {
 		updated, err := m.SuspendVhostsHook(ctx, req)
@@ -1016,6 +1038,11 @@ func (m *Manager) TerminateHostingUser(ctx context.Context, req *agentv1.Termina
 		Args:   []string{"--", username},
 	}); err != nil && !isExitCode(err, 6) {
 		return nil, fmt.Errorf("groupdel %s: %w", username, err)
+	}
+
+	// Purge virtual FTP sub-accounts for the terminated user.
+	if err := m.PurgeUserFTPAccounts(ctx, username); err != nil {
+		return nil, fmt.Errorf("purge ftp accounts: %w", err)
 	}
 
 	// Remove socket directory.

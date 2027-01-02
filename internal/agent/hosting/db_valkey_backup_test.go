@@ -1,8 +1,12 @@
 package hosting
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -64,6 +68,7 @@ func TestValkeyACLCommandConfinement(t *testing.T) {
 		wantSetArgs := []string{
 			"-h", "127.0.0.1", "-p", "6379",
 			"ACL", "SETUSER", "alice",
+			"resetpass", "resetkeys", "resetchannels",
 			"on", ">" + secret,
 			"~alice:*", "&alice:*",
 			"+@all", "-@admin", "-@dangerous", "-keys", "-flushdb", "-flushall",
@@ -436,7 +441,7 @@ func TestUserCronTimerSliceAndHoistCage(t *testing.T) {
 		"Slice=hoist-user-alice.slice",
 		"User=alice",
 		"Group=alice",
-		"ExecStart=bwrap ",
+		"ExecStart=/usr/bin/bwrap ",
 		"--unshare-pid",
 		"--ro-bind " + filepath.Join(mgr.UserCageDir("alice"), "passwd") + " /etc/passwd",
 		"--bind " + mgr.UserHomeDir("alice") + " " + mgr.UserHomeDir("alice"),
@@ -467,6 +472,21 @@ func TestUserCronTimerSliceAndHoistCage(t *testing.T) {
 		Enabled:     true,
 	}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for shell wrapper in cron, got %v", err)
+	}
+
+	// Reject non-absolute bwrap binary path (systemd rejects bare ExecStart paths).
+	badBwrapMgr, _ := newTestManager(t, runner)
+	badBwrapMgr.BwrapBinary = "bwrap"
+	if _, _, err := badBwrapMgr.RenderUserCronUnits(UserCronJobSpec{
+		Username:    "alice",
+		UID:         2001,
+		GID:         2001,
+		JobID:       "bad2",
+		Schedule:    "@daily",
+		CommandArgv: []string{"/usr/bin/php", "cron.php"},
+		Enabled:     true,
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for non-absolute bwrap binary, got %v", err)
 	}
 }
 
@@ -626,5 +646,442 @@ func TestBackupHKDFAADRejectsCrossAccountRestore(t *testing.T) {
 	}
 	if string(restoredData) != "<?php echo 'alice-secret-data';" {
 		t.Fatalf("restored content mismatch: %q", string(restoredData))
+	}
+}
+
+func TestProvisionUserDatabaseOwnershipAndRevokeOnRegrant(t *testing.T) {
+	t.Run("postgres avoids tenant OWNER escalation, grants schema tables for ALL, and revokes before re-grant", func(t *testing.T) {
+		runner := &mockCommandRunner{}
+		mgr, _ := newTestManager(t, runner)
+
+		// 1. Grant SELECT-only to alice_ro: must NOT assign OWNER "alice_ro".
+		if _, err := mgr.ProvisionUserDatabase(context.Background(), &agentv1.ProvisionUserDatabaseRequest{
+			AccountId:      "acct_alice",
+			Username:       "alice",
+			Engine:         agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+			DatabaseName:   "alice_app",
+			DbUsername:     "alice_ro",
+			DbPassword:     "ReadOnlyPass123!",
+			MaxConnections: 10,
+			Privileges:     []string{"SELECT"},
+		}); err != nil {
+			t.Fatalf("ProvisionUserDatabase(SELECT): %v", err)
+		}
+		var roSQL strings.Builder
+		for _, c := range runner.snapshot() {
+			roSQL.WriteString(c.Stdin)
+			roSQL.WriteByte('\n')
+		}
+		roText := roSQL.String()
+		if strings.Contains(roText, `OWNER "alice_ro"`) {
+			t.Fatalf("SELECT-only role must NOT be assigned database OWNER:\n%s", roText)
+		}
+		for _, want := range []string{
+			`REVOKE ALL ON DATABASE "alice_app" FROM "alice_ro"`,
+			`REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "alice_ro"`,
+			`GRANT SELECT ON ALL TABLES IN SCHEMA public TO "alice_ro"`,
+		} {
+			if !strings.Contains(roText, want) {
+				t.Errorf("expected PG SQL to contain %q, got:\n%s", want, roText)
+			}
+		}
+
+		// 2. Grant ALL to second user alice_rw: must ALSO receive schema/table/sequence grants.
+		runner2 := &mockCommandRunner{}
+		mgr2, _ := newTestManager(t, runner2)
+		if _, err := mgr2.ProvisionUserDatabase(context.Background(), &agentv1.ProvisionUserDatabaseRequest{
+			AccountId:      "acct_alice",
+			Username:       "alice",
+			Engine:         agentv1.DatabaseEngine_DATABASE_ENGINE_POSTGRESQL,
+			DatabaseName:   "alice_app",
+			DbUsername:     "alice_rw",
+			DbPassword:     "ReadWritePass123!",
+			MaxConnections: 20,
+			Privileges:     []string{"ALL"},
+		}); err != nil {
+			t.Fatalf("ProvisionUserDatabase(ALL): %v", err)
+		}
+		var rwSQL strings.Builder
+		for _, c := range runner2.snapshot() {
+			rwSQL.WriteString(c.Stdin)
+			rwSQL.WriteByte('\n')
+		}
+		rwText := rwSQL.String()
+		for _, want := range []string{
+			`REVOKE ALL ON DATABASE "alice_app" FROM "alice_rw"`,
+			`GRANT ALL PRIVILEGES ON DATABASE "alice_app" TO "alice_rw"`,
+			`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO "alice_rw"`,
+			`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO "alice_rw"`,
+		} {
+			if !strings.Contains(rwText, want) {
+				t.Errorf("expected ALL PG SQL to contain %q, got:\n%s", want, rwText)
+			}
+		}
+	})
+
+	t.Run("mysql revokes prior grants before applying updated privileges", func(t *testing.T) {
+		runner := &mockCommandRunner{}
+		mgr, _ := newTestManager(t, runner)
+		if _, err := mgr.ProvisionUserDatabase(context.Background(), &agentv1.ProvisionUserDatabaseRequest{
+			AccountId:      "acct_alice",
+			Username:       "alice",
+			Engine:         agentv1.DatabaseEngine_DATABASE_ENGINE_MYSQL,
+			DatabaseName:   "alice_shop",
+			DbUsername:     "alice_ro",
+			DbPassword:     "MySQLReadOnly123!",
+			MaxConnections: 10,
+			Privileges:     []string{"SELECT"},
+		}); err != nil {
+			t.Fatalf("ProvisionUserDatabase(mysql): %v", err)
+		}
+		calls := runner.snapshot()
+		if len(calls) != 1 {
+			t.Fatalf("expected 1 mysql call, got %d", len(calls))
+		}
+		sqlText := calls[0].Stdin
+		revokeIdx := strings.Index(sqlText, "REVOKE ALL PRIVILEGES ON `alice_shop`.* FROM 'alice_ro'@'localhost'")
+		grantIdx := strings.Index(sqlText, "GRANT SELECT ON `alice_shop`.* TO 'alice_ro'@'localhost'")
+		if revokeIdx < 0 || grantIdx < 0 || revokeIdx >= grantIdx {
+			t.Fatalf("expected REVOKE ALL before GRANT SELECT in mysql stdin:\n%s", sqlText)
+		}
+	})
+
+	t.Run("DropUserDatabaseUser and RevokeUserDatabasePrivileges execute host SQL", func(t *testing.T) {
+		runner := &mockCommandRunner{}
+		mgr, _ := newTestManager(t, runner)
+
+		if err := mgr.RevokeUserDatabasePrivileges(context.Background(), ops.DBEnginePostgres, "alice", "alice_wp", "alice_app"); err != nil {
+			t.Fatalf("RevokeUserDatabasePrivileges(pg): %v", err)
+		}
+		if err := mgr.DropUserDatabaseUser(context.Background(), ops.DBEnginePostgres, "alice", "alice_app"); err != nil {
+			t.Fatalf("DropUserDatabaseUser(pg): %v", err)
+		}
+		var all strings.Builder
+		for _, c := range runner.snapshot() {
+			all.WriteString(c.Stdin)
+			all.WriteByte('\n')
+		}
+		if !strings.Contains(all.String(), `REVOKE ALL ON DATABASE "alice_wp" FROM "alice_app"`) {
+			t.Fatalf("missing PG REVOKE ALL: %s", all.String())
+		}
+		if !strings.Contains(all.String(), `DROP ROLE IF EXISTS "alice_app"`) {
+			t.Fatalf("missing PG DROP ROLE: %s", all.String())
+		}
+	})
+}
+
+func TestBackupSymlinkSafetyAndRestoreParentDirOwnership(t *testing.T) {
+	runner := &mockCommandRunner{}
+	mgr, root := newTestManager(t, runner)
+
+	chowned := make(map[string][2]int)
+	mgr.SkipChown = false
+	mgr.ChownFunc = func(path string, uid, gid int) error {
+		chowned[filepath.Clean(path)] = [2]int{uid, gid}
+		return nil
+	}
+
+	layout, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001)
+	if err != nil {
+		t.Fatalf("EnsureUserHomeLayout: %v", err)
+	}
+
+	// Seed real file + dangling symlink (node_modules/.bin/missing) + external symlink (/etc/hosts).
+	if err := os.MkdirAll(filepath.Join(layout.HomeDir, "node_modules", ".bin"), 0o755); err != nil {
+		t.Fatalf("mkdir node_modules: %v", err)
+	}
+	if err := os.Symlink("/nonexistent/target", filepath.Join(layout.HomeDir, "node_modules", ".bin", "dangling")); err != nil {
+		t.Fatalf("symlink dangling: %v", err)
+	}
+	outsideSecret := filepath.Join(root, "host_secret.txt")
+	if err := os.WriteFile(outsideSecret, []byte("ROOT-HOST-SECRET-DO-NOT-EXFILTRATE"), 0o600); err != nil {
+		t.Fatalf("write host secret: %v", err)
+	}
+	if err := os.Symlink(outsideSecret, filepath.Join(layout.PublicHTMLDir, "exfil_link.txt")); err != nil {
+		t.Fatalf("symlink external: %v", err)
+	}
+	nestedFile := filepath.Join(layout.PublicHTMLDir, "sub", "deep", "app.txt")
+	if err := os.MkdirAll(filepath.Dir(nestedFile), 0o755); err != nil {
+		t.Fatalf("mkdir nested: %v", err)
+	}
+	if err := os.WriteFile(nestedFile, []byte("alice-app-body"), 0o644); err != nil {
+		t.Fatalf("write nested: %v", err)
+	}
+
+	masterKEK := bytes.Repeat([]byte{0x55}, 32)
+	aliceKey, err := DeriveAccountBackupKey(masterKEK, "acct_1")
+	if err != nil {
+		t.Fatalf("DeriveAccountBackupKey: %v", err)
+	}
+	backupPath := filepath.Join(layout.BackupDir, "bkp_symlinks.tar.gz.enc")
+
+	// Backup MUST succeed even with dangling & external symlinks present, without reading outsideSecret.
+	runResp, err := mgr.RunAccountBackup(context.Background(), &agentv1.RunAccountBackupRequest{
+		AccountId:     "acct_1",
+		BackupId:      "bkp_symlinks",
+		Username:      "alice",
+		Uid:           2001,
+		Kind:          agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_HOME,
+		LocalDestPath: backupPath,
+		EncryptionKey: aliceKey,
+	})
+	if err != nil {
+		t.Fatalf("RunAccountBackup with symlinks should succeed, got: %v", err)
+	}
+
+	// Verify decrypted archive never contains outsideSecret contents.
+	encBytes, err := os.ReadFile(backupPath)
+	if err != nil {
+		t.Fatalf("read backup: %v", err)
+	}
+	var plainTarGz bytes.Buffer
+	if _, err := DecryptAccountArchive(masterKEK, "acct_1", "alice", bytes.NewReader(encBytes), &plainTarGz); err != nil {
+		t.Fatalf("DecryptAccountArchive: %v", err)
+	}
+	if bytes.Contains(plainTarGz.Bytes(), []byte("ROOT-HOST-SECRET")) {
+		t.Fatal("backup archive leaked external symlink target contents")
+	}
+
+	// Simulate restore symlink attack: replace nestedFile with a symlink to outsideSecret.
+	if err := os.Remove(nestedFile); err != nil {
+		t.Fatalf("remove nestedFile: %v", err)
+	}
+	if err := os.Symlink(outsideSecret, nestedFile); err != nil {
+		t.Fatalf("plant restore symlink: %v", err)
+	}
+	if _, err := mgr.RestoreAccountBackup(context.Background(), &agentv1.RestoreAccountBackupRequest{
+		AccountId:      "acct_1",
+		BackupId:       "bkp_symlinks",
+		Username:       "alice",
+		Uid:            2001,
+		Gid:            2001,
+		Kind:           agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_HOME,
+		StoragePath:    backupPath,
+		EncryptionKey:  aliceKey,
+		ExpectedSha256: runResp.GetSha256(),
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput when restore encounters symlink at target, got %v", err)
+	}
+	hostData, err := os.ReadFile(outsideSecret)
+	if err != nil || string(hostData) != "ROOT-HOST-SECRET-DO-NOT-EXFILTRATE" {
+		t.Fatalf("outside host file was modified by symlink restore attack: %q (err=%v)", string(hostData), err)
+	}
+
+	// Remove sub/ tree completely and restore: implicitly created parent dirs MUST be chowned to 2001:2001.
+	if err := os.RemoveAll(filepath.Join(layout.PublicHTMLDir, "sub")); err != nil {
+		t.Fatalf("remove sub tree: %v", err)
+	}
+	clear(chowned)
+	if _, err := mgr.RestoreAccountBackup(context.Background(), &agentv1.RestoreAccountBackupRequest{
+		AccountId:      "acct_1",
+		BackupId:       "bkp_symlinks",
+		Username:       "alice",
+		Uid:            2001,
+		Gid:            2001,
+		Kind:           agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_HOME,
+		StoragePath:    backupPath,
+		EncryptionKey:  aliceKey,
+		ExpectedSha256: runResp.GetSha256(),
+	}); err != nil {
+		t.Fatalf("RestoreAccountBackup(clean): %v", err)
+	}
+	for _, wantDir := range []string{
+		filepath.Join(layout.PublicHTMLDir, "sub"),
+		filepath.Join(layout.PublicHTMLDir, "sub", "deep"),
+		nestedFile,
+	} {
+		got, ok := chowned[filepath.Clean(wantDir)]
+		if !ok || got != [2]int{2001, 2001} {
+			t.Errorf("expected %s to be chowned to 2001:2001, got ok=%v ids=%v", wantDir, ok, got)
+		}
+	}
+
+	// Verify archive with ONLY a regular file entry (no explicit dir headers) chowns newly created
+	// intermediate parent dirs to uid:gid without touching pre-existing public_html.
+	var rawTarGz bytes.Buffer
+	gzw := gzip.NewWriter(&rawTarGz)
+	tw := tar.NewWriter(gzw)
+	body := []byte("implicit-parent-file")
+	if err := tw.WriteHeader(&tar.Header{
+		Typeflag: tar.TypeReg,
+		Name:     "home/public_html/implicit_a/implicit_b/only.txt",
+		Size:     int64(len(body)),
+		Mode:     0o644,
+	}); err != nil {
+		t.Fatalf("write implicit tar header: %v", err)
+	}
+	if _, err := tw.Write(body); err != nil {
+		t.Fatalf("write implicit tar body: %v", err)
+	}
+	_ = tw.Close()
+	_ = gzw.Close()
+
+	var encImplicit bytes.Buffer
+	if _, err := EncryptAccountArchive(masterKEK, "acct_1", "alice", bytes.NewReader(rawTarGz.Bytes()), &encImplicit); err != nil {
+		t.Fatalf("EncryptAccountArchive(implicit): %v", err)
+	}
+	implicitPath := filepath.Join(layout.BackupDir, "bkp_implicit.tar.gz.enc")
+	if err := os.WriteFile(implicitPath, encImplicit.Bytes(), 0o600); err != nil {
+		t.Fatalf("write implicit backup: %v", err)
+	}
+	implicitSum := sha256.Sum256(encImplicit.Bytes())
+
+	clear(chowned)
+	if _, err := mgr.RestoreAccountBackup(context.Background(), &agentv1.RestoreAccountBackupRequest{
+		AccountId:      "acct_1",
+		BackupId:       "bkp_implicit",
+		Username:       "alice",
+		Uid:            2001,
+		Gid:            2001,
+		Kind:           agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_HOME,
+		StoragePath:    implicitPath,
+		EncryptionKey:  aliceKey,
+		ExpectedSha256: hex.EncodeToString(implicitSum[:]),
+	}); err != nil {
+		t.Fatalf("RestoreAccountBackup(implicit): %v", err)
+	}
+	if _, touched := chowned[filepath.Clean(layout.PublicHTMLDir)]; touched {
+		t.Errorf("pre-existing public_html dir should NOT be re-chowned by implicit parent creation")
+	}
+	for _, wantPath := range []string{
+		filepath.Join(layout.PublicHTMLDir, "implicit_a"),
+		filepath.Join(layout.PublicHTMLDir, "implicit_a", "implicit_b"),
+		filepath.Join(layout.PublicHTMLDir, "implicit_a", "implicit_b", "only.txt"),
+	} {
+		got, ok := chowned[filepath.Clean(wantPath)]
+		if !ok || got != [2]int{2001, 2001} {
+			t.Errorf("expected implicit path %s to be chowned to 2001:2001, got ok=%v ids=%v", wantPath, ok, got)
+		}
+	}
+}
+
+func TestFTPConcurrencyAndSuspendTerminateCleanup(t *testing.T) {
+	runner := &mockCommandRunner{}
+	mgr, root := newTestManager(t, runner)
+	mgr.ProFTPDAuthUserFile = filepath.Join(root, "proftpd", "ftpd.passwd")
+
+	if _, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001); err != nil {
+		t.Fatalf("EnsureUserHomeLayout(alice): %v", err)
+	}
+	if _, err := mgr.EnsureUserHomeLayout("bob", 2002, 2002); err != nil {
+		t.Fatalf("EnsureUserHomeLayout(bob): %v", err)
+	}
+	pwHashBytes, err := bcrypt.GenerateFromPassword([]byte("FtpStrongPass123!"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatalf("bcrypt: %v", err)
+	}
+	pwHash := string(pwHashBytes)
+
+	// Concurrent SyncUserFTPAccount calls must not lose entries under -race.
+	errCh := make(chan error, 6)
+	for i := 0; i < 5; i++ {
+		go func(idx int) {
+			_, e := mgr.SyncUserFTPAccount(context.Background(), FTPSubAccountSpec{
+				Username:     "alice",
+				UID:          2001,
+				GID:          2001,
+				Login:        "u" + string(rune('a'+idx)) + "@alice.example",
+				HomeRelpath:  "public_html",
+				PasswordHash: pwHash,
+			})
+			errCh <- e
+		}(i)
+	}
+	go func() {
+		_, e := mgr.SyncUserFTPAccount(context.Background(), FTPSubAccountSpec{
+			Username:     "bob",
+			UID:          2002,
+			GID:          2002,
+			Login:        "deploy@bob.example",
+			HomeRelpath:  "public_html",
+			PasswordHash: pwHash,
+		})
+		errCh <- e
+	}()
+	for i := 0; i < 6; i++ {
+		if err := <-errCh; err != nil {
+			t.Fatalf("concurrent SyncUserFTPAccount error: %v", err)
+		}
+	}
+
+	// Create a cron timer for alice so we verify suspend disables it and unsuspend re-enables it.
+	if _, _, err := mgr.ApplyUserCronJob(context.Background(), UserCronJobSpec{
+		Username:    "alice",
+		UID:         2001,
+		GID:         2001,
+		JobID:       "job1",
+		Schedule:    "@hourly",
+		CommandArgv: []string{"/usr/bin/php", "cron.php"},
+		Enabled:     true,
+	}); err != nil {
+		t.Fatalf("ApplyUserCronJob: %v", err)
+	}
+
+	// Suspend alice -> locks alice's FTP entries with "!" and disables hoist-ucron-alice-job1.timer.
+	if _, err := mgr.SetHostingUserSuspended(context.Background(), &agentv1.SetHostingUserSuspendedRequest{
+		AccountId:       "acct_alice",
+		Username:        "alice",
+		Uid:             2001,
+		Suspended:       true,
+		TemplateKind:    agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503,
+		LockShellAndFtp: true,
+	}); err != nil {
+		t.Fatalf("SetHostingUserSuspended(true): %v", err)
+	}
+	entries, err := readFTPAuthUserFile(mgr.ProFTPDAuthUserFile)
+	if err != nil {
+		t.Fatalf("readFTPAuthUserFile(suspended): %v", err)
+	}
+	if len(entries) != 6 {
+		t.Fatalf("expected 6 FTP entries after concurrent sync, got %d", len(entries))
+	}
+	if !strings.HasPrefix(entries["ua@alice.example"].PasswordHash, "!") {
+		t.Fatalf("expected alice FTP password hash to be locked with '!', got %q", entries["ua@alice.example"].PasswordHash)
+	}
+	if strings.HasPrefix(entries["deploy@bob.example"].PasswordHash, "!") {
+		t.Fatalf("bob FTP entry must NOT be locked when alice is suspended")
+	}
+	var sawDisableTimer bool
+	for _, c := range runner.snapshot() {
+		if c.Binary == "systemctl" && slices.Equal(c.Args, []string{"disable", "--now", "hoist-ucron-alice-job1.timer"}) {
+			sawDisableTimer = true
+		}
+	}
+	if !sawDisableTimer {
+		t.Fatal("expected SetHostingUserSuspended(true) to disable hoist-ucron-alice-job1.timer")
+	}
+
+	// Unsuspend alice -> restores alice's original FTP password hash and re-enables timer.
+	if _, err := mgr.SetHostingUserSuspended(context.Background(), &agentv1.SetHostingUserSuspendedRequest{
+		AccountId:       "acct_alice",
+		Username:        "alice",
+		Uid:             2001,
+		Suspended:       false,
+		LockShellAndFtp: true,
+	}); err != nil {
+		t.Fatalf("SetHostingUserSuspended(false): %v", err)
+	}
+	entries, err = readFTPAuthUserFile(mgr.ProFTPDAuthUserFile)
+	if err != nil {
+		t.Fatalf("readFTPAuthUserFile(unsuspended): %v", err)
+	}
+	if entries["ua@alice.example"].PasswordHash != pwHash {
+		t.Fatalf("expected alice FTP password hash restored after unsuspend, got %q", entries["ua@alice.example"].PasswordHash)
+	}
+
+	// Terminate alice -> purges all alice FTP entries while keeping bob intact.
+	if _, err := mgr.TerminateHostingUser(context.Background(), &agentv1.TerminateHostingUserRequest{
+		AccountId: "acct_alice",
+		Username:  "alice",
+		Uid:       2001,
+	}); err != nil {
+		t.Fatalf("TerminateHostingUser: %v", err)
+	}
+	entries, err = readFTPAuthUserFile(mgr.ProFTPDAuthUserFile)
+	if err != nil {
+		t.Fatalf("readFTPAuthUserFile(terminated): %v", err)
+	}
+	if len(entries) != 1 || entries["deploy@bob.example"].Login != "deploy@bob.example" {
+		t.Fatalf("expected only bob's FTP entry to remain after terminating alice, got %+v", entries)
 	}
 }

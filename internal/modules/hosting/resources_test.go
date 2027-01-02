@@ -399,6 +399,8 @@ func (r *memResourceRepo) DeleteAccountBackup(_ context.Context, accountID, id s
 type fakeResourceAgentGateway struct {
 	mu             sync.Mutex
 	dbCalls        []AgentProvisionUserDatabaseInput
+	dbDropUsers    []AgentDropUserDBUserInput
+	dbRevokes      []AgentRevokeUserDBPrivilegesInput
 	valkeyCalls    []AgentProvisionValkeyACLInput
 	ftpSyncCalls   []AgentSyncFTPAccountInput
 	cronApplyCalls []AgentApplyUserCronJobInput
@@ -418,6 +420,20 @@ func (f *fakeResourceAgentGateway) ProvisionUserDatabase(_ context.Context, req 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dbCalls = append(f.dbCalls, req)
+	return nil
+}
+
+func (f *fakeResourceAgentGateway) DropUserDBUser(_ context.Context, req AgentDropUserDBUserInput) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dbDropUsers = append(f.dbDropUsers, req)
+	return nil
+}
+
+func (f *fakeResourceAgentGateway) RevokeUserDBPrivileges(_ context.Context, req AgentRevokeUserDBPrivilegesInput) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dbRevokes = append(f.dbRevokes, req)
 	return nil
 }
 
@@ -914,4 +930,58 @@ func TestValkeyFTPFileCronAndBackupStreamingEndToEnd(t *testing.T) {
 	agentGW.mu.Lock()
 	agentGW.valkeyErr = nil
 	agentGW.mu.Unlock()
+}
+
+func TestDeleteUserDBUserAndRevokePrivilegesDispatchToAgentGateway(t *testing.T) {
+	svc, _, _, agentGW, _, alice, bob := setupResourceTestEnv(t, 5, 5, 5, nil)
+	ctx := context.Background()
+	aliceActor := Actor{UserID: alice.IdentityUserID, Persona: identity.PersonaEndUser, AccountID: alice.ID}
+	bobActor := Actor{UserID: bob.IdentityUserID, Persona: identity.PersonaEndUser, AccountID: bob.ID}
+
+	dbRec, err := svc.CreateUserDatabase(ctx, aliceActor, alice.ID, CreateUserDatabaseRequest{Engine: "postgres", Name: "wp"})
+	if err != nil {
+		t.Fatalf("CreateUserDatabase: %v", err)
+	}
+	dbUser, err := svc.CreateUserDBUser(ctx, aliceActor, alice.ID, CreateUserDBUserRequest{
+		Engine:   "postgres",
+		Username: "app",
+		Password: "StrongPassword123!",
+	})
+	if err != nil {
+		t.Fatalf("CreateUserDBUser: %v", err)
+	}
+	if _, err := svc.GrantUserDBPrivileges(ctx, aliceActor, alice.ID, GrantUserDBPrivilegesRequest{
+		DatabaseID: dbRec.ID,
+		DBUserID:   dbUser.ID,
+		Privileges: []string{"ALL"},
+	}); err != nil {
+		t.Fatalf("GrantUserDBPrivileges: %v", err)
+	}
+
+	// Cross-account revoke & delete MUST fail with ErrNotFound and 0 agent calls.
+	if err := svc.RevokeUserDBPrivileges(ctx, bobActor, alice.ID, dbRec.ID, dbUser.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound on cross-account RevokeUserDBPrivileges, got %v", err)
+	}
+	if err := svc.DeleteUserDBUser(ctx, bobActor, alice.ID, dbUser.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound on cross-account DeleteUserDBUser, got %v", err)
+	}
+	if len(agentGW.dbRevokes) != 0 || len(agentGW.dbDropUsers) != 0 {
+		t.Fatalf("expected 0 agent revoke/drop calls on cross-account attempts")
+	}
+
+	// Valid revoke dispatches to node-agent gateway.
+	if err := svc.RevokeUserDBPrivileges(ctx, aliceActor, alice.ID, dbRec.ID, dbUser.ID); err != nil {
+		t.Fatalf("RevokeUserDBPrivileges: %v", err)
+	}
+	if len(agentGW.dbRevokes) != 1 || agentGW.dbRevokes[0].DatabaseName != "alice_wp" || agentGW.dbRevokes[0].DBUsername != "alice_app" {
+		t.Fatalf("expected host RevokeUserDBPrivileges dispatch, got %+v", agentGW.dbRevokes)
+	}
+
+	// Valid DB user delete dispatches DropUserDBUser to node-agent gateway.
+	if err := svc.DeleteUserDBUser(ctx, aliceActor, alice.ID, dbUser.ID); err != nil {
+		t.Fatalf("DeleteUserDBUser: %v", err)
+	}
+	if len(agentGW.dbDropUsers) != 1 || agentGW.dbDropUsers[0].DBUsername != "alice_app" || agentGW.dbDropUsers[0].Engine != "postgres" {
+		t.Fatalf("expected host DropUserDBUser dispatch, got %+v", agentGW.dbDropUsers)
+	}
 }

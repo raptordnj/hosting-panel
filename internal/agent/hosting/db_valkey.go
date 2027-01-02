@@ -249,7 +249,9 @@ func (m *Manager) provisionUserPostgresDB(ctx context.Context, host string, port
 		return fmt.Errorf("postgres provision user role %s: %w", dbUser, err)
 	}
 
-	// Step 2: Ensure database exists, revoke PUBLIC access, and grant database-level privileges.
+	// Step 2: Ensure database exists (owned by admin/postgres, NEVER assigning tenant dbUser as OWNER
+	// so least-privilege GRANTs cannot be bypassed), revoke PUBLIC and any prior dbUser grants,
+	// and apply exact database-level grants.
 	hasAll := len(privs) == 0
 	var dbLevel []string
 	var tableLevel []string
@@ -267,9 +269,10 @@ func (m *Manager) provisionUserPostgresDB(ctx context.Context, host string, port
 	}
 
 	var dbSQL strings.Builder
-	fmt.Fprintf(&dbSQL, "SELECT 'CREATE DATABASE %q OWNER %q ENCODING ''UTF8''' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = %s)\\gexec\n",
-		dbName, dbUser, escapeSQLSingleQuote(dbName))
+	fmt.Fprintf(&dbSQL, "SELECT 'CREATE DATABASE %q ENCODING ''UTF8''' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = %s)\\gexec\n",
+		dbName, escapeSQLSingleQuote(dbName))
 	fmt.Fprintf(&dbSQL, "REVOKE ALL ON DATABASE %q FROM PUBLIC;\n", dbName)
+	fmt.Fprintf(&dbSQL, "REVOKE ALL ON DATABASE %q FROM %q;\n", dbName, dbUser)
 	if hasAll {
 		fmt.Fprintf(&dbSQL, "GRANT ALL PRIVILEGES ON DATABASE %q TO %q;\n", dbName, dbUser)
 	} else {
@@ -282,18 +285,30 @@ func (m *Manager) provisionUserPostgresDB(ctx context.Context, host string, port
 		return fmt.Errorf("postgres provision database %s: %w", dbName, err)
 	}
 
-	// Step 3: When granular table privileges are requested, apply schema/table grants inside dbName.
-	if !hasAll && len(tableLevel) > 0 {
+	// Step 3: Always revoke prior schema/table/sequence/default grants inside dbName before
+	// applying the requested grants (including for every ALL user so multiple ALL users can
+	// access existing and newly created tables/sequences).
+	var schemaSQL strings.Builder
+	fmt.Fprintf(&schemaSQL, "REVOKE ALL ON SCHEMA public FROM %q;\n", dbUser)
+	fmt.Fprintf(&schemaSQL, "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %q;\n", dbUser)
+	fmt.Fprintf(&schemaSQL, "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %q;\n", dbUser)
+	fmt.Fprintf(&schemaSQL, "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %q;\n", dbUser)
+	fmt.Fprintf(&schemaSQL, "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %q;\n", dbUser)
+	if hasAll {
+		fmt.Fprintf(&schemaSQL, "GRANT ALL ON SCHEMA public TO %q;\n", dbUser)
+		fmt.Fprintf(&schemaSQL, "GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO %q;\n", dbUser)
+		fmt.Fprintf(&schemaSQL, "GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO %q;\n", dbUser)
+		fmt.Fprintf(&schemaSQL, "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON TABLES TO %q;\n", dbUser)
+		fmt.Fprintf(&schemaSQL, "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL PRIVILEGES ON SEQUENCES TO %q;\n", dbUser)
+	} else if len(tableLevel) > 0 {
 		tblPrivExpr := strings.Join(tableLevel, ", ")
-		schemaSQL := fmt.Sprintf(
-			"GRANT USAGE ON SCHEMA public TO %q;\n"+
-				"GRANT %s ON ALL TABLES IN SCHEMA public TO %q;\n"+
-				"ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT %s ON TABLES TO %q;\n",
-			dbUser, tblPrivExpr, dbUser, tblPrivExpr, dbUser,
-		)
-		if err := m.runPsql(ctx, host, port, dbName, schemaSQL); err != nil {
-			return fmt.Errorf("postgres grant schema privileges on %s: %w", dbName, err)
-		}
+		fmt.Fprintf(&schemaSQL, "GRANT USAGE ON SCHEMA public TO %q;\n", dbUser)
+		fmt.Fprintf(&schemaSQL, "GRANT %s ON ALL TABLES IN SCHEMA public TO %q;\n", tblPrivExpr, dbUser)
+		fmt.Fprintf(&schemaSQL, "GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %q;\n", dbUser)
+		fmt.Fprintf(&schemaSQL, "ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT %s ON TABLES TO %q;\n", tblPrivExpr, dbUser)
+	}
+	if err := m.runPsql(ctx, host, port, dbName, schemaSQL.String()); err != nil {
+		return fmt.Errorf("postgres grant schema privileges on %s: %w", dbName, err)
 	}
 	return nil
 }
@@ -347,11 +362,13 @@ func (m *Manager) provisionUserMySQLDB(ctx context.Context, host string, port in
 			"CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\n"+
 			"CREATE USER IF NOT EXISTS %s IDENTIFIED BY %s WITH MAX_USER_CONNECTIONS %d;\n"+
 			"ALTER USER %s IDENTIFIED BY %s WITH MAX_USER_CONNECTIONS %d;\n"+
+			"REVOKE ALL PRIVILEGES ON `%s`.* FROM %s;\n"+
 			"GRANT %s ON `%s`.* TO %s;\n"+
 			"FLUSH PRIVILEGES;\n",
 		dbName,
 		userSpec, pwLit, maxConns,
 		userSpec, pwLit, maxConns,
+		dbName, userSpec,
 		grantExpr, dbName, userSpec,
 	)
 	if err := m.runMySQL(ctx, host, port, "", sql); err != nil {
@@ -377,6 +394,132 @@ func (m *Manager) dropUserMySQLDB(ctx context.Context, host string, port int32, 
 		return fmt.Errorf("mysql drop database %s: %w", dbName, err)
 	}
 	return nil
+}
+
+// RevokeUserDatabasePrivileges revokes all privileges held by `<username>_*` dbUser on `<username>_*` dbName.
+func (m *Manager) RevokeUserDatabasePrivileges(ctx context.Context, engine ops.DBEngine, username, dbName, dbUser string) error {
+	if err := ValidateUsername(username); err != nil {
+		return err
+	}
+	if err := ops.ValidateDBEngine(engine); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+	if err := ValidateUserDBIdentifier(username, dbName); err != nil {
+		return fmt.Errorf("database_name: %w", err)
+	}
+	if err := ValidateUserDBIdentifier(username, dbUser); err != nil {
+		return fmt.Errorf("db_username: %w", err)
+	}
+
+	switch engine {
+	case ops.DBEnginePostgres:
+		host := m.DBConfig.PostgresHost
+		if host == "" {
+			host = DefaultPostgresHost
+		}
+		port := int32(m.DBConfig.PostgresPort)
+		if port <= 0 {
+			port = DefaultPostgresPort
+		}
+		dbSQL := fmt.Sprintf("REVOKE ALL ON DATABASE %q FROM %q;\n", dbName, dbUser)
+		if err := m.runPsql(ctx, host, port, "postgres", dbSQL); err != nil {
+			return sanitizeSecretError(fmt.Errorf("postgres revoke database privileges: %w", err), m.DBConfig.PostgresPassword)
+		}
+		schemaSQL := fmt.Sprintf(
+			"REVOKE ALL ON SCHEMA public FROM %q;\n"+
+				"REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %q;\n"+
+				"REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %q;\n"+
+				"ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %q;\n"+
+				"ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %q;\n",
+			dbUser, dbUser, dbUser, dbUser, dbUser,
+		)
+		if err := m.runPsql(ctx, host, port, dbName, schemaSQL); err != nil {
+			return sanitizeSecretError(fmt.Errorf("postgres revoke schema privileges: %w", err), m.DBConfig.PostgresPassword)
+		}
+		return nil
+
+	case ops.DBEngineMySQL, ops.DBEngineMariaDB:
+		host := m.DBConfig.MySQLHost
+		if host == "" {
+			host = DefaultMySQLHost
+		}
+		port := int32(m.DBConfig.MySQLPort)
+		if port <= 0 {
+			port = DefaultMySQLPort
+		}
+		userHost := strings.TrimSpace(m.DBConfig.MySQLUserHost)
+		if userHost == "" {
+			userHost = "localhost"
+		}
+		if err := validateMySQLHost(userHost); err != nil {
+			return err
+		}
+		sql := fmt.Sprintf("REVOKE ALL PRIVILEGES ON `%s`.* FROM '%s'@'%s';\nFLUSH PRIVILEGES;\n", dbName, dbUser, userHost)
+		if err := m.runMySQL(ctx, host, port, "", sql); err != nil {
+			return sanitizeSecretError(fmt.Errorf("mysql revoke privileges: %w", err), m.DBConfig.MySQLPassword)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: unsupported SQL engine %q", ErrInvalidInput, engine)
+	}
+}
+
+// DropUserDatabaseUser drops a `<username>_*` database role/user on the host database server.
+func (m *Manager) DropUserDatabaseUser(ctx context.Context, engine ops.DBEngine, username, dbUser string) error {
+	if err := ValidateUsername(username); err != nil {
+		return err
+	}
+	if err := ops.ValidateDBEngine(engine); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+	if err := ValidateUserDBIdentifier(username, dbUser); err != nil {
+		return fmt.Errorf("db_username: %w", err)
+	}
+
+	switch engine {
+	case ops.DBEnginePostgres:
+		host := m.DBConfig.PostgresHost
+		if host == "" {
+			host = DefaultPostgresHost
+		}
+		port := int32(m.DBConfig.PostgresPort)
+		if port <= 0 {
+			port = DefaultPostgresPort
+		}
+		sql := fmt.Sprintf(
+			"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = %s AND pid <> pg_backend_pid();\n"+
+				"DROP ROLE IF EXISTS %q;\n",
+			escapeSQLSingleQuote(dbUser), dbUser,
+		)
+		if err := m.runPsql(ctx, host, port, "postgres", sql); err != nil {
+			return sanitizeSecretError(fmt.Errorf("postgres drop role %s: %w", dbUser, err), m.DBConfig.PostgresPassword)
+		}
+		return nil
+
+	case ops.DBEngineMySQL, ops.DBEngineMariaDB:
+		host := m.DBConfig.MySQLHost
+		if host == "" {
+			host = DefaultMySQLHost
+		}
+		port := int32(m.DBConfig.MySQLPort)
+		if port <= 0 {
+			port = DefaultMySQLPort
+		}
+		userHost := strings.TrimSpace(m.DBConfig.MySQLUserHost)
+		if userHost == "" {
+			userHost = "localhost"
+		}
+		if err := validateMySQLHost(userHost); err != nil {
+			return err
+		}
+		sql := fmt.Sprintf("DROP USER IF EXISTS '%s'@'%s';\nFLUSH PRIVILEGES;\n", dbUser, userHost)
+		if err := m.runMySQL(ctx, host, port, "", sql); err != nil {
+			return sanitizeSecretError(fmt.Errorf("mysql drop user %s: %w", dbUser, err), m.DBConfig.MySQLPassword)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%w: unsupported SQL engine %q", ErrInvalidInput, engine)
+	}
 }
 
 // ProvisionValkeyACL implements the HostingOps ProvisionValkeyACL RPC:
@@ -476,6 +619,7 @@ func (m *Manager) ProvisionValkeyACL(ctx context.Context, req *agentv1.Provision
 	if req.GetEnabled() {
 		aclArgs = append(append([]string(nil), baseArgs...),
 			"ACL", "SETUSER", username,
+			"resetpass", "resetkeys", "resetchannels",
 			"on", ">"+password,
 			"~"+keyPrefix+"*", "&"+keyPrefix+"*",
 			"+@all", "-@admin", "-@dangerous", "-keys", "-flushdb", "-flushall",

@@ -335,10 +335,31 @@ type AgentRestoreAccountBackupInput struct {
 	ExpectedSHA256 string
 }
 
+// AgentDropUserDBUserInput describes dropping a `<username>_*` DB role/user on the host node-agent.
+type AgentDropUserDBUserInput struct {
+	NodeID     string
+	AccountID  string
+	Username   string
+	Engine     string
+	DBUsername string
+}
+
+// AgentRevokeUserDBPrivilegesInput describes revoking a DB user's privileges on a specific database on the node-agent.
+type AgentRevokeUserDBPrivilegesInput struct {
+	NodeID       string
+	AccountID    string
+	Username     string
+	Engine       string
+	DatabaseName string
+	DBUsername   string
+}
+
 // ResourceAgentGateway is the narrow node-agent dispatch interface for Task 7 resources,
 // wired in cmd/panel-server/wire.go without violating Modular Monolith import boundaries.
 type ResourceAgentGateway interface {
 	ProvisionUserDatabase(ctx context.Context, req AgentProvisionUserDatabaseInput) error
+	DropUserDBUser(ctx context.Context, req AgentDropUserDBUserInput) error
+	RevokeUserDBPrivileges(ctx context.Context, req AgentRevokeUserDBPrivilegesInput) error
 	ProvisionValkeyACL(ctx context.Context, req AgentProvisionValkeyACLInput) (AgentProvisionValkeyACLResult, error)
 	SyncUserFTPAccount(ctx context.Context, req AgentSyncFTPAccountInput) error
 	RemoveUserFTPAccount(ctx context.Context, nodeID, username, login string) error
@@ -690,6 +711,17 @@ func (s *Service) DeleteUserDBUser(ctx context.Context, actor Actor, accountID, 
 	if err := s.CheckFeatureGate(ctx, acct.ID, featureKey); err != nil {
 		return err
 	}
+	if s.agentGW != nil {
+		if err := s.agentGW.DropUserDBUser(ctx, AgentDropUserDBUserInput{
+			NodeID:     acct.NodeID,
+			AccountID:  acct.ID,
+			Username:   acct.Username,
+			Engine:     u.Engine,
+			DBUsername: u.DBUsername,
+		}); err != nil {
+			return err
+		}
+	}
 	return s.txRunner.RunInTx(ctx, func(txCtx context.Context, _ Tx) error {
 		return s.resRepo.DeleteDBUser(txCtx, acct.ID, u.ID)
 	})
@@ -767,7 +799,8 @@ func (s *Service) GrantUserDBPrivileges(ctx context.Context, actor Actor, accoun
 	return grant, nil
 }
 
-// RevokeUserDBPrivileges revokes privileges between a DB and DB user belonging to accountID.
+// RevokeUserDBPrivileges revokes privileges between a DB and DB user belonging to accountID
+// on both the host node-agent and control-plane database (cross-account returns ErrNotFound).
 func (s *Service) RevokeUserDBPrivileges(ctx context.Context, actor Actor, accountID, databaseID, dbUserID string) error {
 	if s.resRepo == nil {
 		return fmt.Errorf("%w: resource repository unconfigured", ErrInvalidInput)
@@ -776,11 +809,35 @@ func (s *Service) RevokeUserDBPrivileges(ctx context.Context, actor Actor, accou
 	if err != nil {
 		return err
 	}
-	if !gate.HasFeature(FeatureDatabasesPG) && !gate.HasFeature(FeatureDatabasesMySQL) {
-		return fmt.Errorf("%w: databases feature disabled", ErrFeatureDisabled)
+	dbRec, err := s.resRepo.GetDatabase(ctx, acct.ID, strings.TrimSpace(databaseID))
+	if err != nil {
+		return err
+	}
+	dbUser, err := s.resRepo.GetDBUser(ctx, acct.ID, strings.TrimSpace(dbUserID))
+	if err != nil {
+		return err
+	}
+	_, featureKey, err := normalizeDBEngineAndFeature(dbRec.Engine)
+	if err != nil {
+		return err
+	}
+	if !gate.HasFeature(featureKey) {
+		return fmt.Errorf("%w: feature %q disabled by hosting package", ErrFeatureDisabled, featureKey)
+	}
+	if s.agentGW != nil {
+		if err := s.agentGW.RevokeUserDBPrivileges(ctx, AgentRevokeUserDBPrivilegesInput{
+			NodeID:       acct.NodeID,
+			AccountID:    acct.ID,
+			Username:     acct.Username,
+			Engine:       dbRec.Engine,
+			DatabaseName: dbRec.DBName,
+			DBUsername:   dbUser.DBUsername,
+		}); err != nil {
+			return err
+		}
 	}
 	return s.txRunner.RunInTx(ctx, func(txCtx context.Context, _ Tx) error {
-		return s.resRepo.RevokeDBPrivilege(txCtx, acct.ID, strings.TrimSpace(databaseID), strings.TrimSpace(dbUserID))
+		return s.resRepo.RevokeDBPrivilege(txCtx, acct.ID, dbRec.ID, dbUser.ID)
 	})
 }
 

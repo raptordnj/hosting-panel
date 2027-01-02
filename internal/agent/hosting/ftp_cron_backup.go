@@ -23,6 +23,7 @@ import (
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"github.com/hosting-panel/hosting-panel/internal/agent/ops"
 	platformcrypto "github.com/hosting-panel/hosting-panel/internal/platform/crypto"
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -230,28 +231,33 @@ func (m *Manager) SyncUserFTPAccount(_ context.Context, spec FTPSubAccountSpec) 
 	}
 
 	authPath := m.proFTPDAuthUserFile()
-	entries, err := readFTPAuthUserFile(authPath)
-	if err != nil {
+	if err := m.withFTPAuthLock(authPath, func() error {
+		entries, err := readFTPAuthUserFile(authPath)
+		if err != nil {
+			return err
+		}
+
+		ownerGecos := "hoist-user-" + spec.Username
+		if existing, exists := entries[spec.Login]; exists && existing.Gecos != ownerGecos {
+			return fmt.Errorf("%w: ftp login %q is owned by another user", ErrInvalidInput, spec.Login)
+		}
+
+		entries[spec.Login] = ftpPasswdEntry{
+			Login:        spec.Login,
+			PasswordHash: pwHash,
+			UID:          int(spec.UID),
+			GID:          int(spec.GID),
+			Gecos:        ownerGecos,
+			HomeDir:      jailedDir,
+			Shell:        DefaultNologinShell,
+		}
+
+		if err := writeFileAtomic(authPath, []byte(renderFTPAuthUserFile(entries)), 0o640, m.chown, 0, 0); err != nil {
+			return fmt.Errorf("write ftp auth file %s: %w", authPath, err)
+		}
+		return nil
+	}); err != nil {
 		return "", err
-	}
-
-	ownerGecos := "hoist-user-" + spec.Username
-	if existing, exists := entries[spec.Login]; exists && existing.Gecos != ownerGecos {
-		return "", fmt.Errorf("%w: ftp login %q is owned by another user", ErrInvalidInput, spec.Login)
-	}
-
-	entries[spec.Login] = ftpPasswdEntry{
-		Login:        spec.Login,
-		PasswordHash: pwHash,
-		UID:          int(spec.UID),
-		GID:          int(spec.GID),
-		Gecos:        ownerGecos,
-		HomeDir:      jailedDir,
-		Shell:        DefaultNologinShell,
-	}
-
-	if err := writeFileAtomic(authPath, []byte(renderFTPAuthUserFile(entries)), 0o640, m.chown, 0, 0); err != nil {
-		return "", fmt.Errorf("write ftp auth file %s: %w", authPath, err)
 	}
 	return jailedDir, nil
 }
@@ -265,20 +271,153 @@ func (m *Manager) RemoveUserFTPAccount(_ context.Context, username, login string
 		return err
 	}
 	authPath := m.proFTPDAuthUserFile()
-	entries, err := readFTPAuthUserFile(authPath)
-	if err != nil {
+	return m.withFTPAuthLock(authPath, func() error {
+		entries, err := readFTPAuthUserFile(authPath)
+		if err != nil {
+			return err
+		}
+		existing, exists := entries[login]
+		if !exists {
+			return nil
+		}
+		ownerGecos := "hoist-user-" + username
+		if existing.Gecos != ownerGecos {
+			return fmt.Errorf("%w: ftp login %q does not belong to user %q", ErrInvalidInput, login, username)
+		}
+		delete(entries, login)
+		return writeFileAtomic(authPath, []byte(renderFTPAuthUserFile(entries)), 0o640, m.chown, 0, 0)
+	})
+}
+
+// SetUserFTPSuspended locks (prefixing "!") or unlocks all virtual FTP entries owned by username
+// in ProFTPDAuthUserFile under both in-process mutex and flock serialization.
+func (m *Manager) SetUserFTPSuspended(_ context.Context, username string, suspended bool) error {
+	if err := ValidateUsername(username); err != nil {
 		return err
 	}
-	existing, exists := entries[login]
-	if !exists {
+	authPath := m.proFTPDAuthUserFile()
+	if _, err := os.Stat(authPath); os.IsNotExist(err) {
 		return nil
 	}
 	ownerGecos := "hoist-user-" + username
-	if existing.Gecos != ownerGecos {
-		return fmt.Errorf("%w: ftp login %q does not belong to user %q", ErrInvalidInput, login, username)
+	return m.withFTPAuthLock(authPath, func() error {
+		entries, err := readFTPAuthUserFile(authPath)
+		if err != nil {
+			return err
+		}
+		changed := false
+		for login, e := range entries {
+			if e.Gecos != ownerGecos {
+				continue
+			}
+			if suspended {
+				if !strings.HasPrefix(e.PasswordHash, "!") {
+					e.PasswordHash = "!" + e.PasswordHash
+					entries[login] = e
+					changed = true
+				}
+			} else {
+				if strings.HasPrefix(e.PasswordHash, "!") && e.PasswordHash != "!*" {
+					e.PasswordHash = strings.TrimPrefix(e.PasswordHash, "!")
+					entries[login] = e
+					changed = true
+				}
+			}
+		}
+		if !changed {
+			return nil
+		}
+		return writeFileAtomic(authPath, []byte(renderFTPAuthUserFile(entries)), 0o640, m.chown, 0, 0)
+	})
+}
+
+// PurgeUserFTPAccounts removes all virtual FTP entries owned by username from ProFTPDAuthUserFile.
+func (m *Manager) PurgeUserFTPAccounts(_ context.Context, username string) error {
+	if err := ValidateUsername(username); err != nil {
+		return err
 	}
-	delete(entries, login)
-	return writeFileAtomic(authPath, []byte(renderFTPAuthUserFile(entries)), 0o640, m.chown, 0, 0)
+	authPath := m.proFTPDAuthUserFile()
+	if _, err := os.Stat(authPath); os.IsNotExist(err) {
+		return nil
+	}
+	ownerGecos := "hoist-user-" + username
+	return m.withFTPAuthLock(authPath, func() error {
+		entries, err := readFTPAuthUserFile(authPath)
+		if err != nil {
+			return err
+		}
+		changed := false
+		for login, e := range entries {
+			if e.Gecos == ownerGecos {
+				delete(entries, login)
+				changed = true
+			}
+		}
+		if !changed {
+			return nil
+		}
+		return writeFileAtomic(authPath, []byte(renderFTPAuthUserFile(entries)), 0o640, m.chown, 0, 0)
+	})
+}
+
+func (m *Manager) withFTPAuthLock(authPath string, fn func() error) error {
+	m.ftpMu.Lock()
+	defer m.ftpMu.Unlock()
+
+	if err := validateSafeAbsolutePath(authPath); err != nil {
+		return err
+	}
+	lockDir := filepath.Dir(authPath)
+	if err := os.MkdirAll(lockDir, 0o755); err != nil {
+		return fmt.Errorf("create ftp auth parent dir %s: %w", lockDir, err)
+	}
+	lockPath := authPath + ".lock"
+	lockFile, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return fmt.Errorf("open ftp auth lock %s: %w", lockPath, err)
+	}
+	defer func() { _ = lockFile.Close() }()
+
+	if err := unix.Flock(int(lockFile.Fd()), unix.LOCK_EX); err != nil {
+		return fmt.Errorf("flock ftp auth lock %s: %w", lockPath, err)
+	}
+	defer func() { _ = unix.Flock(int(lockFile.Fd()), unix.LOCK_UN) }()
+
+	return fn()
+}
+
+func (m *Manager) setUserCronTimersSuspended(ctx context.Context, username string, suspended bool) (int32, error) {
+	entries, err := os.ReadDir(m.systemdDir())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("read systemd dir %s: %w", m.systemdDir(), err)
+	}
+	prefix := "hoist-ucron-" + username + "-"
+	action := "enable"
+	if suspended {
+		action = "disable"
+	}
+	systemctl := m.binaryOrDefault(m.SystemctlBinary, "systemctl")
+	var affected int32
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".timer") {
+			continue
+		}
+		if _, err := m.runner().Run(ctx, ops.CommandSpec{
+			Binary: systemctl,
+			Args:   []string{action, "--now", name},
+		}); err != nil && (!suspended || !isExitCode(err, 5)) {
+			return affected, fmt.Errorf("systemctl %s --now %s: %w", action, name, err)
+		}
+		affected++
+	}
+	return affected, nil
 }
 
 type ftpPasswdEntry struct {
@@ -409,6 +548,10 @@ func (m *Manager) RenderUserCronUnits(spec UserCronJobSpec) (serviceUnit, timerU
 	cageArgv, err := m.BuildHoistCageArgv(spec.Username, workDir, spec.CommandArgv)
 	if err != nil {
 		return "", "", err
+	}
+	// Systemd requires an absolute path in ExecStart=.
+	if len(cageArgv) == 0 || validateSafeUnitPath("bwrap_binary", cageArgv[0]) != nil {
+		return "", "", fmt.Errorf("%w: bwrap binary %q must be an absolute path for systemd ExecStart", ErrInvalidInput, cageArgv[0])
 	}
 
 	timeoutSec := spec.TimeoutStartSec
@@ -931,6 +1074,13 @@ func (m *Manager) RestoreAccountBackup(ctx context.Context, req *agentv1.Restore
 		return nil, fmt.Errorf("ensure home dir for restore: %w", err)
 	}
 
+	homeRootFD, err := openPinnedHomeRootFD(homeDir)
+	if err != nil {
+		_ = gzr.Close()
+		return nil, fmt.Errorf("pin home dir for restore: %w", err)
+	}
+	defer func() { _ = unix.Close(homeRootFD) }()
+
 	tr := tar.NewReader(gzr)
 	var entryCount int
 	var totalBytes int64
@@ -939,6 +1089,8 @@ func (m *Manager) RestoreAccountBackup(ctx context.Context, req *agentv1.Restore
 
 	restoreHome := kind == agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_FULL || kind == agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_HOME
 	restoreDBs := kind == agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_FULL || kind == agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_DATABASES
+	uid := int(req.GetUid())
+	gid := int(req.GetGid())
 
 	for {
 		if err := ctx.Err(); err != nil {
@@ -982,58 +1134,86 @@ func (m *Manager) RestoreAccountBackup(ctx context.Context, req *agentv1.Restore
 				_ = gzr.Close()
 				return nil, fmt.Errorf("%w: archive entry %q escapes home directory", ErrInvalidInput, hdr.Name)
 			}
-			if err := verifyPathWithinHomeNoSymlinkEscape(homeDir, filepath.Dir(targetPath)); err != nil {
-				_ = gzr.Close()
-				return nil, err
-			}
 
 			perm := fs.FileMode(hdr.Mode) & fs.ModePerm
 			switch hdr.Typeflag {
 			case tar.TypeDir:
-				if err := os.MkdirAll(targetPath, perm); err != nil {
+				dirFD, mkErr := m.mkdirAllBeneathFD(homeRootFD, homeDir, rel, uint32(perm), uid, gid)
+				if mkErr != nil {
 					_ = gzr.Close()
-					return nil, fmt.Errorf("restore dir %s: %w", rel, err)
+					return nil, fmt.Errorf("restore dir %s: %w", rel, mkErr)
 				}
-				_ = os.Chmod(targetPath, perm)
-				if err := m.chown(targetPath, int(req.GetUid()), int(req.GetGid())); err != nil {
+				chmodErr := unix.Fchmod(dirFD, uint32(perm))
+				chownErr := m.fchownFD(dirFD, targetPath, uid, gid)
+				_ = unix.Close(dirFD)
+				if chmodErr != nil {
 					_ = gzr.Close()
-					return nil, err
+					return nil, fmt.Errorf("fchmod dir %s: %w", rel, chmodErr)
+				}
+				if chownErr != nil {
+					_ = gzr.Close()
+					return nil, chownErr
 				}
 			case tar.TypeReg, tar.TypeRegA:
 				if hdr.Size < 0 || totalBytes+hdr.Size > maxBackupBytes {
 					_ = gzr.Close()
 					return nil, fmt.Errorf("%w: archive exceeded byte cap", ErrInvalidInput)
 				}
-				if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
-					_ = gzr.Close()
-					return nil, err
+
+				parentFD := homeRootFD
+				closeParent := false
+				parentRel := filepath.ToSlash(filepath.Dir(rel))
+				if parentRel != "." && parentRel != "" {
+					pfd, mkErr := m.mkdirAllBeneathFD(homeRootFD, homeDir, parentRel, 0o755, uid, gid)
+					if mkErr != nil {
+						_ = gzr.Close()
+						return nil, fmt.Errorf("restore parent dir %s: %w", parentRel, mkErr)
+					}
+					parentFD = pfd
+					closeParent = true
 				}
-				if err := verifyPathWithinHomeNoSymlinkEscape(homeDir, targetPath); err != nil {
-					_ = gzr.Close()
-					return nil, err
+
+				baseName := filepath.Base(rel)
+				fileFD, openErr := openNoFollowBeneathFD(parentFD, baseName, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC, uint32(perm))
+				if closeParent {
+					_ = unix.Close(parentFD)
 				}
-				outFile, err := os.OpenFile(targetPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
-				if err != nil {
+				if openErr != nil {
 					_ = gzr.Close()
-					return nil, fmt.Errorf("restore file %s: %w", rel, err)
+					return nil, fmt.Errorf("restore file %s: %w", rel, openErr)
 				}
+
+				var fst unix.Stat_t
+				if statErr := unix.Fstat(fileFD, &fst); statErr != nil || (fst.Mode&unix.S_IFMT) != unix.S_IFREG {
+					_ = unix.Close(fileFD)
+					_ = gzr.Close()
+					return nil, fmt.Errorf("%w: restore target %q is not a regular file", ErrInvalidInput, rel)
+				}
+
+				outFile := os.NewFile(uintptr(fileFD), targetPath)
 				written, copyErr := io.Copy(outFile, io.LimitReader(tr, hdr.Size))
-				closeErr := outFile.Close()
 				if copyErr != nil {
+					_ = outFile.Close()
 					_ = gzr.Close()
 					if errors.Is(copyErr, platformcrypto.ErrDecryptionFailed) {
 						return nil, fmt.Errorf("%w: %v", ErrBackupAuthFailed, copyErr)
 					}
 					return nil, fmt.Errorf("write restored file %s: %w", rel, copyErr)
 				}
-				if closeErr != nil {
+				// Apply mode and ownership directly on the open FD to eliminate path TOCTOU races.
+				if chmodErr := unix.Fchmod(fileFD, uint32(perm)); chmodErr != nil {
+					_ = outFile.Close()
+					_ = gzr.Close()
+					return nil, fmt.Errorf("fchmod restored file %s: %w", rel, chmodErr)
+				}
+				if chownErr := m.fchownFD(fileFD, targetPath, uid, gid); chownErr != nil {
+					_ = outFile.Close()
+					_ = gzr.Close()
+					return nil, chownErr
+				}
+				if closeErr := outFile.Close(); closeErr != nil {
 					_ = gzr.Close()
 					return nil, closeErr
-				}
-				_ = os.Chmod(targetPath, perm)
-				if err := m.chown(targetPath, int(req.GetUid()), int(req.GetGid())); err != nil {
-					_ = gzr.Close()
-					return nil, err
 				}
 				totalBytes += written
 				filesRestored++
@@ -1191,51 +1371,153 @@ func s3ObjectKeyForAccountBackup(prefix, username, backupID string) string {
 	return p + "/" + name
 }
 
+func openPinnedHomeRootFD(homeDir string) (int, error) {
+	cleanHome := filepath.Clean(homeDir)
+	fd, err := unix.Open(cleanHome, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENOTDIR) {
+			return -1, fmt.Errorf("%w: home directory %q must not be a symlink", ErrInvalidInput, cleanHome)
+		}
+		return -1, err
+	}
+	return fd, nil
+}
+
+// openNoFollowBeneathFD opens a single path component strictly beneath parentFD using
+// Linux openat2(RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS) with O_NOFOLLOW, falling back to
+// openat(O_NOFOLLOW) if openat2 is unavailable.
+func openNoFollowBeneathFD(parentFD int, name string, flags int, mode uint32) (int, error) {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") {
+		return -1, fmt.Errorf("%w: invalid path segment %q", ErrInvalidInput, name)
+	}
+	openFlags := flags | unix.O_NOFOLLOW | unix.O_CLOEXEC
+	var howMode uint64
+	if openFlags&unix.O_CREAT != 0 {
+		howMode = uint64(mode & 0o777)
+	}
+	how := &unix.OpenHow{
+		Flags:   uint64(openFlags),
+		Mode:    howMode,
+		Resolve: unix.RESOLVE_BENEATH | unix.RESOLVE_NO_SYMLINKS,
+	}
+	fd, err := unix.Openat2(parentFD, name, how)
+	if err != nil {
+		if errors.Is(err, unix.ENOSYS) || errors.Is(err, unix.EPERM) {
+			fd, err = unix.Openat(parentFD, name, openFlags, uint32(howMode))
+		}
+	}
+	if err != nil {
+		if errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EXDEV) {
+			return -1, fmt.Errorf("%w: symlink traversal forbidden at %q", ErrInvalidInput, name)
+		}
+		if errors.Is(err, unix.ENOTDIR) {
+			var st unix.Stat_t
+			if statErr := unix.Fstatat(parentFD, name, &st, unix.AT_SYMLINK_NOFOLLOW); statErr == nil && (st.Mode&unix.S_IFMT) == unix.S_IFLNK {
+				return -1, fmt.Errorf("%w: symlink traversal forbidden at %q", ErrInvalidInput, name)
+			}
+		}
+		return -1, err
+	}
+	return fd, nil
+}
+
+func (m *Manager) fchownFD(fd int, logicalPath string, uid, gid int) error {
+	if m.SkipChown {
+		return nil
+	}
+	if m.ChownFunc != nil {
+		return m.ChownFunc(logicalPath, uid, gid)
+	}
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	return unix.Fchown(fd, uid, gid)
+}
+
+// mkdirAllBeneathFD walks and creates every missing directory segment under rootFD using
+// mkdirat + openat2/openat(O_NOFOLLOW|O_DIRECTORY), chowning and chmoding EVERY newly
+// created intermediate directory on its open FD without modifying pre-existing directories.
+func (m *Manager) mkdirAllBeneathFD(rootFD int, homeDir, relDir string, perm uint32, uid, gid int) (int, error) {
+	parts := strings.Split(filepath.ToSlash(relDir), "/")
+	curFD := rootFD
+	closeCur := false
+	curLogical := filepath.Clean(homeDir)
+
+	cleanup := func() {
+		if closeCur && curFD >= 0 {
+			_ = unix.Close(curFD)
+		}
+	}
+
+	for _, seg := range parts {
+		if seg == "" || seg == "." {
+			continue
+		}
+		if seg == ".." {
+			cleanup()
+			return -1, fmt.Errorf("%w: path traversal segment in %q", ErrInvalidInput, relDir)
+		}
+		curLogical = filepath.Join(curLogical, seg)
+
+		created := false
+		if err := unix.Mkdirat(curFD, seg, perm&0o777); err == nil {
+			created = true
+		} else if !errors.Is(err, unix.EEXIST) {
+			cleanup()
+			return -1, err
+		}
+
+		nextFD, err := openNoFollowBeneathFD(curFD, seg, unix.O_RDONLY|unix.O_DIRECTORY, 0)
+		if err != nil {
+			cleanup()
+			return -1, err
+		}
+
+		if created {
+			if err := unix.Fchmod(nextFD, perm&0o777); err != nil {
+				_ = unix.Close(nextFD)
+				cleanup()
+				return -1, err
+			}
+			if err := m.fchownFD(nextFD, curLogical, uid, gid); err != nil {
+				_ = unix.Close(nextFD)
+				cleanup()
+				return -1, err
+			}
+		}
+
+		if closeCur {
+			_ = unix.Close(curFD)
+		}
+		curFD = nextFD
+		closeCur = true
+	}
+
+	if !closeCur {
+		dupFD, err := unix.FcntlInt(uintptr(rootFD), unix.F_DUPFD_CLOEXEC, 0)
+		if err != nil {
+			return -1, err
+		}
+		return dupFD, nil
+	}
+	return curFD, nil
+}
+
+// archiveUserHomeToTar recursively archives homeDir exclusively through pinned O_DIRECTORY
+// file descriptors and O_NOFOLLOW/openat2(RESOLVE_BENEATH|RESOLVE_NO_SYMLINKS) opens with
+// fstat verification on the open FD, skipping all symlinks safely without dereferencing them.
 func archiveUserHomeToTar(ctx context.Context, tw *tar.Writer, homeDir string) error {
 	cleanHome := filepath.Clean(homeDir)
-	info, err := os.Stat(cleanHome)
+	homeRootFD, err := openPinnedHomeRootFD(cleanHome)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
 		}
-		return fmt.Errorf("stat home dir %s: %w", cleanHome, err)
+		return fmt.Errorf("open home dir %s: %w", cleanHome, err)
 	}
-	if !info.IsDir() {
-		return fmt.Errorf("%w: home dir %q is not a directory", ErrInvalidInput, cleanHome)
-	}
-	realHome, err := filepath.EvalSymlinks(cleanHome)
-	if err != nil {
-		return fmt.Errorf("eval symlinks home dir: %w", err)
-	}
+	defer func() { _ = unix.Close(homeRootFD) }()
 
-	type item struct {
-		rel  string
-		full string
-	}
-	var items []item
-	if err := filepath.WalkDir(realHome, func(p string, _ fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if p == realHome {
-			return nil
-		}
-		rel, err := filepath.Rel(realHome, p)
-		if err != nil {
-			return err
-		}
-		items = append(items, item{rel: filepath.ToSlash(rel), full: p})
-		return nil
-	}); err != nil {
-		return fmt.Errorf("walk home dir: %w", err)
-	}
-
-	sort.Slice(items, func(i, j int) bool { return items[i].rel < items[j].rel })
 	fixedTime := time.Unix(0, 0).UTC()
-
 	if err := tw.WriteHeader(&tar.Header{
 		Typeflag: tar.TypeDir,
 		Name:     "home/",
@@ -1246,48 +1528,110 @@ func archiveUserHomeToTar(ctx context.Context, tw *tar.Writer, homeDir string) e
 		return err
 	}
 
-	for _, it := range items {
-		fi, err := os.Lstat(it.full)
-		if err != nil {
+	return walkPinnedDirToTar(ctx, tw, homeRootFD, "", fixedTime)
+}
+
+func walkPinnedDirToTar(ctx context.Context, tw *tar.Writer, dirFD int, relPrefix string, fixedTime time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	dupFD, err := unix.FcntlInt(uintptr(dirFD), unix.F_DUPFD_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("dup dir fd: %w", err)
+	}
+	dirFile := os.NewFile(uintptr(dupFD), relPrefix)
+	names, readErr := dirFile.Readdirnames(-1)
+	_ = dirFile.Close()
+	if readErr != nil {
+		return fmt.Errorf("readdir %q: %w", relPrefix, readErr)
+	}
+	sort.Strings(names)
+
+	for _, name := range names {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			// Verify symlink stays inside realHome before skipping/handling safely.
-			resolved, evalErr := filepath.EvalSymlinks(it.full)
-			if evalErr != nil || (resolved != realHome && !isStrictSubpath(realHome, resolved)) {
-				return fmt.Errorf("%w: symlink %q escapes home directory", ErrInvalidInput, it.rel)
-			}
+		if name == "." || name == ".." {
 			continue
 		}
-		tarName := "home/" + it.rel
-		mode := int64(fi.Mode().Perm())
-		switch {
-		case fi.IsDir():
-			if err := tw.WriteHeader(&tar.Header{
+
+		var st unix.Stat_t
+		if err := unix.Fstatat(dirFD, name, &st, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			if errors.Is(err, unix.ENOENT) {
+				continue
+			}
+			return fmt.Errorf("fstatat %q: %w", name, err)
+		}
+
+		rel := name
+		if relPrefix != "" {
+			rel = relPrefix + "/" + name
+		}
+		tarName := "home/" + rel
+		fileType := st.Mode & unix.S_IFMT
+
+		switch fileType {
+		case unix.S_IFLNK:
+			// Never dereference symlinks; safely skip dangling or external symlinks (e.g. node_modules, venv).
+			continue
+
+		case unix.S_IFDIR:
+			childFD, openErr := openNoFollowBeneathFD(dirFD, name, unix.O_RDONLY|unix.O_DIRECTORY, 0)
+			if openErr != nil {
+				if errors.Is(openErr, unix.ENOENT) || errors.Is(openErr, ErrInvalidInput) {
+					continue
+				}
+				return fmt.Errorf("open subdir %q: %w", rel, openErr)
+			}
+			var dst unix.Stat_t
+			if statErr := unix.Fstat(childFD, &dst); statErr != nil || (dst.Mode&unix.S_IFMT) != unix.S_IFDIR {
+				_ = unix.Close(childFD)
+				continue
+			}
+			hdrErr := tw.WriteHeader(&tar.Header{
 				Typeflag: tar.TypeDir,
 				Name:     tarName + "/",
-				Mode:     mode,
+				Mode:     int64(fs.FileMode(dst.Mode) & fs.ModePerm),
 				ModTime:  fixedTime,
 				Format:   tar.FormatPAX,
-			}); err != nil {
-				return err
+			})
+			if hdrErr != nil {
+				_ = unix.Close(childFD)
+				return hdrErr
 			}
-		case fi.Mode().IsRegular():
+			walkErr := walkPinnedDirToTar(ctx, tw, childFD, rel, fixedTime)
+			_ = unix.Close(childFD)
+			if walkErr != nil {
+				return walkErr
+			}
+
+		case unix.S_IFREG:
+			fileFD, openErr := openNoFollowBeneathFD(dirFD, name, unix.O_RDONLY, 0)
+			if openErr != nil {
+				if errors.Is(openErr, unix.ENOENT) || errors.Is(openErr, ErrInvalidInput) {
+					// File disappeared or was raced into a symlink: never follow it.
+					continue
+				}
+				return fmt.Errorf("open file %q: %w", rel, openErr)
+			}
+			var fst unix.Stat_t
+			if statErr := unix.Fstat(fileFD, &fst); statErr != nil || (fst.Mode&unix.S_IFMT) != unix.S_IFREG {
+				_ = unix.Close(fileFD)
+				continue
+			}
+			f := os.NewFile(uintptr(fileFD), rel)
 			if err := tw.WriteHeader(&tar.Header{
 				Typeflag: tar.TypeReg,
 				Name:     tarName,
-				Size:     fi.Size(),
-				Mode:     mode,
+				Size:     fst.Size,
+				Mode:     int64(fs.FileMode(fst.Mode) & fs.ModePerm),
 				ModTime:  fixedTime,
 				Format:   tar.FormatPAX,
 			}); err != nil {
+				_ = f.Close()
 				return err
 			}
-			f, err := os.Open(it.full)
-			if err != nil {
-				return err
-			}
-			_, copyErr := io.Copy(tw, io.LimitReader(f, fi.Size()))
+			_, copyErr := io.Copy(tw, io.LimitReader(f, fst.Size))
 			closeErr := f.Close()
 			if copyErr != nil {
 				return copyErr
@@ -1295,6 +1639,10 @@ func archiveUserHomeToTar(ctx context.Context, tw *tar.Writer, homeDir string) e
 			if closeErr != nil {
 				return closeErr
 			}
+
+		default:
+			// Skip special files (sockets/FIFOs/devices) safely.
+			continue
 		}
 	}
 	return nil

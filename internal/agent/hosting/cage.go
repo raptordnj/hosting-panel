@@ -172,7 +172,7 @@ func (m *Manager) BuildHoistCageArgv(username, workDir string, command []string)
 		workDir = cleanWork
 	}
 
-	bwrapBin := m.binaryOrDefault(m.BwrapBinary, "bwrap")
+	bwrapBin := m.binaryOrDefault(m.BwrapBinary, DefaultBwrapBinary)
 	args := []string{
 		bwrapBin,
 		"--unshare-user-try",
