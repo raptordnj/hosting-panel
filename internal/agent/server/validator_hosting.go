@@ -383,6 +383,10 @@ func validateHostingBranding(b *agentv1.HostingSuspendBranding) error {
 	return nil
 }
 
+func isForbiddenControlPlaneValkeyPort(port int32) bool {
+	return port == ControlPlaneValkeyCachePort || port == ControlPlaneValkeyQueuePort
+}
+
 func validateHostingRedirect(idx int, r *agentv1.HostingDomainRedirect) error {
 	if r == nil {
 		return invalidArg("redirects[%d] must not be nil", idx)
@@ -391,7 +395,7 @@ func validateHostingRedirect(idx int, r *agentv1.HostingDomainRedirect) error {
 		return invalidArg("redirects[%d].source_path: %v", idx, err)
 	}
 	target := r.GetTargetUrl()
-	if target == "" || hasControlChars(target) || hasShellOrConfigMeta(target) {
+	if target == "" || hasControlChars(target) || hasShellOrConfigMeta(target) || strings.ContainsAny(target, " \t\\") {
 		return invalidArg("redirects[%d].target_url %q is invalid", idx, target)
 	}
 	if !strings.HasPrefix(target, "/") {
@@ -646,6 +650,10 @@ func ValidateApplyHostingDomainVhostRequest(req *agentv1.ApplyHostingDomainVhost
 		if err := ValidatePort(req.GetListenPort()); err != nil {
 			return err
 		}
+		if isForbiddenControlPlaneValkeyPort(req.GetListenPort()) {
+			return invalidArg("invalid listen_port %d: control-plane Valkey ports (%d, %d) are reserved",
+				req.GetListenPort(), ControlPlaneValkeyCachePort, ControlPlaneValkeyQueuePort)
+		}
 	}
 	if err := ValidateEnvMap(req.GetEnv()); err != nil {
 		return err
@@ -781,7 +789,7 @@ func ValidateProvisionValkeyACLRequest(req *agentv1.ProvisionValkeyACLRequest) e
 	if err := validateAnyPort(req.GetPort()); err != nil {
 		return err
 	}
-	if req.GetPort() == ControlPlaneValkeyCachePort || req.GetPort() == ControlPlaneValkeyQueuePort {
+	if isForbiddenControlPlaneValkeyPort(req.GetPort()) {
 		return invalidArg("invalid valkey port %d: control-plane Valkey ports (%d, %d) are forbidden for tenant ACLs",
 			req.GetPort(), ControlPlaneValkeyCachePort, ControlPlaneValkeyQueuePort)
 	}
@@ -811,14 +819,23 @@ func ValidateSyncLoopbackFirewallRequest(req *agentv1.SyncLoopbackFirewallReques
 	if uidMin > uidMax {
 		return invalidArg("uid_range_min (%d) must be <= uid_range_max (%d)", uidMin, uidMax)
 	}
+	blockedPorts := make(map[int32]struct{}, len(req.GetBlockedControlPlanePorts()))
 	for i, p := range req.GetBlockedControlPlanePorts() {
 		if p < 1 || p > 65535 {
 			return invalidArg("invalid blocked_control_plane_ports[%d] %d: must be in [1, 65535]", i, p)
 		}
+		blockedPorts[p] = struct{}{}
 	}
 	for i, p := range req.GetAllowedSharedServicePorts() {
 		if p < 1 || p > 65535 {
 			return invalidArg("invalid allowed_shared_service_ports[%d] %d: must be in [1, 65535]", i, p)
+		}
+		if isForbiddenControlPlaneValkeyPort(p) {
+			return invalidArg("invalid allowed_shared_service_ports[%d] %d: control-plane Valkey ports (%d, %d) are forbidden",
+				i, p, ControlPlaneValkeyCachePort, ControlPlaneValkeyQueuePort)
+		}
+		if _, blocked := blockedPorts[p]; blocked {
+			return invalidArg("invalid allowed_shared_service_ports[%d] %d: overlaps blocked_control_plane_ports", i, p)
 		}
 	}
 	seenPorts := make(map[int32]int32, len(req.GetPortBindings()))
@@ -829,11 +846,21 @@ func ValidateSyncLoopbackFirewallRequest(req *agentv1.SyncLoopbackFirewallReques
 		if err := ValidateHostingUID(b.GetUid()); err != nil {
 			return invalidArg("port_bindings[%d].uid: %v", i, err)
 		}
+		if b.GetUid() < uidMin || b.GetUid() > uidMax {
+			return invalidArg("port_bindings[%d].uid %d is outside configured uid range [%d, %d]", i, b.GetUid(), uidMin, uidMax)
+		}
 		if err := ValidateHostingUsername(b.GetUsername()); err != nil {
 			return invalidArg("port_bindings[%d].username: %v", i, err)
 		}
 		if err := ValidatePort(b.GetPort()); err != nil {
 			return invalidArg("port_bindings[%d].port: %v", i, err)
+		}
+		if isForbiddenControlPlaneValkeyPort(b.GetPort()) {
+			return invalidArg("port_bindings[%d].port %d: control-plane Valkey ports (%d, %d) are forbidden",
+				i, b.GetPort(), ControlPlaneValkeyCachePort, ControlPlaneValkeyQueuePort)
+		}
+		if _, blocked := blockedPorts[b.GetPort()]; blocked {
+			return invalidArg("port_bindings[%d].port %d overlaps blocked_control_plane_ports", i, b.GetPort())
 		}
 		if prevUID, exists := seenPorts[b.GetPort()]; exists && prevUID != b.GetUid() {
 			return invalidArg("port_bindings[%d].port %d conflicts with existing binding for uid %d", i, b.GetPort(), prevUID)

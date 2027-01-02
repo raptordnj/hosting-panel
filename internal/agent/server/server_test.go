@@ -2050,6 +2050,99 @@ func TestAgentServerHostingUserRPCValidation(t *testing.T) {
 				return err
 			},
 		},
+		{
+			name: "vhost listen_port control-plane Valkey cache 16379 rejected",
+			call: func() error {
+				_, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "api.alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_SUBDOMAIN,
+					DocrootRelpath: "apps/api",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_NODEJS,
+					EntryArgv:      []string{"/usr/bin/node", "server.js"},
+					ListenPort:     16379,
+				})
+				return err
+			},
+		},
+		{
+			name: "vhost listen_port control-plane Valkey queue 16380 rejected",
+			call: func() error {
+				_, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "api.alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_SUBDOMAIN,
+					DocrootRelpath: "apps/api",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_NODEJS,
+					EntryArgv:      []string{"/usr/bin/node", "server.js"},
+					ListenPort:     16380,
+				})
+				return err
+			},
+		},
+		{
+			name: "vhost redirect target_url space injection rejected",
+			call: func() error {
+				_, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_PRIMARY,
+					DocrootRelpath: "public_html",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC,
+					Redirects: []*agentv1.HostingDomainRedirect{
+						{SourcePath: "/old", TargetUrl: "https://example.com/a #comment", StatusCode: 301, Enabled: true},
+					},
+				})
+				return err
+			},
+		},
+		{
+			name: "vhost redirect target_url tab rejected",
+			call: func() error {
+				_, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_PRIMARY,
+					DocrootRelpath: "public_html",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC,
+					Redirects: []*agentv1.HostingDomainRedirect{
+						{SourcePath: "/old", TargetUrl: "/foo\tbar", StatusCode: 302, Enabled: true},
+					},
+				})
+				return err
+			},
+		},
+		{
+			name: "vhost redirect target_url backslash rejected",
+			call: func() error {
+				_, err := srv.ApplyHostingDomainVhost(ctx, &agentv1.ApplyHostingDomainVhostRequest{
+					AccountId:      "acct_1",
+					DomainId:       "dom_1",
+					Username:       "alice",
+					Uid:            2001,
+					Domain:         "alice.example.com",
+					Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_PRIMARY,
+					DocrootRelpath: "public_html",
+					RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC,
+					Redirects: []*agentv1.HostingDomainRedirect{
+						{SourcePath: "/old", TargetUrl: `/foo\bar`, StatusCode: 302, Enabled: true},
+					},
+				})
+				return err
+			},
+		},
 
 		// ProvisionUserDatabase: <username>_ prefix enforcement
 		{
@@ -2168,6 +2261,81 @@ func TestAgentServerHostingUserRPCValidation(t *testing.T) {
 					PortBindings: []*agentv1.LoopbackPortBinding{
 						{Uid: 2001, Username: "alice", Port: 10421},
 						{Uid: 2002, Username: "bob", Port: 10421},
+					},
+				})
+				return err
+			},
+		},
+		{
+			name: "loopback firewall allowed_shared_service_ports control-plane Valkey 16379 rejected",
+			call: func() error {
+				_, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					AllowedSharedServicePorts: []int32{5432, 16379},
+				})
+				return err
+			},
+		},
+		{
+			name: "loopback firewall allowed_shared_service_ports control-plane Valkey 16380 rejected",
+			call: func() error {
+				_, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					AllowedSharedServicePorts: []int32{5432, 16380},
+				})
+				return err
+			},
+		},
+		{
+			name: "loopback firewall port_binding control-plane Valkey 16379 rejected",
+			call: func() error {
+				_, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					PortBindings: []*agentv1.LoopbackPortBinding{
+						{Uid: 2001, Username: "alice", Port: 16379},
+					},
+				})
+				return err
+			},
+		},
+		{
+			name: "loopback firewall port_binding control-plane Valkey 16380 rejected",
+			call: func() error {
+				_, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					PortBindings: []*agentv1.LoopbackPortBinding{
+						{Uid: 2001, Username: "alice", Port: 16380},
+					},
+				})
+				return err
+			},
+		},
+		{
+			name: "loopback firewall blocked_control_plane_ports overlap with allowed_shared_service_ports rejected",
+			call: func() error {
+				_, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					BlockedControlPlanePorts:  []int32{8080, 16379, 16380},
+					AllowedSharedServicePorts: []int32{5432, 8080},
+				})
+				return err
+			},
+		},
+		{
+			name: "loopback firewall blocked_control_plane_ports overlap with port_bindings rejected",
+			call: func() error {
+				_, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					BlockedControlPlanePorts: []int32{10500},
+					PortBindings: []*agentv1.LoopbackPortBinding{
+						{Uid: 2001, Username: "alice", Port: 10500},
+					},
+				})
+				return err
+			},
+		},
+		{
+			name: "loopback firewall port_binding UID outside effective uidMin..uidMax rejected",
+			call: func() error {
+				_, err := srv.SyncLoopbackFirewall(ctx, &agentv1.SyncLoopbackFirewallRequest{
+					UidRangeMin: 3000,
+					UidRangeMax: 4000,
+					PortBindings: []*agentv1.LoopbackPortBinding{
+						{Uid: 2500, Username: "alice", Port: 10421},
 					},
 				})
 				return err
