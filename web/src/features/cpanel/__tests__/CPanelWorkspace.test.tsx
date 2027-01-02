@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
+import { App } from '../../../App';
 import { clearCsrfToken, setCsrfToken } from '../../../lib/api';
 import { createQueryClient } from '../../../lib/queryClient';
 import { ThemeProvider } from '../../../lib/theme';
 import { ToastProvider } from '../../../components/ui';
 import { CPanelDashboardPage } from '../CPanelDashboardPage';
+import type { SessionResponse } from '../../../lib/types';
 import type {
   AccountDetail,
   AccountUsageSummary,
@@ -426,5 +428,193 @@ describe('End-User cPanel Workspace', () => {
       password: 'DbSecret!234',
     });
     expect((await within(drawer).findAllByText('alice_app')).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('keeps cPanel drawer state and sidebar URLs strictly in sync across /cpanel/domains and /cpanel', async () => {
+    const user = userEvent.setup();
+    const endUserSession: SessionResponse = {
+      user_id: 'usr-alice',
+      email: 'alice@alicebrand.com',
+      username: 'alice',
+      persona: 'end_user',
+      auth_method: 'session',
+      session_id: 'sess-alice',
+      csrf_token: 'csrf-alice',
+      expires_at: '2027-01-02T00:00:00Z',
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/v1/auth/session') return jsonResponse(endUserSession);
+        if (url === '/api/v1/cpanel/account') return jsonResponse(aliceDetail);
+        if (url === '/api/v1/cpanel/usage') return jsonResponse(aliceUsageSummary);
+        if (url === '/api/v1/cpanel/domains') return jsonResponse({ items: [primaryDomain] });
+        if (url === '/api/v1/ui/manifest') return jsonResponse({ addons: [] });
+        return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+      }),
+    );
+
+    render(<App queryClient={createQueryClient()} initialPath="/cpanel/domains" />);
+
+    // Domains drawer opens automatically on /cpanel/domains
+    expect(await screen.findByRole('dialog', { name: /domains manager/i })).toBeInTheDocument();
+
+    // Navigating to "cPanel Home" in sidebar closes the drawer and resets URL to /cpanel
+    const primaryNav = screen.getByRole('navigation', { name: 'Primary' });
+    await user.click(within(primaryNav).getByRole('button', { name: 'cPanel Home' }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/cpanel');
+      expect(screen.queryByRole('dialog', { name: /domains manager/i })).not.toBeInTheDocument();
+    });
+
+    // Clicking "Domains" in sidebar opens /cpanel/domains + drawer
+    await user.click(within(primaryNav).getByRole('button', { name: 'Domains' }));
+    expect(await screen.findByRole('dialog', { name: /domains manager/i })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/cpanel/domains');
+
+    // Closing the drawer resets URL back to /cpanel so subsequent sidebar "Domains" clicks work
+    await user.click(screen.getByRole('button', { name: /close drawer/i }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/cpanel');
+      expect(screen.queryByRole('dialog', { name: /domains manager/i })).not.toBeInTheDocument();
+    });
+
+    await user.click(within(primaryNav).getByRole('button', { name: 'Domains' }));
+    expect(await screen.findByRole('dialog', { name: /domains manager/i })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/cpanel/domains');
+  });
+
+  it('derives default select values from enabled features and allowed runtimes instead of submitting disabled defaults', async () => {
+    const user = userEvent.setup();
+    let createdDomainPayload: Record<string, unknown> | null = null;
+    let createdDbPayload: Record<string, unknown> | null = null;
+    let createdDbUserPayload: Record<string, unknown> | null = null;
+
+    const restrictedDetail: AccountDetail = {
+      ...aliceDetail,
+      gate: {
+        ...aliceDetail.gate!,
+        limits: {
+          ...aliceDetail.gate!.limits,
+          allowed_runtimes: ['static', 'nodejs'],
+        },
+        features: {
+          ...aliceDetail.gate!.features,
+          domains: false,
+          subdomains: true,
+          aliases: true,
+          runtime_php: false,
+          runtime_nodejs: true,
+          databases_pg: false,
+          databases_mysql: true,
+        },
+      },
+    };
+
+    const restrictedUsage: AccountUsageSummary = {
+      ...aliceUsageSummary,
+      limits: restrictedDetail.gate!.limits,
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+        if (url === '/api/v1/cpanel/account') return jsonResponse(restrictedDetail);
+        if (url === '/api/v1/cpanel/usage') return jsonResponse(restrictedUsage);
+        if (url === '/api/v1/cpanel/domains' && method === 'GET') {
+          return jsonResponse({ items: [primaryDomain] });
+        }
+        if (url === '/api/v1/cpanel/domains' && method === 'POST') {
+          createdDomainPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return jsonResponse(
+            {
+              ...primaryDomain,
+              id: 'dom-sub-1',
+              domain: String(createdDomainPayload.domain),
+              kind: createdDomainPayload.kind,
+              runtime_type: createdDomainPayload.runtime_type,
+            },
+            201,
+          );
+        }
+        if (url === '/api/v1/cpanel/databases' && method === 'GET') return jsonResponse({ items: [] });
+        if (url === '/api/v1/cpanel/databases' && method === 'POST') {
+          createdDbPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return jsonResponse(
+            {
+              id: 'db-mysql-1',
+              account_id: 'acct-alice',
+              account_username: 'alice',
+              engine: String(createdDbPayload.engine),
+              db_name: String(createdDbPayload.name),
+              size_bytes: 0,
+              created_at: '2027-01-01T00:00:00Z',
+            },
+            201,
+          );
+        }
+        if (url === '/api/v1/cpanel/db-users' && method === 'GET') return jsonResponse({ items: [] });
+        if (url === '/api/v1/cpanel/db-users' && method === 'POST') {
+          createdDbUserPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return jsonResponse(
+            {
+              id: 'dbu-mysql-1',
+              account_id: 'acct-alice',
+              account_username: 'alice',
+              engine: String(createdDbUserPayload.engine),
+              db_username: String(createdDbUserPayload.username),
+              max_connections: 25,
+              created_at: '2027-01-01T00:00:00Z',
+              updated_at: '2027-01-01T00:00:00Z',
+            },
+            201,
+          );
+        }
+        return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+      }),
+    );
+
+    renderCPanel();
+
+    // 1. Open Domains Manager and submit without touching dropdowns -> must submit subdomain + static (NOT addon/php)
+    await user.click(await screen.findByRole('button', { name: /domains manager/i }));
+    const domDrawer = await screen.findByRole('dialog', { name: /domains manager/i });
+    await user.type(within(domDrawer).getByLabelText(/domain name/i), 'blog.alicebrand.com');
+    await user.click(within(domDrawer).getByRole('button', { name: /add domain/i }));
+
+    await waitFor(() => {
+      expect(createdDomainPayload).not.toBeNull();
+    });
+    expect(createdDomainPayload).toMatchObject({
+      domain: 'blog.alicebrand.com',
+      kind: 'subdomain',
+      parent_domain_id: primaryDomain.id,
+      runtime_type: 'static',
+    });
+
+    await user.click(within(domDrawer).getByRole('button', { name: /close drawer/i }));
+
+    // 2. Open Database Wizard and submit without touching engine dropdowns -> must submit mysql (NOT postgres)
+    await user.click(screen.getByRole('button', { name: /database wizard/i }));
+    const dbDrawer = await screen.findByRole('dialog', { name: /database wizard/i });
+
+    await user.type(within(dbDrawer).getByLabelText(/database name/i), 'store');
+    await user.click(within(dbDrawer).getByRole('button', { name: /create database/i }));
+    await waitFor(() => {
+      expect(createdDbPayload).not.toBeNull();
+    });
+    expect(createdDbPayload).toMatchObject({ engine: 'mysql', name: 'alice_store' });
+
+    await user.type(within(dbDrawer).getByLabelText(/database username/i), 'storeuser');
+    await user.type(within(dbDrawer).getByLabelText(/database password/i), 'MySqlPass!23');
+    await user.click(within(dbDrawer).getByRole('button', { name: /create db user/i }));
+    await waitFor(() => {
+      expect(createdDbUserPayload).not.toBeNull();
+    });
+    expect(createdDbUserPayload).toMatchObject({ engine: 'mysql', username: 'alice_storeuser' });
   });
 });

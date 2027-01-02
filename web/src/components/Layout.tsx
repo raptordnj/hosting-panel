@@ -296,8 +296,12 @@ export function Layout({
     [appsQuery.data, activeScope, effectiveScope],
   );
 
-  // Global ⌘K / Ctrl+K shortcut for Command Palette
+  // Global ⌘K / Ctrl+K shortcut for Command Palette (enterprise/root personas only)
   useEffect(() => {
+    if (isHostingPersona) {
+      setPaletteOpen(false);
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -306,7 +310,7 @@ export function Layout({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [isHostingPersona]);
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {
@@ -464,7 +468,15 @@ export function Layout({
         >
           <button
             type="button"
-            onClick={() => handleSelectRoute('dashboard')}
+            onClick={() =>
+              handleSelectRoute(
+                isEndUserPersona
+                  ? 'cpanel_home'
+                  : isResellerPersona
+                    ? 'reseller_overview'
+                    : 'dashboard',
+              )
+            }
             className="flex min-w-0 items-center text-left focus-visible:outline-none"
             title="Hoist Panel"
           >
@@ -779,19 +791,21 @@ export function Layout({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Compact Search ⌘K Pill */}
-            <button
-              type="button"
-              onClick={() => setPaletteOpen(true)}
-              aria-label="Open command palette"
-              className="inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 text-xs text-[var(--hp-text-secondary)] shadow-[var(--hp-shadow-xs)] transition-colors hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]"
-            >
-              <Search className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
-              <span className="hidden md:inline">Search</span>
-              <kbd className="rounded border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--hp-text-secondary)]">
-                ⌘K
-              </kbd>
-            </button>
+            {/* Compact Search ⌘K Pill (enterprise/root personas only) */}
+            {!isHostingPersona && (
+              <button
+                type="button"
+                onClick={() => setPaletteOpen(true)}
+                aria-label="Open command palette"
+                className="inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-2.5 text-xs text-[var(--hp-text-secondary)] shadow-[var(--hp-shadow-xs)] transition-colors hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]"
+              >
+                <Search className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
+                <span className="hidden md:inline">Search</span>
+                <kbd className="rounded border border-[var(--hp-border-strong)] bg-[var(--hp-subtle)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--hp-text-secondary)]">
+                  ⌘K
+                </kbd>
+              </button>
+            )}
 
             {!isHostingPersona && <ScopeSwitcher />}
             <ThemeToggle />
@@ -801,14 +815,16 @@ export function Layout({
         <main className="mx-auto w-full max-w-[1440px] flex-1 p-5 sm:p-7">{children}</main>
       </div>
 
-      {/* Global Command Palette Overlay */}
-      <CommandPalette
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        onNavigatePath={handleNavigatePath}
-        apps={scopedApps}
-        canViewAdminTabs={effectiveScope.canViewAdminTabs}
-      />
+      {/* Global Command Palette Overlay (enterprise/root personas only) */}
+      {!isHostingPersona && (
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          onNavigatePath={handleNavigatePath}
+          apps={scopedApps}
+          canViewAdminTabs={effectiveScope.canViewAdminTabs}
+        />
+      )}
     </div>
   );
 }

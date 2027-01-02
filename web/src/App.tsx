@@ -579,6 +579,28 @@ function CPanelRouteGate({
   return <>{children}</>;
 }
 
+function isEnterpriseLocation(loc: AppLocation): boolean {
+  switch (loc.kind) {
+    case 'dashboard':
+    case 'apps':
+    case 'app_detail':
+    case 'wizard':
+    case 'observability':
+    case 'audit':
+    case 'security':
+    case 'services':
+    case 'module':
+    case 'runtimes':
+    case 'nodes':
+    case 'tenancy':
+    case 'addons':
+    case 'addon_view':
+      return true;
+    default:
+      return false;
+  }
+}
+
 function AuthenticatedShell({
   session,
   location,
@@ -592,16 +614,17 @@ function AuthenticatedShell({
     session.persona === 'end_user' || Boolean(session.impersonated_account_id);
   const isResellerPersona = !isEndUserPersona && session.persona === 'reseller';
   const isHostingPersona = isEndUserPersona || isResellerPersona;
+  const isEnterpriseRouteBlockedForPersona = isHostingPersona && isEnterpriseLocation(location);
 
-  // Automatically direct hosting personas from root/dashboard onto their persona home
+  // Immediately redirect hosting personas away from enterprise/legacy routes onto their persona home
   useEffect(() => {
-    if (location.kind !== 'dashboard') return;
+    if (!isEnterpriseRouteBlockedForPersona) return;
     if (isEndUserPersona) {
       navigateToPath('/cpanel');
     } else if (isResellerPersona) {
       navigateToPath('/reseller');
     }
-  }, [location.kind, isEndUserPersona, isResellerPersona, navigateToPath]);
+  }, [isEnterpriseRouteBlockedForPersona, isEndUserPersona, isResellerPersona, navigateToPath]);
 
   const activeRoute = locationToRouteId(location);
   const activePath = locationToActivePath(location);
@@ -644,18 +667,18 @@ function AuthenticatedShell({
           onNavigatePath={navigateToPath}
         >
           <Suspense fallback={<RouteFallback />}>
-            {location.kind === 'dashboard' && (
+            {!isHostingPersona && location.kind === 'dashboard' && (
               <DashboardPage onSelectApp={handleSelectApp} onNavigatePath={navigateToPath} />
             )}
 
-            {location.kind === 'apps' && (
+            {!isHostingPersona && location.kind === 'apps' && (
               <AppsPage
                 onSelectApp={handleSelectApp}
                 onNavigateToWizard={() => navigateToPath('/wizard')}
               />
             )}
 
-            {location.kind === 'app_detail' && (
+            {!isHostingPersona && location.kind === 'app_detail' && (
               <AppDetailPage
                 appId={location.appId}
                 initialTab={location.tab ?? 'overview'}
@@ -672,7 +695,7 @@ function AuthenticatedShell({
               />
             )}
 
-            {location.kind === 'wizard' && (
+            {!isHostingPersona && location.kind === 'wizard' && (
               <WizardPage
                 onProvisioned={(app) => handleSelectApp(app.id)}
                 onCancel={() => navigateToPath('/apps')}
@@ -680,24 +703,24 @@ function AuthenticatedShell({
               />
             )}
 
-            {location.kind === 'observability' && <ObservabilityPage />}
+            {!isHostingPersona && location.kind === 'observability' && <ObservabilityPage />}
 
-            {location.kind === 'audit' && <AuditAndTokensPage />}
+            {!isHostingPersona && location.kind === 'audit' && <AuditAndTokensPage />}
 
-            {location.kind === 'security' && (
+            {!isHostingPersona && location.kind === 'security' && (
               <SecurityRouteView
                 onSelectApp={handleSelectApp}
                 onNavigatePath={navigateToPath}
               />
             )}
 
-            {location.kind === 'services' && (
+            {!isHostingPersona && location.kind === 'services' && (
               <AdminRouteGate>
                 <ServicesPage />
               </AdminRouteGate>
             )}
 
-            {location.kind === 'module' && (
+            {!isHostingPersona && location.kind === 'module' && (
               <ModuleWorkspacePage
                 kind={location.moduleKind}
                 initialAppId={location.appId}
@@ -715,31 +738,31 @@ function AuthenticatedShell({
               />
             )}
 
-            {location.kind === 'runtimes' && (
+            {!isHostingPersona && location.kind === 'runtimes' && (
               <AdminRouteGate>
                 <RuntimesPage />
               </AdminRouteGate>
             )}
 
-            {location.kind === 'nodes' && (
+            {!isHostingPersona && location.kind === 'nodes' && (
               <AdminRouteGate>
                 <NodesPage />
               </AdminRouteGate>
             )}
 
-            {location.kind === 'tenancy' && (
+            {!isHostingPersona && location.kind === 'tenancy' && (
               <AdminRouteGate>
                 <TenancyAdminPage />
               </AdminRouteGate>
             )}
 
-            {location.kind === 'addons' && (
+            {!isHostingPersona && location.kind === 'addons' && (
               <AdminRouteGate>
                 <AddonsPage onNavigatePath={navigateToPath} />
               </AdminRouteGate>
             )}
 
-            {location.kind === 'addon_view' && (
+            {!isHostingPersona && location.kind === 'addon_view' && (
               <AddonPageView
                 addonId={location.addonId}
                 subPath={location.subPath}
@@ -747,6 +770,8 @@ function AuthenticatedShell({
                 onNavigatePath={navigateToPath}
               />
             )}
+
+            {isEnterpriseRouteBlockedForPersona && <RouteFallback />}
 
             {location.kind === 'whm_resellers' && (
               <WHMRootRouteGate session={session}>
@@ -813,7 +838,10 @@ function AuthenticatedShell({
 
             {location.kind === 'cpanel' && (
               <CPanelRouteGate session={session}>
-                <CPanelDashboardPage initialDrawer={location.drawer} />
+                <CPanelDashboardPage
+                  initialDrawer={location.drawer}
+                  onNavigatePath={navigateToPath}
+                />
               </CPanelRouteGate>
             )}
           </Suspense>

@@ -66,6 +66,7 @@ export type CPanelDrawerId =
 
 export interface CPanelDashboardPageProps {
   initialDrawer?: CPanelDrawerId;
+  onNavigatePath?: (path: string) => void;
 }
 
 function pct(used: number, max: number): number {
@@ -80,15 +81,23 @@ function applyUserPrefix(username: string, rawSuffix: string): string {
   return trimmed.startsWith(prefix) ? trimmed : `${prefix}${trimmed}`;
 }
 
-export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPageProps) {
+export function CPanelDashboardPage({
+  initialDrawer = null,
+  onNavigatePath,
+}: CPanelDashboardPageProps) {
   const toast = useToast();
   const [activeDrawer, setActiveDrawer] = useState<CPanelDrawerId>(initialDrawer);
 
   useEffect(() => {
-    if (initialDrawer) {
-      setActiveDrawer(initialDrawer);
-    }
+    setActiveDrawer(initialDrawer);
   }, [initialDrawer]);
+
+  const closeDrawer = () => {
+    setActiveDrawer(null);
+    if (initialDrawer !== null) {
+      onNavigatePath?.('/cpanel');
+    }
+  };
 
   // Core cPanel Queries
   const accountQuery = useQuery({
@@ -420,6 +429,37 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
   const hasFeature = (key: string): boolean => features[key] === true;
   const hasAnyFeature = (keys: string[]): boolean => keys.some((k) => features[k] === true);
 
+  const availableDomainKinds: Array<Exclude<DomainKind, 'primary'>> = [
+    ...(hasFeature('domains') ? (['addon'] as const) : []),
+    ...(hasFeature('subdomains') ? (['subdomain'] as const) : []),
+    ...(hasFeature('aliases') ? (['alias'] as const) : []),
+  ];
+  const effectiveDomKind: Exclude<DomainKind, 'primary'> = availableDomainKinds.includes(domKind)
+    ? domKind
+    : (availableDomainKinds[0] ?? domKind);
+
+  const availableRuntimes = HOSTING_RUNTIMES.filter(
+    (rt) =>
+      (!limits?.allowed_runtimes || limits.allowed_runtimes.includes(rt.id)) &&
+      (rt.id === 'static' || hasFeature(`runtime_${rt.id}`)),
+  );
+  const effectiveDomRuntime = availableRuntimes.some((rt) => rt.id === domRuntime)
+    ? domRuntime
+    : (availableRuntimes[0]?.id ?? 'static');
+
+  const availableDbEngines: Array<'postgres' | 'mysql' | 'mariadb'> = [
+    ...(hasFeature('databases_pg') ? (['postgres'] as const) : []),
+    ...(hasFeature('databases_mysql') ? (['mysql', 'mariadb'] as const) : []),
+  ];
+  const effectiveDbEngine: 'postgres' | 'mysql' | 'mariadb' = availableDbEngines.includes(dbEngine)
+    ? dbEngine
+    : (availableDbEngines[0] ?? dbEngine);
+  const effectiveDbUserEngine: 'postgres' | 'mysql' | 'mariadb' = availableDbEngines.includes(
+    dbUserEngine,
+  )
+    ? dbUserEngine
+    : (availableDbEngines[0] ?? dbUserEngine);
+
   if (accountQuery.isPending) {
     return (
       <div className="grid gap-6 lg:grid-cols-3">
@@ -452,22 +492,22 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
     const cleaned = domName.trim().toLowerCase();
     if (!cleaned) return;
     const defaultRelpath =
-      domKind === 'subdomain'
+      effectiveDomKind === 'subdomain'
         ? `subdomains/${cleaned}`
-        : domKind === 'alias'
+        : effectiveDomKind === 'alias'
           ? 'public_html'
           : `domains/${cleaned}/public_html`;
     const parentId =
-      domKind === 'subdomain'
+      effectiveDomKind === 'subdomain'
         ? domParentId || domains.find((d) => d.kind === 'primary')?.id || undefined
         : undefined;
 
     createDomainMutation.mutate({
       domain: cleaned,
-      kind: domKind,
+      kind: effectiveDomKind,
       parent_domain_id: parentId,
       docroot_relpath: domDocroot.trim() || defaultRelpath,
-      runtime_type: domRuntime,
+      runtime_type: effectiveDomRuntime,
       force_https: true,
     });
   };
@@ -476,7 +516,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
     e.preventDefault();
     const fullName = applyUserPrefix(account.username, dbSuffix);
     if (!fullName) return;
-    createDbMutation.mutate({ engine: dbEngine, name: fullName });
+    createDbMutation.mutate({ engine: effectiveDbEngine, name: fullName });
   };
 
   const handleCreateDBUser = (e: FormEvent) => {
@@ -484,7 +524,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
     const fullUser = applyUserPrefix(account.username, dbUserSuffix);
     if (!fullUser || !dbUserPassword) return;
     createDbUserMutation.mutate({
-      engine: dbUserEngine,
+      engine: effectiveDbUserEngine,
       username: fullUser,
       password: dbUserPassword,
     });
@@ -971,7 +1011,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
       {/* Domains Drawer */}
       <Drawer
         open={activeDrawer === 'domains'}
-        onClose={() => setActiveDrawer(null)}
+        onClose={closeDrawer}
         title="Domains Manager"
         description="Manage your Primary Domain, Addon Domains, Subdomains, Aliases, .env vars, redirects, and security rules."
         widthClassName="max-w-2xl"
@@ -986,7 +1026,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
                 </label>
                 <select
                   id="dom-kind"
-                  value={domKind}
+                  value={effectiveDomKind}
                   onChange={(e) => setDomKind(e.target.value as Exclude<DomainKind, 'primary'>)}
                   className="mt-1 w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 text-sm"
                 >
@@ -1005,12 +1045,12 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
                   required
                   value={domName}
                   onChange={(e) => setDomName(e.target.value)}
-                  placeholder={domKind === 'subdomain' ? `blog.${account.primary_domain}` : 'aliceshop.com'}
+                  placeholder={effectiveDomKind === 'subdomain' ? `blog.${account.primary_domain}` : 'aliceshop.com'}
                   className="mt-1 w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 text-sm"
                 />
               </div>
 
-              {domKind === 'subdomain' && (
+              {effectiveDomKind === 'subdomain' && (
                 <div>
                   <label htmlFor="dom-parent" className="block text-xs font-medium text-[var(--hp-text)]">
                     Parent Domain
@@ -1052,13 +1092,11 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
                 </label>
                 <select
                   id="dom-runtime"
-                  value={domRuntime}
+                  value={effectiveDomRuntime}
                   onChange={(e) => setDomRuntime(e.target.value)}
                   className="mt-1 w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 text-sm"
                 >
-                  {HOSTING_RUNTIMES.filter(
-                    (rt) => !limits?.allowed_runtimes || limits.allowed_runtimes.includes(rt.id),
-                  ).map((rt) => (
+                  {availableRuntimes.map((rt) => (
                     <option key={rt.id} value={rt.id}>
                       {rt.label}
                     </option>
@@ -1303,7 +1341,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
       {/* Database Wizard Drawer */}
       <Drawer
         open={activeDrawer === 'databases'}
-        onClose={() => setActiveDrawer(null)}
+        onClose={closeDrawer}
         title="Database Wizard"
         description={`All databases and database users are automatically prefixed with ${account.username}_ for strict tenant isolation.`}
         widthClassName="max-w-2xl"
@@ -1319,7 +1357,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
                 </label>
                 <select
                   id="db-engine"
-                  value={dbEngine}
+                  value={effectiveDbEngine}
                   onChange={(e) => setDbEngine(e.target.value as 'postgres' | 'mysql' | 'mariadb')}
                   className="mt-1 w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 text-sm"
                 >
@@ -1390,7 +1428,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
                 </label>
                 <select
                   id="dbu-engine"
-                  value={dbUserEngine}
+                  value={effectiveDbUserEngine}
                   onChange={(e) =>
                     setDbUserEngine(e.target.value as 'postgres' | 'mysql' | 'mariadb')
                   }
@@ -1529,7 +1567,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
       {/* Valkey ACL Drawer */}
       <Drawer
         open={activeDrawer === 'valkey'}
-        onClose={() => setActiveDrawer(null)}
+        onClose={closeDrawer}
         title="Valkey Cache ACL"
         description={`Dedicated per-user Valkey ACL scoped strictly to ${account.username}:* keys.`}
       >
@@ -1556,7 +1594,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
       {/* Jailed File Manager Drawer */}
       <Drawer
         open={activeDrawer === 'files'}
-        onClose={() => setActiveDrawer(null)}
+        onClose={closeDrawer}
         title="File Manager"
         description={`Confined strictly to ${account.home_dir}`}
         widthClassName="max-w-2xl"
@@ -1654,7 +1692,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
       {/* FTP Accounts Drawer */}
       <Drawer
         open={activeDrawer === 'ftp'}
-        onClose={() => setActiveDrawer(null)}
+        onClose={closeDrawer}
         title="FTP Accounts"
         description={`Create FTP logins scoped under ${account.home_dir}`}
       >
@@ -1747,7 +1785,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
       {/* Cron Jobs Drawer */}
       <Drawer
         open={activeDrawer === 'cron'}
-        onClose={() => setActiveDrawer(null)}
+        onClose={closeDrawer}
         title="Cron Jobs"
         description="Scheduled tasks executed strictly inside your hoist-cage namespace."
       >
@@ -1825,7 +1863,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
       {/* Backups Drawer */}
       <Drawer
         open={activeDrawer === 'backups'}
-        onClose={() => setActiveDrawer(null)}
+        onClose={closeDrawer}
         title="Account Backups"
         description="HKDF-AAD encrypted account snapshots with portable decrypted downloads."
       >
@@ -1900,7 +1938,7 @@ export function CPanelDashboardPage({ initialDrawer = null }: CPanelDashboardPag
       {/* Terminal (Jailed SSH) Drawer */}
       <Drawer
         open={activeDrawer === 'terminal'}
-        onClose={() => setActiveDrawer(null)}
+        onClose={closeDrawer}
         title="Terminal (Jailed SSH)"
         description="Your shell executes inside hoist-cage with virtualized /etc/passwd and private /tmp."
       >

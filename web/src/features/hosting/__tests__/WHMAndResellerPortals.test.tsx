@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { App } from '../../../App';
@@ -798,5 +798,247 @@ describe('WHM Root & Reseller Portals + Sticky SSO Impersonation Flow', () => {
     await waitFor(() => {
       expect(window.location.pathname).toBe('/cpanel');
     });
+  });
+
+  it('Editing a reseller preserves allowed_node_ids, nameservers, and white-label branding in PUT payload', async () => {
+    const user = userEvent.setup();
+    const brandedReseller: Reseller = {
+      ...acmeReseller,
+      allowed_node_ids: ['node-eu-1', 'node-us-2'],
+      nameservers: ['ns1.acme.example', 'ns2.acme.example'],
+      branding: {
+        company_name: 'Acme Hosting',
+        logo_url: 'https://cdn.acme.example/logo.svg',
+        support_url: 'https://support.acme.example',
+        suspended_html: '<h1>Suspended by Acme</h1>',
+        bandwidth_exceeded_html: '<h1>509 Bandwidth</h1>',
+        custom_css: '.brand { color: navy; }',
+      },
+    };
+    let putBody: Record<string, unknown> | null = null;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+
+        if (url === '/api/v1/whm/resellers' && method === 'GET') {
+          return jsonResponse({ items: [brandedReseller] });
+        }
+        if (url === '/api/v1/whm/acl-lists' && method === 'GET') {
+          return jsonResponse({ items: [defaultACLList] });
+        }
+        if (url === '/api/v1/whm/packages' && method === 'GET') {
+          return jsonResponse({ items: [starterPackage] });
+        }
+        if (url === '/api/v1/nodes' && method === 'GET') {
+          return jsonResponse({ nodes: [] });
+        }
+        if (url === `/api/v1/whm/resellers/${brandedReseller.id}` && method === 'PUT') {
+          putBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return jsonResponse({ ...brandedReseller, max_accounts: 50 });
+        }
+        return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+      }),
+    );
+
+    renderWithProviders(<ResellerCenterPage onNavigatePath={vi.fn()} />);
+
+    expect(await screen.findByText('Acme Hosting')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^edit$/i }));
+    const dialog = await screen.findByRole('dialog', { name: /edit reseller/i });
+
+    const maxAcctsInput = within(dialog).getByLabelText(/max accounts/i);
+    await user.clear(maxAcctsInput);
+    await user.type(maxAcctsInput, '50');
+    await user.click(within(dialog).getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(putBody).not.toBeNull();
+    });
+    expect(putBody).toMatchObject({
+      max_accounts: 50,
+      allowed_node_ids: ['node-eu-1', 'node-us-2'],
+      nameservers: ['ns1.acme.example', 'ns2.acme.example'],
+      branding: {
+        company_name: 'Acme Hosting',
+        logo_url: 'https://cdn.acme.example/logo.svg',
+        support_url: 'https://support.acme.example',
+        suspended_html: '<h1>Suspended by Acme</h1>',
+        bandwidth_exceeded_html: '<h1>509 Bandwidth</h1>',
+        custom_css: '.brand { color: navy; }',
+      },
+    });
+  });
+
+  it('isolates end_user and reseller personas from legacy enterprise routes, queries, and Command Palette (Ctrl+K)', async () => {
+    const requestedUrls: string[] = [];
+    const endUserSession: SessionResponse = {
+      user_id: 'usr-alice',
+      email: 'alice@alicebrand.com',
+      username: 'alice',
+      persona: 'end_user',
+      auth_method: 'session',
+      session_id: 'sess-alice',
+      csrf_token: 'csrf-alice',
+      expires_at: '2027-01-02T00:00:00Z',
+    };
+
+    const resellerSession: SessionResponse = {
+      user_id: 'usr-acme',
+      email: 'owner@acme.example',
+      username: 'acme',
+      persona: 'reseller',
+      auth_method: 'session',
+      session_id: 'sess-acme',
+      csrf_token: 'csrf-acme',
+      expires_at: '2027-01-02T00:00:00Z',
+    };
+
+    let activeSession: SessionResponse = endUserSession;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        requestedUrls.push(url);
+        if (url === '/api/v1/auth/session') return jsonResponse(activeSession);
+        if (url === '/api/v1/cpanel/account') {
+          return jsonResponse({
+            ...aliceAccount,
+            usage: {
+              account_id: 'acct-alice',
+              fs_disk_bytes: 0,
+              db_disk_bytes: 0,
+              backup_disk_bytes: 0,
+              inodes_used: 0,
+              bandwidth_month: '2027-01',
+              bandwidth_bytes: 0,
+              over_disk_quota: false,
+              measured_at: '2027-01-01T00:00:00Z',
+            },
+            domains: [],
+            gate: {
+              account_id: 'acct-alice',
+              username: 'alice',
+              linux_uid: 2001,
+              node_id: 'node-1',
+              package_id: 'pkg-acme-starter',
+              is_reseller_self: false,
+              status: 'active',
+              suspended_by: '',
+              limits: {
+                disk_quota_mb: 5120,
+                bandwidth_quota_mb: 51200,
+                max_inodes: 250000,
+                cpu_millicores: 1000,
+                memory_mb: 1024,
+                io_mbps: 50,
+                max_processes: 64,
+                max_addon_domains: 3,
+                max_subdomains: 10,
+                max_parked_domains: 2,
+                max_databases: 5,
+                max_db_connections: 25,
+                max_ftp_accounts: 5,
+                max_cron_jobs: 10,
+                shell_access: 'disabled',
+                allowed_runtimes: ['static', 'php'],
+              },
+              features: defaultFeatureList.features,
+            },
+          });
+        }
+        if (url === '/api/v1/cpanel/usage') {
+          return jsonResponse({
+            account_id: 'acct-alice',
+            username: 'alice',
+            status: 'active',
+            suspended_by: '',
+            usage: {
+              account_id: 'acct-alice',
+              fs_disk_bytes: 0,
+              db_disk_bytes: 0,
+              backup_disk_bytes: 0,
+              inodes_used: 0,
+              bandwidth_month: '2027-01',
+              bandwidth_bytes: 0,
+              over_disk_quota: false,
+              measured_at: '2027-01-01T00:00:00Z',
+            },
+            limits: {
+              disk_quota_mb: 5120,
+              bandwidth_quota_mb: 51200,
+              max_inodes: 250000,
+              cpu_millicores: 1000,
+              memory_mb: 1024,
+              io_mbps: 50,
+              max_processes: 64,
+              max_addon_domains: 3,
+              max_subdomains: 10,
+              max_parked_domains: 2,
+              max_databases: 5,
+              max_db_connections: 25,
+              max_ftp_accounts: 5,
+              max_cron_jobs: 10,
+              shell_access: 'disabled',
+              allowed_runtimes: ['static', 'php'],
+            },
+            addon_domains_used: 0,
+            subdomains_used: 0,
+            aliases_used: 0,
+            databases_used: 0,
+            ftp_accounts_used: 0,
+            cron_jobs_used: 0,
+          });
+        }
+        if (url === '/api/v1/cpanel/domains') return jsonResponse({ items: [] });
+        if (url === '/api/v1/reseller/overview') {
+          return jsonResponse({
+            reseller: acmeReseller,
+            allocated: { accounts: 0, disk_mb: 0, bandwidth_mb: 0, databases: 0 },
+            measured: { accounts: 0, disk_mb: 0, bandwidth_mb: 0, databases: 0 },
+            active_accounts: 0,
+            suspended_accounts: 0,
+          });
+        }
+        if (url === '/api/v1/ui/manifest') return jsonResponse({ addons: [] });
+        return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+      }),
+    );
+
+    // 1. end_user landing on "/" redirects to "/cpanel" without firing enterprise dashboard queries
+    const r1 = render(<App queryClient={createQueryClient()} initialPath="/" />);
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/cpanel');
+    });
+    expect(await screen.findByRole('heading', { name: /cpanel workspace/i })).toBeInTheDocument();
+
+    // Command Palette button is hidden and Ctrl+K does NOT open Command Palette
+    expect(screen.queryByRole('button', { name: /open command palette/i })).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Command Palette' })).not.toBeInTheDocument();
+    r1.unmount();
+
+    // 2. reseller navigating directly to legacy "/apps" redirects to "/reseller" with no /api/v1/apps calls
+    activeSession = resellerSession;
+    const r2 = render(<App queryClient={createQueryClient()} initialPath="/apps" />);
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/reseller');
+    });
+    expect(await screen.findByRole('heading', { name: /reseller portal/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /open command palette/i })).not.toBeInTheDocument();
+    r2.unmount();
+
+    // No legacy enterprise API calls were ever issued for either hosting persona
+    const forbiddenEnterpriseCalls = requestedUrls.filter(
+      (u) =>
+        u.startsWith('/api/v1/apps') ||
+        u.startsWith('/api/v1/nodes') ||
+        u.startsWith('/api/v1/alerts') ||
+        u.startsWith('/api/v1/zones'),
+    );
+    expect(forbiddenEnterpriseCalls).toEqual([]);
   });
 });

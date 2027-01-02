@@ -271,7 +271,10 @@ export function ResellerCenterPage({ onNavigatePath }: ResellerCenterPageProps) 
       max_databases: Number(form.maxDatabases),
       overselling_disk: form.oversellingDisk,
       overselling_bandwidth: form.oversellingBandwidth,
+      allowed_node_ids: editing.allowed_node_ids ?? [],
       allowed_runtimes: form.allowedRuntimes,
+      nameservers: editing.nameservers ?? [],
+      branding: editing.branding ?? {},
     };
     updateMutation.mutate({ id: editing.id, req });
   };
