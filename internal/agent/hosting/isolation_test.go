@@ -94,6 +94,12 @@ func newTestManager(t *testing.T, runner ops.CommandRunner) (*Manager, string) {
 	mgr.CageRoot = filepath.Join(root, "var", "lib", "hosting-panel", "cages")
 	mgr.BackupRoot = filepath.Join(root, "var", "lib", "hosting-panel", "account-backups")
 	mgr.SystemdDir = filepath.Join(root, "etc", "systemd", "system")
+	mgr.NginxConfDir = filepath.Join(root, "etc", "nginx", "conf.d")
+	mgr.NginxStagingDir = filepath.Join(root, "var", "lib", "hosting-panel", "nginx-staging")
+	mgr.SuspendedPageDir = filepath.Join(root, "var", "lib", "hosting-panel", "suspended-pages")
+	mgr.PHPFPMRoot = filepath.Join(root, "etc", "php")
+	mgr.SecretsRoot = filepath.Join(root, "etc", "platform", "hosting-secrets")
+	mgr.HtpasswdRoot = filepath.Join(root, "etc", "platform", "hosting-htpasswd")
 	mgr.FirewallRulesPath = filepath.Join(root, "etc", "nftables.d", "hoist-user-isolation.nft")
 	mgr.PasswdPath = passwdFile
 	mgr.GroupPath = groupFile

@@ -29,6 +29,12 @@ const (
 	DefaultBackupRoot        = "/var/lib/hosting-panel/account-backups"
 	DefaultSystemdDir        = "/etc/systemd/system"
 	DefaultNginxConfDir      = "/etc/nginx/conf.d"
+	DefaultNginxStagingDir   = "/var/lib/hosting-panel/nginx-staging"
+	DefaultSuspendedPageDir  = "/var/lib/hosting-panel/suspended-pages"
+	DefaultPHPFPMRoot        = "/etc/php"
+	DefaultPHPFPMBinaryDir   = "/usr/sbin"
+	DefaultSecretsRoot       = "/etc/platform/hosting-secrets"
+	DefaultHtpasswdRoot      = "/etc/platform/hosting-htpasswd"
 	DefaultFirewallRulesPath = "/etc/nftables.d/hoist-user-isolation.nft"
 	DefaultPasswdPath        = "/etc/passwd"
 	DefaultGroupPath         = "/etc/group"
@@ -126,6 +132,13 @@ type Manager struct {
 	BackupRoot        string
 	SystemdDir        string
 	NginxConfDir      string
+	NginxStagingDir   string
+	SuspendedPageDir  string
+	PHPFPMRoot        string
+	PHPFPMBinaryDir   string
+	SecretsRoot       string
+	HtpasswdRoot      string
+	ACMEChallengeRoot string
 	FirewallRulesPath string
 	PasswdPath        string
 	GroupPath         string
@@ -154,6 +167,7 @@ type Manager struct {
 	SetquotaBinary  string
 	RepquotaBinary  string
 	SystemctlBinary string
+	NginxBinary     string
 	BwrapBinary     string
 	NftBinary       string
 	HoistCageBinary string
@@ -180,6 +194,12 @@ func NewManager(runner ops.CommandRunner) *Manager {
 		BackupRoot:        DefaultBackupRoot,
 		SystemdDir:        DefaultSystemdDir,
 		NginxConfDir:      DefaultNginxConfDir,
+		NginxStagingDir:   DefaultNginxStagingDir,
+		SuspendedPageDir:  DefaultSuspendedPageDir,
+		PHPFPMRoot:        DefaultPHPFPMRoot,
+		PHPFPMBinaryDir:   DefaultPHPFPMBinaryDir,
+		SecretsRoot:       DefaultSecretsRoot,
+		HtpasswdRoot:      DefaultHtpasswdRoot,
 		FirewallRulesPath: DefaultFirewallRulesPath,
 		PasswdPath:        DefaultPasswdPath,
 		GroupPath:         DefaultGroupPath,
@@ -199,6 +219,7 @@ func NewManager(runner ops.CommandRunner) *Manager {
 		SetquotaBinary:    "setquota",
 		RepquotaBinary:    "repquota",
 		SystemctlBinary:   "systemctl",
+		NginxBinary:       "nginx",
 		BwrapBinary:       "bwrap",
 		NftBinary:         "nft",
 		HoistCageBinary:   DefaultHoistCageBinary,
@@ -296,6 +317,55 @@ func (m *Manager) systemdDir() string {
 		return filepath.Clean(m.SystemdDir)
 	}
 	return DefaultSystemdDir
+}
+
+func (m *Manager) nginxConfDir() string {
+	if strings.TrimSpace(m.NginxConfDir) != "" {
+		return filepath.Clean(m.NginxConfDir)
+	}
+	return DefaultNginxConfDir
+}
+
+func (m *Manager) nginxStagingDir() string {
+	if strings.TrimSpace(m.NginxStagingDir) != "" {
+		return filepath.Clean(m.NginxStagingDir)
+	}
+	return DefaultNginxStagingDir
+}
+
+func (m *Manager) suspendedPageDir() string {
+	if strings.TrimSpace(m.SuspendedPageDir) != "" {
+		return filepath.Clean(m.SuspendedPageDir)
+	}
+	return DefaultSuspendedPageDir
+}
+
+func (m *Manager) phpFPMRoot() string {
+	if strings.TrimSpace(m.PHPFPMRoot) != "" {
+		return filepath.Clean(m.PHPFPMRoot)
+	}
+	return DefaultPHPFPMRoot
+}
+
+func (m *Manager) phpFPMBinaryDir() string {
+	if strings.TrimSpace(m.PHPFPMBinaryDir) != "" {
+		return filepath.Clean(m.PHPFPMBinaryDir)
+	}
+	return DefaultPHPFPMBinaryDir
+}
+
+func (m *Manager) secretsRoot() string {
+	if strings.TrimSpace(m.SecretsRoot) != "" {
+		return filepath.Clean(m.SecretsRoot)
+	}
+	return DefaultSecretsRoot
+}
+
+func (m *Manager) htpasswdRoot() string {
+	if strings.TrimSpace(m.HtpasswdRoot) != "" {
+		return filepath.Clean(m.HtpasswdRoot)
+	}
+	return DefaultHtpasswdRoot
 }
 
 func (m *Manager) passwdPath() string {
@@ -729,12 +799,20 @@ func (m *Manager) UpdateHostingUserLimits(ctx context.Context, req *agentv1.Upda
 		}
 	}
 
-	if len(req.GetPhpVersions()) > 0 && m.UpdatePHPPoolsHook != nil {
-		pools, err := m.UpdatePHPPoolsHook(ctx, req)
-		if err != nil {
-			return nil, err
+	if len(req.GetPhpVersions()) > 0 {
+		if m.UpdatePHPPoolsHook != nil {
+			pools, err := m.UpdatePHPPoolsHook(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+			resp.UpdatedPhpPools = pools
+		} else {
+			pools, err := m.updateUserPHPPoolsDefault(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+			resp.UpdatedPhpPools = pools
 		}
-		resp.UpdatedPhpPools = pools
 	}
 
 	return resp, nil
@@ -774,6 +852,12 @@ func (m *Manager) SetHostingUserSuspended(ctx context.Context, req *agentv1.SetH
 	if req.GetSuspended() {
 		if m.SuspendVhostsHook != nil {
 			updated, err := m.SuspendVhostsHook(ctx, req)
+			if err != nil {
+				return nil, err
+			}
+			resp.VhostsUpdated = updated
+		} else {
+			updated, err := m.suspendUserVhostsDefault(ctx, req)
 			if err != nil {
 				return nil, err
 			}
@@ -834,6 +918,12 @@ func (m *Manager) SetHostingUserSuspended(ctx context.Context, req *agentv1.SetH
 			return nil, err
 		}
 		resp.VhostsUpdated = updated
+	} else {
+		updated, err := m.suspendUserVhostsDefault(ctx, req)
+		if err != nil {
+			return nil, err
+		}
+		resp.VhostsUpdated = updated
 	}
 
 	return resp, nil
@@ -863,6 +953,13 @@ func (m *Manager) TerminateHostingUser(ctx context.Context, req *agentv1.Termina
 			return nil, err
 		}
 		resp.VhostsRemoved = removed
+	} else {
+		removedVhosts, removedUnits, err := m.removeUserVhostsAndRuntimesDefault(ctx, username, req.GetDomains())
+		if err != nil {
+			return nil, err
+		}
+		resp.VhostsRemoved = removedVhosts
+		resp.UnitsRemoved += removedUnits
 	}
 
 	// Stop and remove user slice unit.
