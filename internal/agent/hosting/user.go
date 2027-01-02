@@ -156,6 +156,13 @@ type Manager struct {
 	// Fallback disk usage accounting when kernel usrquota is absent.
 	SoftQuota *linux.SoftQuotaEnforcer
 
+	// Database, tenant Valkey ACL, and ProFTPD sub-account configuration.
+	DBConfig                ops.DatabaseConfig
+	ValkeyAdminUser         string
+	ValkeyAdminPassword     string
+	ValkeyAdminPasswordFile string
+	ProFTPDAuthUserFile     string
+
 	// Binary overrides (default to standard PATH names).
 	UseraddBinary   string
 	GroupaddBinary  string
@@ -208,8 +215,10 @@ func NewManager(runner ops.CommandRunner) *Manager {
 		WebGroupName:      DefaultWebGroupName,
 		WebGID:            -1,
 		DefaultNginxUID:   DefaultNginxUID,
-		SoftQuota:         linux.NewSoftQuotaEnforcer(nil),
-		UseraddBinary:     "useradd",
+		SoftQuota:               linux.NewSoftQuotaEnforcer(nil),
+		ValkeyAdminPasswordFile: DefaultValkeyAdminPasswordFile,
+		ProFTPDAuthUserFile:     DefaultProFTPDAuthUserFile,
+		UseraddBinary:           "useradd",
 		GroupaddBinary:    "groupadd",
 		UsermodBinary:     "usermod",
 		UserdelBinary:     "userdel",
@@ -1043,12 +1052,20 @@ func (m *Manager) TerminateHostingUser(ctx context.Context, req *agentv1.Termina
 		}
 	}
 
-	if req.GetDropValkeyAcl() && m.DropValkeyACLHook != nil {
-		removed, err := m.DropValkeyACLHook(ctx, username)
-		if err != nil {
-			return nil, err
+	if req.GetDropValkeyAcl() {
+		if m.DropValkeyACLHook != nil {
+			removed, err := m.DropValkeyACLHook(ctx, username)
+			if err != nil {
+				return nil, err
+			}
+			resp.ValkeyAclRemoved = removed
+		} else {
+			removed, err := m.dropValkeyACLDefault(ctx, username)
+			if err != nil {
+				return nil, err
+			}
+			resp.ValkeyAclRemoved = removed
 		}
-		resp.ValkeyAclRemoved = removed
 	}
 
 	resp.Terminated = true

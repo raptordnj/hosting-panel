@@ -169,13 +169,18 @@ func WithIDGenerator(fn func() string) ServiceOption {
 // Service implements cPanel/WHM Reseller, Package, Feature List, Account, and Domain domain logic,
 // quota/overselling enforcement, WHM ACLs, suspension cascade, and Two-Tier cache invalidation.
 type Service struct {
-	repo          Repository
-	txRunner      TxRunner
-	cache         HostingCache
-	identity      IdentityGateway
-	reservedHosts []string
-	now           func() time.Time
-	newID         func() string
+	repo           Repository
+	resRepo        ResourceRepository
+	txRunner       TxRunner
+	cache          HostingCache
+	identity       IdentityGateway
+	agentGW        ResourceAgentGateway
+	backupStreamGW BackupStreamGateway
+	fileMgrGW      UserFileManagerGateway
+	masterKEK      []byte
+	reservedHosts  []string
+	now            func() time.Time
+	newID          func() string
 }
 
 // NewService constructs a hosting Service backed by repo and txRunner.
@@ -191,6 +196,9 @@ func NewService(repo Repository, txRunner TxRunner, opts ...ServiceOption) *Serv
 		txRunner: txRunner,
 		now:      func() time.Time { return time.Now().UTC() },
 		newID:    newUUIDv4,
+	}
+	if rr, ok := repo.(ResourceRepository); ok {
+		s.resRepo = rr
 	}
 	for _, opt := range opts {
 		if opt != nil {

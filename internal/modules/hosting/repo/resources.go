@@ -11,82 +11,25 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// --- End-User Resource Persistence DTOs ---
+// --- End-User Resource Persistence DTOs (type-aliased to hosting domain models) ---
 
 // HostingDatabase represents a user-scoped database (<username>_*) in hosting_databases.
-type HostingDatabase struct {
-	ID              string    `json:"id"`
-	AccountID       string    `json:"account_id"`
-	AccountUsername string    `json:"account_username"`
-	Engine          string    `json:"engine"`
-	DBName          string    `json:"db_name"`
-	SizeBytes       int64     `json:"size_bytes"`
-	CreatedAt       time.Time `json:"created_at"`
-}
+type HostingDatabase = hosting.UserDatabase
 
 // HostingDBUser represents a user-scoped database role (<username>_*) in hosting_db_users.
-type HostingDBUser struct {
-	ID                 string    `json:"id"`
-	AccountID          string    `json:"account_id"`
-	AccountUsername    string    `json:"account_username"`
-	Engine             string    `json:"engine"`
-	DBUsername         string    `json:"db_username"`
-	PasswordCiphertext []byte    `json:"password_ciphertext"`
-	MaxConnections     int       `json:"max_connections"`
-	CreatedAt          time.Time `json:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"`
-}
+type HostingDBUser = hosting.UserDBUser
 
 // HostingDBPrivilege represents a database-to-user grant in hosting_db_privileges.
-type HostingDBPrivilege struct {
-	DatabaseID string    `json:"database_id"`
-	DBUserID   string    `json:"db_user_id"`
-	Privileges []string  `json:"privileges"`
-	GrantedAt  time.Time `json:"granted_at"`
-}
+type HostingDBPrivilege = hosting.UserDBPrivilege
 
 // HostingFTPAccount represents a chrooted virtual FTP sub-account in hosting_ftp_accounts.
-type HostingFTPAccount struct {
-	ID           string    `json:"id"`
-	AccountID    string    `json:"account_id"`
-	Login        string    `json:"login"`
-	HomeRelpath  string    `json:"home_relpath"`
-	PasswordHash string    `json:"password_hash"`
-	QuotaMB      int       `json:"quota_mb"`
-	Status       string    `json:"status"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-}
+type HostingFTPAccount = hosting.FTPAccount
 
 // HostingCronJob represents a user-scoped scheduled command in hosting_cron_jobs.
-type HostingCronJob struct {
-	ID             string     `json:"id"`
-	AccountID      string     `json:"account_id"`
-	Name           string     `json:"name"`
-	Schedule       string     `json:"schedule"`
-	CommandArgv    []string   `json:"command_argv"`
-	Enabled        bool       `json:"enabled"`
-	LastRunAt      *time.Time `json:"last_run_at,omitempty"`
-	LastExitCode   *int       `json:"last_exit_code,omitempty"`
-	LastOutputTail string     `json:"last_output_tail"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
-}
+type HostingCronJob = hosting.UserCronJob
 
 // HostingAccountBackup represents a user-scoped backup archive in hosting_account_backups.
-type HostingAccountBackup struct {
-	ID           string     `json:"id"`
-	AccountID    string     `json:"account_id"`
-	TargetID     *string    `json:"target_id,omitempty"`
-	Kind         string     `json:"kind"`
-	Status       string     `json:"status"`
-	StoragePath  string     `json:"storage_path"`
-	SizeBytes    int64      `json:"size_bytes"`
-	SHA256       string     `json:"sha256"`
-	ErrorMessage string     `json:"error_message"`
-	CreatedAt    time.Time  `json:"created_at"`
-	CompletedAt  *time.Time `json:"completed_at,omitempty"`
-}
+type HostingAccountBackup = hosting.AccountBackup
 
 // --- hosting_databases ---
 

@@ -23,9 +23,10 @@ type pgTxCtxKey struct{}
 // Compile-time checks ensuring PostgresRepository satisfies both hosting.Repository
 // and hosting.TxRunner, and PostgresTxRunner satisfies hosting.TxRunner.
 var (
-	_ hosting.Repository = (*PostgresRepository)(nil)
-	_ hosting.TxRunner   = (*PostgresRepository)(nil)
-	_ hosting.TxRunner   = (*PostgresTxRunner)(nil)
+	_ hosting.Repository         = (*PostgresRepository)(nil)
+	_ hosting.ResourceRepository = (*PostgresRepository)(nil)
+	_ hosting.TxRunner           = (*PostgresRepository)(nil)
+	_ hosting.TxRunner           = (*PostgresTxRunner)(nil)
 )
 
 type dbQuerier interface {

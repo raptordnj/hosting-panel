@@ -320,12 +320,20 @@ func (m *Manager) MeasureHostingUsage(ctx context.Context, req *agentv1.MeasureH
 		}
 
 		var dbBytes int64
-		if req.GetIncludeDatabases() && m.MeasureDBUsageHook != nil {
-			b, dbErr := m.MeasureDBUsageHook(ctx, username)
-			if dbErr != nil {
-				return nil, dbErr
+		if req.GetIncludeDatabases() {
+			if m.MeasureDBUsageHook != nil {
+				b, dbErr := m.MeasureDBUsageHook(ctx, username)
+				if dbErr != nil {
+					return nil, dbErr
+				}
+				dbBytes = b
+			} else {
+				b, dbErr := m.measureUserDatabaseUsageDefault(ctx, username)
+				if dbErr != nil {
+					return nil, dbErr
+				}
+				dbBytes = b
 			}
-			dbBytes = b
 		}
 
 		var bwBytes int64

@@ -741,6 +741,7 @@ func (m *Manager) removeUserRuntimeUnits(ctx context.Context, username string) (
 	}
 
 	appPrefix := "hoist-uapp-" + username + "-"
+	cronPrefix := "hoist-ucron-" + username + "-"
 	phpSuffix := "-" + username + ".service"
 	for _, entry := range entries {
 		if entry.IsDir() {
@@ -748,8 +749,9 @@ func (m *Manager) removeUserRuntimeUnits(ctx context.Context, username string) (
 		}
 		name := entry.Name()
 		isUserApp := strings.HasPrefix(name, appPrefix) && strings.HasSuffix(name, ".service")
+		isUserCron := strings.HasPrefix(name, cronPrefix) && (strings.HasSuffix(name, ".service") || strings.HasSuffix(name, ".timer"))
 		isUserPHP := strings.HasPrefix(name, "hoist-php-") && strings.HasSuffix(name, phpSuffix)
-		if !isUserApp && !isUserPHP {
+		if !isUserApp && !isUserCron && !isUserPHP {
 			continue
 		}
 		if _, err := m.runner().Run(ctx, ops.CommandSpec{
