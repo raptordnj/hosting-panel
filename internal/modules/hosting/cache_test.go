@@ -1,0 +1,372 @@
+package hosting
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os/exec"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/hosting-panel/hosting-panel/internal/platform/cache"
+	"github.com/redis/go-redis/v9"
+)
+
+func startEphemeralCacheValkey(t *testing.T) *redis.Client {
+	t.Helper()
+
+	bin, err := exec.LookPath("valkey-server")
+	if err != nil {
+		t.Fatalf("valkey-server is required for hosting cache tests: %v", err)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("allocate free port: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	dir := t.TempDir()
+	cmd := exec.Command(
+		bin,
+		"--bind", "127.0.0.1",
+		"--port", strconv.Itoa(port),
+		"--maxmemory-policy", "allkeys-lru",
+		"--save", "",
+		"--appendonly", "no",
+		"--dir", dir,
+		"--loglevel", "warning",
+	)
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start valkey-server: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	client := redis.NewClient(&redis.Options{Addr: addr})
+	t.Cleanup(func() { _ = client.Close() })
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		err := client.Ping(ctx).Err()
+		cancel()
+		if err == nil {
+			return client
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatalf("valkey-server on %s did not become ready in time", addr)
+	return nil
+}
+
+func TestCacheKeysFollowVersionedCPanelSchema(t *testing.T) {
+	if got := AccountGateCacheKey("acct_1"); got != "cpanel:acct:v1:acct_1" {
+		t.Fatalf("AccountGateCacheKey = %q", got)
+	}
+	if got := ResellerCacheKey("res_1"); got != "cpanel:reseller:v1:res_1" {
+		t.Fatalf("ResellerCacheKey = %q", got)
+	}
+	if got := DomainOwnerCacheKey("Shop.Co.UK"); got != "cpanel:domain-owner:v1:shop.co.uk" {
+		t.Fatalf("DomainOwnerCacheKey = %q", got)
+	}
+	resID := "res_1"
+	if got := PackagesByOwnerCacheKey(&resID); got != "cpanel:pkgs:v1:owner:res_1" {
+		t.Fatalf("PackagesByOwnerCacheKey(res) = %q", got)
+	}
+	if got := PackagesByOwnerCacheKey(nil); got != "cpanel:pkgs:v1:owner:__root__" {
+		t.Fatalf("PackagesByOwnerCacheKey(nil) = %q", got)
+	}
+	if got := FeatureListsByOwnerCacheKey(&resID); got != "cpanel:features:v1:owner:res_1" {
+		t.Fatalf("FeatureListsByOwnerCacheKey(res) = %q", got)
+	}
+}
+
+func TestAccountGateTwoTierCacheZeroRepoCallsOnHitAndL1ColdL2WarmTagEviction(t *testing.T) {
+	valkey := startEphemeralCacheValkey(t)
+	ctx := context.Background()
+
+	l1a := cache.NewTwoTierCache(valkey, cache.Options{MaxEntries: 1024, InstanceID: "replica-a"})
+	l1b := cache.NewTwoTierCache(valkey, cache.Options{MaxEntries: 1024, InstanceID: "replica-b"})
+	invA := cache.NewRedisInvalidator(l1a, valkey)
+
+	cacheA := NewTwoTierHostingCache(l1a)
+	cacheB := NewTwoTierHostingCache(l1b)
+
+	resID := "res_acme"
+	var loaderCalls atomic.Int32
+	currentVersion := atomic.Int32{}
+	currentVersion.Store(1)
+
+	loader := func(context.Context) (EffectiveAccountGate, bool, error) {
+		loaderCalls.Add(1)
+		v := currentVersion.Load()
+		return EffectiveAccountGate{
+			AccountID:       "acct_alice",
+			Username:        "alice",
+			LinuxUID:        2001,
+			NodeID:          "node_1",
+			OwnerResellerID: &resID,
+			PackageID:       "pkg_starter",
+			Status:          AccountStatusActive,
+			Limits: PackageLimits{
+				DiskQuotaMB:      1024 * int64(v),
+				BandwidthQuotaMB: 10_000,
+				AllowedRuntimes:  []string{RuntimeStatic, RuntimePHP},
+			},
+			Features: FeatureMap{
+				FeatureDomains:     true,
+				FeatureSSHTerminal: v == 1,
+			},
+		}, true, nil
+	}
+
+	// 1. Cold load populates L1 + L2.
+	gate1, found, err := cacheA.GetOrLoadAccountGate(ctx, "acct_alice", loader)
+	if err != nil || !found {
+		t.Fatalf("cold load failed: found=%v err=%v", found, err)
+	}
+	if gate1.Limits.DiskQuotaMB != 1024 || !gate1.Features[FeatureSSHTerminal] {
+		t.Fatalf("unexpected gate1: %+v", gate1)
+	}
+	if got := loaderCalls.Load(); got != 1 {
+		t.Fatalf("expected 1 loader call, got %d", got)
+	}
+
+	// 2. Repeat read on Replica A hits L1 (0 loader calls).
+	gate2, found, err := cacheA.GetOrLoadAccountGate(ctx, "acct_alice", loader)
+	if err != nil || !found || gate2.Limits.DiskQuotaMB != 1024 {
+		t.Fatalf("L1 hit failed: found=%v err=%v gate=%+v", found, err, gate2)
+	}
+	if got := loaderCalls.Load(); got != 1 {
+		t.Fatalf("expected 0 extra loader calls on L1 hit, got total %d", got)
+	}
+
+	// 3. Mutating returned gate map/slice MUST NOT corrupt cached L1 snapshot (zero-copy immutability).
+	gate2.Features[FeatureSSHTerminal] = false
+	gate2.Limits.AllowedRuntimes[0] = "tampered"
+	gate2Again, _, err := cacheA.GetOrLoadAccountGate(ctx, "acct_alice", loader)
+	if err != nil {
+		t.Fatalf("re-read after caller mutation failed: %v", err)
+	}
+	if !gate2Again.Features[FeatureSSHTerminal] || gate2Again.Limits.AllowedRuntimes[0] != RuntimeStatic {
+		t.Fatalf("caller mutation leaked into L1 cache: %+v", gate2Again)
+	}
+
+	// 4. Cold L1 on Replica B hits warm L2 (0 loader calls).
+	gateB, found, err := cacheB.GetOrLoadAccountGate(ctx, "acct_alice", loader)
+	if err != nil || !found || gateB.Limits.DiskQuotaMB != 1024 {
+		t.Fatalf("L2 hit on replica B failed: found=%v err=%v gate=%+v", found, err, gateB)
+	}
+	if got := loaderCalls.Load(); got != 1 {
+		t.Fatalf("expected 0 loader calls on L1-cold/L2-warm hit, got total %d", got)
+	}
+
+	// 5. Evict by package tag cpanel:pkg:pkg_starter while Replica B has cold L1 and warm L2.
+	l1b.FlushLocal()
+	currentVersion.Store(2)
+	if err := invA.Evict(ctx, nil, []string{PackageTag("pkg_starter")}); err != nil {
+		t.Fatalf("Evict(pkg tag) failed: %v", err)
+	}
+	gateAfterPkgEvict, found, err := cacheB.GetOrLoadAccountGate(ctx, "acct_alice", loader)
+	if err != nil || !found {
+		t.Fatalf("reload after pkg tag eviction failed: found=%v err=%v", found, err)
+	}
+	if gateAfterPkgEvict.Limits.DiskQuotaMB != 2048 || gateAfterPkgEvict.Features[FeatureSSHTerminal] {
+		t.Fatalf("expected refreshed v2 gate after pkg tag eviction, got %+v", gateAfterPkgEvict)
+	}
+	if got := loaderCalls.Load(); got != 2 {
+		t.Fatalf("expected loaderCalls=2 after pkg tag eviction, got %d", got)
+	}
+
+	// 6. Evict by master disabled feature tag cpanel:features:disabled on L1-cold/L2-warm replica.
+	l1b.FlushLocal()
+	currentVersion.Store(3)
+	if err := invA.Evict(ctx, nil, []string{RootDisabledFeaturesTag}); err != nil {
+		t.Fatalf("Evict(disabled features tag) failed: %v", err)
+	}
+	gateAfterFeatureEvict, found, err := cacheB.GetOrLoadAccountGate(ctx, "acct_alice", loader)
+	if err != nil || !found {
+		t.Fatalf("reload after disabled features tag eviction failed: found=%v err=%v", found, err)
+	}
+	if gateAfterFeatureEvict.Limits.DiskQuotaMB != 3072 {
+		t.Fatalf("expected refreshed v3 gate after cpanel:features:disabled eviction, got %+v", gateAfterFeatureEvict)
+	}
+	if got := loaderCalls.Load(); got != 3 {
+		t.Fatalf("expected loaderCalls=3 after cpanel:features:disabled eviction, got %d", got)
+	}
+
+	// 7. Verify L1-cold/L2-warm promotion preserves dynamic tags on Replica B's L1 for DeleteLocal.
+	l1b.FlushLocal()
+	_, found, err = cacheB.GetOrLoadAccountGate(ctx, "acct_alice", loader) // promotes from L2 -> L1
+	if err != nil || !found {
+		t.Fatalf("L2->L1 promotion failed: found=%v err=%v", found, err)
+	}
+	if got := loaderCalls.Load(); got != 3 {
+		t.Fatalf("expected 0 loader calls on L2->L1 promotion, got %d", got)
+	}
+	l1b.DeleteLocal(nil, []string{PackageTag("pkg_starter")})
+	// Evict L2 too via valkey Del to confirm L1 entry was genuinely dropped by PackageTag.
+	if err := valkey.Del(ctx, AccountGateCacheKey("acct_alice")).Err(); err != nil {
+		t.Fatalf("del L2: %v", err)
+	}
+	currentVersion.Store(4)
+	gateAfterLocalTagEvict, found, err := cacheB.GetOrLoadAccountGate(ctx, "acct_alice", loader)
+	if err != nil || !found || gateAfterLocalTagEvict.Limits.DiskQuotaMB != 4096 {
+		t.Fatalf("expected L1 tag eviction to drop promoted entry, got found=%v err=%v gate=%+v", found, err, gateAfterLocalTagEvict)
+	}
+}
+
+func TestAccountGateNegativeCachingAndSingleFlight(t *testing.T) {
+	valkey := startEphemeralCacheValkey(t)
+	ctx := context.Background()
+
+	l1 := cache.NewTwoTierCache(valkey, cache.Options{MaxEntries: 1024})
+	hc := NewTwoTierHostingCache(l1)
+
+	var missLoads atomic.Int32
+	missLoader := func(context.Context) (EffectiveAccountGate, bool, error) {
+		missLoads.Add(1)
+		return EffectiveAccountGate{}, false, nil
+	}
+
+	for i := 0; i < 5; i++ {
+		_, found, err := hc.GetOrLoadAccountGate(ctx, "acct_missing", missLoader)
+		if err != nil {
+			t.Fatalf("negative lookup %d failed: %v", i, err)
+		}
+		if found {
+			t.Fatalf("negative lookup %d unexpectedly found account", i)
+		}
+	}
+	if got := missLoads.Load(); got != 1 {
+		t.Fatalf("expected CachedBox negative caching to execute loader once, got %d", got)
+	}
+
+	// Verify SingleFlight coalesces 16 concurrent misses on the same missing/present account.
+	var sfLoads atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	slowLoader := func(context.Context) (EffectiveAccountGate, bool, error) {
+		sfLoads.Add(1)
+		once.Do(func() { close(started) })
+		<-release
+		return EffectiveAccountGate{
+			AccountID: "acct_sf",
+			Username:  "sfuser",
+			PackageID: "pkg_1",
+			Status:    AccountStatusActive,
+		}, true, nil
+	}
+
+	const workers = 16
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			g, ok, err := hc.GetOrLoadAccountGate(ctx, "acct_sf", slowLoader)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if !ok || g.Username != "sfuser" {
+				errs <- fmt.Errorf("unexpected gate: ok=%v gate=%+v", ok, g)
+			}
+		}()
+	}
+
+	<-started
+	time.Sleep(25 * time.Millisecond)
+	close(release)
+	wg.Wait()
+	close(errs)
+
+	for err := range errs {
+		t.Fatalf("concurrent worker error: %v", err)
+	}
+	if got := sfLoads.Load(); got != 1 {
+		t.Fatalf("expected SingleFlight to coalesce %d concurrent misses into 1 load, got %d", workers, got)
+	}
+}
+
+func TestResellerDomainOwnerAndCatalogTwoTierCaching(t *testing.T) {
+	valkey := startEphemeralCacheValkey(t)
+	ctx := context.Background()
+
+	l1 := cache.NewTwoTierCache(valkey, cache.Options{MaxEntries: 1024})
+	inv := cache.NewRedisInvalidator(l1, valkey)
+	hc := NewTwoTierHostingCache(l1)
+
+	// 1. Reseller cache + immutability + tag eviction.
+	var resLoads atomic.Int32
+	r, ok, err := hc.GetOrLoadReseller(ctx, "res_1", func(context.Context) (Reseller, bool, error) {
+		resLoads.Add(1)
+		return Reseller{
+			ID:              "res_1",
+			Username:        "acme",
+			ACL:             DefaultResellerACL(),
+			AllowedRuntimes: []string{RuntimeStatic, RuntimePHP},
+		}, true, nil
+	})
+	if err != nil || !ok {
+		t.Fatalf("GetOrLoadReseller failed: ok=%v err=%v", ok, err)
+	}
+	r.ACL[ACLAddPkgShell] = true
+	r.AllowedRuntimes[0] = "tampered"
+
+	r2, ok, err := hc.GetOrLoadReseller(ctx, "res_1", func(context.Context) (Reseller, bool, error) {
+		resLoads.Add(1)
+		return Reseller{}, false, nil
+	})
+	if err != nil || !ok || r2.ACL[ACLAddPkgShell] || r2.AllowedRuntimes[0] != RuntimeStatic {
+		t.Fatalf("reseller cache hit or immutability broken: %+v", r2)
+	}
+	if resLoads.Load() != 1 {
+		t.Fatalf("expected 1 reseller load, got %d", resLoads.Load())
+	}
+	if err := inv.Evict(ctx, nil, []string{ResellerTag("res_1")}); err != nil {
+		t.Fatalf("evict reseller tag: %v", err)
+	}
+	_, _, _ = hc.GetOrLoadReseller(ctx, "res_1", func(context.Context) (Reseller, bool, error) {
+		resLoads.Add(1)
+		return Reseller{ID: "res_1", Username: "acme"}, true, nil
+	})
+	if resLoads.Load() != 2 {
+		t.Fatalf("expected reload after reseller tag eviction, got %d", resLoads.Load())
+	}
+
+	// 2. Domain owner cache + negative caching + eviction.
+	var domLoads atomic.Int32
+	for i := 0; i < 3; i++ {
+		_, found, err := hc.GetOrLoadDomainOwner(ctx, "unclaimed.com", func(context.Context) (ClaimedRootDomain, bool, error) {
+			domLoads.Add(1)
+			return ClaimedRootDomain{}, false, nil
+		})
+		if err != nil || found {
+			t.Fatalf("expected cached miss for unclaimed.com, got found=%v err=%v", found, err)
+		}
+	}
+	if domLoads.Load() != 1 {
+		t.Fatalf("expected 1 load for negative-cached domain owner, got %d", domLoads.Load())
+	}
+	if err := inv.Evict(ctx, []string{DomainOwnerCacheKey("unclaimed.com")}, []string{DomainOwnerTag("unclaimed.com")}); err != nil {
+		t.Fatalf("evict domain owner: %v", err)
+	}
+	claim, found, err := hc.GetOrLoadDomainOwner(ctx, "unclaimed.com", func(context.Context) (ClaimedRootDomain, bool, error) {
+		domLoads.Add(1)
+		return ClaimedRootDomain{ETLDPlusOne: "unclaimed.com", AccountID: "acct_1"}, true, nil
+	})
+	if err != nil || !found || claim.AccountID != "acct_1" {
+		t.Fatalf("expected reloaded claim after eviction, got %+v found=%v err=%v", claim, found, err)
+	}
+}

@@ -1,0 +1,372 @@
+package hosting
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/hosting-panel/hosting-panel/internal/platform/cache"
+)
+
+// Two-Tier Cache TTLs and tags strictly following Spec §6.
+const (
+	AccountGateL1TTL = 30 * time.Second
+	AccountGateL2TTL = 15 * time.Minute
+
+	ResellerL1TTL = 60 * time.Second
+	ResellerL2TTL = 30 * time.Minute
+
+	CatalogL1TTL = 30 * time.Second
+	CatalogL2TTL = 15 * time.Minute
+
+	DomainOwnerL1TTL = 30 * time.Second
+	DomainOwnerL2TTL = 15 * time.Minute
+
+	NegativeMissTTL = 30 * time.Second
+
+	// RootDisabledFeaturesTag invalidates every cached EffectiveAccountGate whenever Root's
+	// master 'disabled' feature list changes.
+	RootDisabledFeaturesTag = "cpanel:features:disabled"
+
+	rootOwnerCacheSegment = "__root__"
+)
+
+// AccountGateCacheKey returns the versioned Two-Tier cache key for an account's effective gate.
+func AccountGateCacheKey(accountID string) string {
+	return "cpanel:acct:v1:" + strings.TrimSpace(accountID)
+}
+
+// ResellerCacheKey returns the versioned Two-Tier cache key for a reseller profile/ACL/branding.
+func ResellerCacheKey(resellerID string) string {
+	return "cpanel:reseller:v1:" + strings.TrimSpace(resellerID)
+}
+
+// DomainOwnerCacheKey returns the versioned Two-Tier cache key for a claimed eTLD+1 root domain.
+func DomainOwnerCacheKey(etld string) string {
+	return "cpanel:domain-owner:v1:" + strings.ToLower(strings.TrimSpace(etld))
+}
+
+// PackagesByOwnerCacheKey returns the versioned Two-Tier cache key for packages owned by ownerResellerID.
+func PackagesByOwnerCacheKey(ownerResellerID *string) string {
+	return "cpanel:pkgs:v1:owner:" + OwnerCacheSegment(ownerResellerID)
+}
+
+// FeatureListsByOwnerCacheKey returns the versioned Two-Tier cache key for feature lists owned by ownerResellerID.
+func FeatureListsByOwnerCacheKey(ownerResellerID *string) string {
+	return "cpanel:features:v1:owner:" + OwnerCacheSegment(ownerResellerID)
+}
+
+// OwnerCacheSegment converts a nullable owner_reseller_id into a deterministic cache key segment.
+func OwnerCacheSegment(ownerResellerID *string) string {
+	if ownerResellerID == nil || strings.TrimSpace(*ownerResellerID) == "" {
+		return rootOwnerCacheSegment
+	}
+	return strings.TrimSpace(*ownerResellerID)
+}
+
+// AccountTag returns the invalidation tag for a single hosting account.
+func AccountTag(accountID string) string {
+	return "cpanel:acct:" + strings.TrimSpace(accountID)
+}
+
+// ResellerTag returns the invalidation tag for a reseller and all its child account gates.
+func ResellerTag(resellerID string) string {
+	id := strings.TrimSpace(resellerID)
+	if id == "" {
+		id = rootOwnerCacheSegment
+	}
+	return "cpanel:reseller:" + id
+}
+
+// PackageTag returns the invalidation tag for a hosting package and all accounts using it.
+func PackageTag(packageID string) string {
+	return "cpanel:pkg:" + strings.TrimSpace(packageID)
+}
+
+// DomainOwnerTag returns the invalidation tag for a claimed eTLD+1 root domain.
+func DomainOwnerTag(etld string) string {
+	return "cpanel:domain-owner:" + strings.ToLower(strings.TrimSpace(etld))
+}
+
+// OwnerPackagesTag returns the invalidation tag for an owner's package catalog.
+func OwnerPackagesTag(ownerResellerID *string) string {
+	return "cpanel:pkgs:owner:" + OwnerCacheSegment(ownerResellerID)
+}
+
+// OwnerFeatureListsTag returns the invalidation tag for an owner's feature list catalog.
+func OwnerFeatureListsTag(ownerResellerID *string) string {
+	return "cpanel:features:owner:" + OwnerCacheSegment(ownerResellerID)
+}
+
+// AccountGateTags computes the complete invalidation tag set for an EffectiveAccountGate.
+func AccountGateTags(gate EffectiveAccountGate) []string {
+	resTag := ResellerTag(rootOwnerCacheSegment)
+	if gate.OwnerResellerID != nil && strings.TrimSpace(*gate.OwnerResellerID) != "" {
+		resTag = ResellerTag(*gate.OwnerResellerID)
+	}
+	tags := []string{
+		AccountTag(gate.AccountID),
+		resTag,
+		RootDisabledFeaturesTag,
+	}
+	if strings.TrimSpace(gate.PackageID) != "" {
+		tags = append(tags, PackageTag(gate.PackageID))
+	}
+	return tags
+}
+
+// HostingCache defines the Two-Tier caching interface consumed by hosting.Service.
+type HostingCache interface {
+	GetOrLoadAccountGate(ctx context.Context, accountID string, loader func(context.Context) (EffectiveAccountGate, bool, error)) (EffectiveAccountGate, bool, error)
+	GetOrLoadReseller(ctx context.Context, resellerID string, loader func(context.Context) (Reseller, bool, error)) (Reseller, bool, error)
+	GetOrLoadDomainOwner(ctx context.Context, etld string, loader func(context.Context) (ClaimedRootDomain, bool, error)) (ClaimedRootDomain, bool, error)
+	GetOrLoadPackagesByOwner(ctx context.Context, ownerResellerID *string, loader func(context.Context) ([]Package, bool, error)) ([]Package, bool, error)
+	GetOrLoadFeatureListsByOwner(ctx context.Context, ownerResellerID *string, loader func(context.Context) ([]FeatureList, bool, error)) ([]FeatureList, bool, error)
+}
+
+// TwoTierHostingCache implements HostingCache over platform/cache.TwoTierCache with
+// per-instance 128-stripe SingleFlight, CachedBox negative caching, dynamic tag preservation
+// across L1-cold/L2-warm promotions, and deep Clone() immutability on read and write.
+type TwoTierHostingCache struct {
+	tc *cache.TwoTierCache
+	sf cache.SingleFlightCache // instance-scoped (never process-global static)
+}
+
+// Compile-time check that *TwoTierHostingCache satisfies HostingCache.
+var _ HostingCache = (*TwoTierHostingCache)(nil)
+
+// NewTwoTierHostingCache wraps tc with cPanel/WHM versioned key/tag helpers and deep cloning.
+func NewTwoTierHostingCache(tc *cache.TwoTierCache) *TwoTierHostingCache {
+	if tc == nil {
+		return nil
+	}
+	return &TwoTierHostingCache{tc: tc}
+}
+
+// GetOrLoadAccountGate resolves EffectiveAccountGate from L1/L2 under cpanel:acct:v1:{accountId}.
+// Dynamic tags (cpanel:acct:{id}, cpanel:reseller:{rid}, cpanel:pkg:{pid}, cpanel:features:disabled)
+// are attached atomically on L1+L2 population AND re-indexed into L1 upon L1-cold/L2-warm promotion.
+func (h *TwoTierHostingCache) GetOrLoadAccountGate(
+	ctx context.Context,
+	accountID string,
+	loader func(context.Context) (EffectiveAccountGate, bool, error),
+) (EffectiveAccountGate, bool, error) {
+	key := AccountGateCacheKey(accountID)
+	baseOpts := cache.EntryOptions{
+		L1TTL:   AccountGateL1TTL,
+		L2TTL:   AccountGateL2TTL,
+		MissTTL: NegativeMissTTL,
+		Tags:    []string{AccountTag(accountID), RootDisabledFeaturesTag},
+	}
+
+	// Lock-free probe of L1 (zero-copy) and L2.
+	l2Before := h.tc.Stats().L2Hits
+	box, hit, err := cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, baseOpts)
+	if err != nil {
+		return EffectiveAccountGate{}, false, err
+	}
+	if hit {
+		if box.Found && h.tc.Stats().L2Hits > l2Before {
+			// L1-cold/L2-warm promotion: re-index L1 locally with complete dynamic tags
+			// (including PackageTag and ResellerTag) without hitting DB or L2 again.
+			h.reindexAccountGateLocal(ctx, key, box.Value)
+		}
+		if !box.Found {
+			return EffectiveAccountGate{}, false, nil
+		}
+		return box.Value.Clone(), true, nil
+	}
+
+	// Coalesce concurrent misses per key under an instance-scoped 128-stripe SingleFlight lock.
+	unlock := h.sf.Lock(key)
+	defer unlock()
+
+	// Double-check L1/L2 after acquiring the stripe lock.
+	l2Before = h.tc.Stats().L2Hits
+	box, hit, err = cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, baseOpts)
+	if err != nil {
+		return EffectiveAccountGate{}, false, err
+	}
+	if hit {
+		if box.Found && h.tc.Stats().L2Hits > l2Before {
+			h.reindexAccountGateLocal(ctx, key, box.Value)
+		}
+		if !box.Found {
+			return EffectiveAccountGate{}, false, nil
+		}
+		return box.Value.Clone(), true, nil
+	}
+
+	val, found, err := loader(ctx)
+	if err != nil {
+		return EffectiveAccountGate{}, false, err
+	}
+
+	var stored EffectiveAccountGate
+	tags := baseOpts.Tags
+	if found {
+		stored = val.Clone()
+		tags = AccountGateTags(stored)
+	}
+
+	fullOpts := cache.EntryOptions{
+		L1TTL:   AccountGateL1TTL,
+		L2TTL:   AccountGateL2TTL,
+		MissTTL: NegativeMissTTL,
+		Tags:    tags,
+	}
+
+	written, err := cache.GetOrLoad(ctx, h.tc, key, fullOpts, func(context.Context) (EffectiveAccountGate, bool, error) {
+		return stored, found, nil
+	})
+	if err != nil {
+		return EffectiveAccountGate{}, false, err
+	}
+	if !written.Found {
+		return EffectiveAccountGate{}, false, nil
+	}
+	return written.Value.Clone(), true, nil
+}
+
+func (h *TwoTierHostingCache) reindexAccountGateLocal(ctx context.Context, key string, gate EffectiveAccountGate) {
+	snapshot := gate.Clone()
+	h.tc.DeleteLocal([]string{key}, nil)
+	_, _ = cache.GetOrLoad(ctx, h.tc, key, cache.EntryOptions{
+		L1TTL:     AccountGateL1TTL,
+		MissTTL:   NegativeMissTTL,
+		DisableL2: true,
+		Tags:      AccountGateTags(snapshot),
+	}, func(context.Context) (EffectiveAccountGate, bool, error) {
+		return snapshot, true, nil
+	})
+}
+
+// GetOrLoadReseller caches Reseller snapshots under cpanel:reseller:v1:{resellerId}.
+func (h *TwoTierHostingCache) GetOrLoadReseller(
+	ctx context.Context,
+	resellerID string,
+	loader func(context.Context) (Reseller, bool, error),
+) (Reseller, bool, error) {
+	key := ResellerCacheKey(resellerID)
+	opts := cache.EntryOptions{
+		L1TTL:   ResellerL1TTL,
+		L2TTL:   ResellerL2TTL,
+		MissTTL: NegativeMissTTL,
+		Tags:    []string{ResellerTag(resellerID)},
+	}
+	box, err := cache.GetOrLoad(ctx, h.tc, key, opts, func(loadCtx context.Context) (Reseller, bool, error) {
+		v, ok, err := loader(loadCtx)
+		if err != nil || !ok {
+			return Reseller{}, ok, err
+		}
+		return v.Clone(), true, nil
+	})
+	if err != nil || !box.Found {
+		return Reseller{}, false, err
+	}
+	return box.Value.Clone(), true, nil
+}
+
+// GetOrLoadDomainOwner caches ClaimedRootDomain lookups under cpanel:domain-owner:v1:{etld}.
+func (h *TwoTierHostingCache) GetOrLoadDomainOwner(
+	ctx context.Context,
+	etld string,
+	loader func(context.Context) (ClaimedRootDomain, bool, error),
+) (ClaimedRootDomain, bool, error) {
+	key := DomainOwnerCacheKey(etld)
+	opts := cache.EntryOptions{
+		L1TTL:   DomainOwnerL1TTL,
+		L2TTL:   DomainOwnerL2TTL,
+		MissTTL: NegativeMissTTL,
+		Tags:    []string{DomainOwnerTag(etld)},
+	}
+	box, err := cache.GetOrLoad(ctx, h.tc, key, opts, loader)
+	if err != nil || !box.Found {
+		return ClaimedRootDomain{}, false, err
+	}
+	return box.Value, true, nil
+}
+
+// GetOrLoadPackagesByOwner caches an owner's package list under cpanel:pkgs:v1:owner:{ownerKey}.
+func (h *TwoTierHostingCache) GetOrLoadPackagesByOwner(
+	ctx context.Context,
+	ownerResellerID *string,
+	loader func(context.Context) ([]Package, bool, error),
+) ([]Package, bool, error) {
+	key := PackagesByOwnerCacheKey(ownerResellerID)
+	tags := []string{OwnerPackagesTag(ownerResellerID)}
+	if ownerResellerID != nil && strings.TrimSpace(*ownerResellerID) != "" {
+		tags = append(tags, ResellerTag(*ownerResellerID))
+	}
+	opts := cache.EntryOptions{
+		L1TTL:   CatalogL1TTL,
+		L2TTL:   CatalogL2TTL,
+		MissTTL: NegativeMissTTL,
+		Tags:    tags,
+	}
+	box, err := cache.GetOrLoad(ctx, h.tc, key, opts, func(loadCtx context.Context) ([]Package, bool, error) {
+		items, ok, err := loader(loadCtx)
+		if err != nil || !ok {
+			return nil, ok, err
+		}
+		return clonePackages(items), true, nil
+	})
+	if err != nil || !box.Found {
+		return nil, false, err
+	}
+	return clonePackages(box.Value), true, nil
+}
+
+// GetOrLoadFeatureListsByOwner caches an owner's feature lists under cpanel:features:v1:owner:{ownerKey}.
+func (h *TwoTierHostingCache) GetOrLoadFeatureListsByOwner(
+	ctx context.Context,
+	ownerResellerID *string,
+	loader func(context.Context) ([]FeatureList, bool, error),
+) ([]FeatureList, bool, error) {
+	key := FeatureListsByOwnerCacheKey(ownerResellerID)
+	tags := []string{OwnerFeatureListsTag(ownerResellerID)}
+	if ownerResellerID == nil || strings.TrimSpace(*ownerResellerID) == "" {
+		tags = append(tags, RootDisabledFeaturesTag)
+	} else {
+		tags = append(tags, ResellerTag(*ownerResellerID))
+	}
+	opts := cache.EntryOptions{
+		L1TTL:   CatalogL1TTL,
+		L2TTL:   CatalogL2TTL,
+		MissTTL: NegativeMissTTL,
+		Tags:    tags,
+	}
+	box, err := cache.GetOrLoad(ctx, h.tc, key, opts, func(loadCtx context.Context) ([]FeatureList, bool, error) {
+		items, ok, err := loader(loadCtx)
+		if err != nil || !ok {
+			return nil, ok, err
+		}
+		return cloneFeatureLists(items), true, nil
+	})
+	if err != nil || !box.Found {
+		return nil, false, err
+	}
+	return cloneFeatureLists(box.Value), true, nil
+}
+
+func clonePackages(in []Package) []Package {
+	if in == nil {
+		return nil
+	}
+	out := make([]Package, len(in))
+	for i := range in {
+		out[i] = in[i].Clone()
+	}
+	return out
+}
+
+func cloneFeatureLists(in []FeatureList) []FeatureList {
+	if in == nil {
+		return nil
+	}
+	out := make([]FeatureList, len(in))
+	for i := range in {
+		out[i] = in[i].Clone()
+	}
+	return out
+}
