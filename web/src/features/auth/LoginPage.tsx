@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
+import { KeyRound, Lock, ShieldCheck, UserRound } from 'lucide-react';
 import { ApiError, api } from '../../lib/api';
 import { queryKeys, useApiMutation } from '../../lib/queryClient';
-import type { LoginRequest } from '../../lib/types';
+import type { LoginRequest, LoginResponse } from '../../lib/types';
 import { HoistLogoMark } from '../../components/BrandLogo';
 import { ErrorBanner } from '../../components/ErrorBanner';
 import { ThemeToggle } from '../../components/ui';
 
 export interface LoginPageProps {
-  onLoginSuccess?: () => void;
+  onLoginSuccess?: (res: LoginResponse) => void;
 }
 
 type LoginPayload = LoginRequest & { totp_code?: string };
@@ -22,7 +22,7 @@ function isTwoFactorChallengeError(err: unknown): boolean {
 }
 
 export function LoginPage({ onLoginSuccess }: LoginPageProps) {
-  const [email, setEmail] = useState('');
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [showTwoFactor, setShowTwoFactor] = useState(false);
@@ -32,8 +32,8 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
   const loginMutation = useApiMutation({
     mutationFn: (payload: LoginPayload) => api.auth.login(payload),
     invalidateKeys: [queryKeys.auth.session],
-    onSuccess: () => {
-      onLoginSuccess?.();
+    onSuccess: (res) => {
+      onLoginSuccess?.(res);
     },
     onError: (err, variables) => {
       if (isTwoFactorChallengeError(err)) {
@@ -52,11 +52,16 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password) return;
+    const trimmed = identifier.trim();
+    if (!trimmed || !password) return;
     if (showTwoFactor && !totpCode.trim()) return;
 
+    const identityField = trimmed.includes('@')
+      ? { email: trimmed }
+      : { identifier: trimmed };
+
     const payload: LoginPayload = {
-      email: email.trim(),
+      ...identityField,
       password,
       ...(totpCode.trim() ? { totp_code: totpCode.trim() } : {}),
     };
@@ -70,7 +75,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
 
   const canSubmit =
     !loginMutation.isPending &&
-    Boolean(email.trim()) &&
+    Boolean(identifier.trim()) &&
     Boolean(password) &&
     (!showTwoFactor || Boolean(totpCode.trim()));
 
@@ -114,29 +119,29 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
               htmlFor="login-email"
               className="block text-xs font-medium text-[var(--hp-text)]"
             >
-              Email Address
+              Username or Email
             </label>
             <div className="relative">
-              <Mail
+              <UserRound
                 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--hp-text-muted)]"
                 aria-hidden="true"
               />
               <input
                 id="login-email"
-                name="email"
-                type="email"
-                autoComplete="email"
+                name="identifier"
+                type="text"
+                autoComplete="username"
                 required
-                value={email}
+                value={identifier}
                 onChange={(e) => {
-                  setEmail(e.target.value);
+                  setIdentifier(e.target.value);
                   if (showTwoFactor) {
                     setShowTwoFactor(false);
                     setTwoFactorPrompted(false);
                     setTotpCode('');
                   }
                 }}
-                placeholder="admin@example.com"
+                placeholder="username or admin@example.com"
                 className="w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] py-2.5 pl-10 pr-3.5 text-sm text-[var(--hp-text-strong)] placeholder:text-[var(--hp-text-muted)] transition-colors focus:border-[var(--hp-accent)] focus:outline-none focus:ring-2 focus:ring-[var(--hp-ring)]"
               />
             </div>

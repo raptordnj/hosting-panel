@@ -155,6 +155,21 @@ export function isNoStorePath(rawPath: string): boolean {
     return true;
   }
 
+  // WHM / Reseller / cPanel strict no-store boundaries (SSO, live usage, credentials, .env, files, downloads)
+  if (
+    path === '/api/v1/reseller/overview' ||
+    path === '/api/v1/cpanel/usage' ||
+    path === '/api/v1/cpanel/valkey/rotate' ||
+    path === '/api/v1/cpanel/files' ||
+    path === '/api/v1/cpanel/files/content' ||
+    /^\/api\/v1\/whm\/(resellers|accounts)\/[^/]+\/sso$/.test(path) ||
+    /^\/api\/v1\/reseller\/accounts\/[^/]+\/(sso|password)$/.test(path) ||
+    /^\/api\/v1\/cpanel\/domains\/[^/]+\/env$/.test(path) ||
+    /^\/api\/v1\/cpanel\/backups\/[^/]+\/download$/.test(path)
+  ) {
+    return true;
+  }
+
   return false;
 }
 

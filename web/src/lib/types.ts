@@ -20,10 +20,14 @@ export interface ItemsResponse<T> {
 // ============================================================================
 
 export type UserStatus = 'active' | 'disabled';
+export type Persona = 'root_admin' | 'reseller' | 'end_user' | 'zone_user';
 
 export interface User {
   id: string;
   email: string;
+  username?: string;
+  persona?: Persona;
+  owner_reseller_id?: string | null;
   display_name: string;
   status: UserStatus;
   created_at: string;
@@ -31,12 +35,16 @@ export interface User {
 }
 
 export interface LoginRequest {
-  email: string;
+  identifier?: string;
+  email?: string;
   password: string;
+  totp_code?: string;
 }
 
 export interface LoginResponse {
   user: User;
+  username?: string;
+  persona?: Persona;
   session_id: string;
   csrf_token: string;
   expires_at: string;
@@ -47,6 +55,12 @@ export type AuthMethod = 'session' | 'bearer';
 export interface SessionResponse {
   user_id: string;
   email: string;
+  username?: string;
+  persona?: Persona;
+  owner_reseller_id?: string;
+  impersonator_user_id?: string;
+  impersonated_reseller_id?: string;
+  impersonated_account_id?: string;
   auth_method: AuthMethod;
   token_scopes?: string[];
   session_id?: string;

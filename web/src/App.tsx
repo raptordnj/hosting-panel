@@ -25,7 +25,10 @@ import {
   type SiteDeckTabId,
 } from './features/apps/siteTabs';
 import type { ModuleRouteKind } from './features/modules/ModuleWorkspacePage';
-import type { SessionResponse } from './lib/types';
+import type { CPanelDrawerId } from './features/cpanel/CPanelDashboardPage';
+import type { WHMPackagesTab } from './features/whm/WHMPackagesAndFeaturesPage';
+import type { ResellerPackagesTab } from './features/reseller/ResellerPackagesPage';
+import type { LoginResponse, SessionResponse } from './lib/types';
 
 // Lazy-load heavier route workspaces so the initial JS bundle stays lean and fast.
 const AppDetailPage = lazy(() =>
@@ -78,6 +81,46 @@ const AddonPageView = lazy(() =>
     default: m.AddonPageView,
   })),
 );
+const ResellerCenterPage = lazy(() =>
+  import('./features/whm/ResellerCenterPage').then((m) => ({
+    default: m.ResellerCenterPage,
+  })),
+);
+const WHMAccountsPage = lazy(() =>
+  import('./features/whm/WHMAccountsPage').then((m) => ({
+    default: m.WHMAccountsPage,
+  })),
+);
+const WHMPackagesAndFeaturesPage = lazy(() =>
+  import('./features/whm/WHMPackagesAndFeaturesPage').then((m) => ({
+    default: m.WHMPackagesAndFeaturesPage,
+  })),
+);
+const ResellerPortalPage = lazy(() =>
+  import('./features/reseller/ResellerPortalPage').then((m) => ({
+    default: m.ResellerPortalPage,
+  })),
+);
+const ResellerAccountsPage = lazy(() =>
+  import('./features/reseller/ResellerAccountsPage').then((m) => ({
+    default: m.ResellerAccountsPage,
+  })),
+);
+const ResellerPackagesPage = lazy(() =>
+  import('./features/reseller/ResellerPackagesPage').then((m) => ({
+    default: m.ResellerPackagesPage,
+  })),
+);
+const ResellerBrandingPage = lazy(() =>
+  import('./features/reseller/ResellerBrandingPage').then((m) => ({
+    default: m.ResellerBrandingPage,
+  })),
+);
+const CPanelDashboardPage = lazy(() =>
+  import('./features/cpanel/CPanelDashboardPage').then((m) => ({
+    default: m.CPanelDashboardPage,
+  })),
+);
 
 export type AppLocation =
   | { kind: 'dashboard' }
@@ -94,6 +137,14 @@ export type AppLocation =
   | { kind: 'addons' }
   | { kind: 'addon_view'; addonId: string; subPath?: string; search?: string }
   | { kind: 'module'; moduleKind: ModuleRouteKind; appId?: string }
+  | { kind: 'whm_resellers' }
+  | { kind: 'whm_accounts' }
+  | { kind: 'whm_packages'; tab: WHMPackagesTab }
+  | { kind: 'reseller_overview' }
+  | { kind: 'reseller_accounts'; createOpen?: boolean }
+  | { kind: 'reseller_packages'; tab: ResellerPackagesTab }
+  | { kind: 'reseller_branding' }
+  | { kind: 'cpanel'; drawer: CPanelDrawerId }
   | { kind: 'login' };
 
 const ROUTE_TO_PATH: Record<RouteId, string> = {
@@ -114,6 +165,20 @@ const ROUTE_TO_PATH: Record<RouteId, string> = {
   nodes: '/nodes',
   tenancy: '/tenancy',
   addons: '/addons',
+  whm_resellers: '/whm/resellers',
+  whm_accounts: '/whm/accounts',
+  whm_packages: '/whm/packages',
+  whm_features: '/whm/features',
+  whm_acl_lists: '/whm/acl-lists',
+  reseller_overview: '/reseller/overview',
+  reseller_accounts: '/reseller/accounts',
+  reseller_packages: '/reseller/packages',
+  reseller_branding: '/reseller/branding',
+  cpanel_home: '/cpanel',
+  cpanel_domains: '/cpanel/domains',
+  cpanel_databases: '/cpanel/databases',
+  cpanel_files: '/cpanel/files',
+  cpanel_backups: '/cpanel/backups',
 };
 
 const APP_MODULE_PATHS: Record<string, ModuleRouteKind> = {
@@ -181,6 +246,60 @@ export function parsePathname(rawPath: string): AppLocation {
   if (clean === '/addons' || clean === '/admin/addons') {
     return { kind: 'addons' };
   }
+  if (clean === '/whm' || clean === '/whm/resellers') {
+    return { kind: 'whm_resellers' };
+  }
+  if (clean === '/whm/accounts') {
+    return { kind: 'whm_accounts' };
+  }
+  if (clean === '/whm/packages') {
+    return { kind: 'whm_packages', tab: 'packages' };
+  }
+  if (clean === '/whm/features') {
+    return { kind: 'whm_packages', tab: 'features' };
+  }
+  if (clean === '/whm/acl-lists') {
+    return { kind: 'whm_packages', tab: 'acl-lists' };
+  }
+  if (clean === '/reseller' || clean === '/reseller/overview') {
+    return { kind: 'reseller_overview' };
+  }
+  if (clean === '/reseller/accounts') {
+    return { kind: 'reseller_accounts' };
+  }
+  if (clean === '/reseller/create-account') {
+    return { kind: 'reseller_accounts', createOpen: true };
+  }
+  if (clean === '/reseller/packages') {
+    return { kind: 'reseller_packages', tab: 'packages' };
+  }
+  if (clean === '/reseller/features') {
+    return { kind: 'reseller_packages', tab: 'features' };
+  }
+  if (clean === '/reseller/branding') {
+    return { kind: 'reseller_branding' };
+  }
+  if (clean === '/cpanel') {
+    return { kind: 'cpanel', drawer: null };
+  }
+  if (clean === '/cpanel/domains') {
+    return { kind: 'cpanel', drawer: 'domains' };
+  }
+  if (clean === '/cpanel/databases') {
+    return { kind: 'cpanel', drawer: 'databases' };
+  }
+  if (clean === '/cpanel/files') {
+    return { kind: 'cpanel', drawer: 'files' };
+  }
+  if (clean === '/cpanel/ftp') {
+    return { kind: 'cpanel', drawer: 'ftp' };
+  }
+  if (clean === '/cpanel/cron') {
+    return { kind: 'cpanel', drawer: 'cron' };
+  }
+  if (clean === '/cpanel/backups') {
+    return { kind: 'cpanel', drawer: 'backups' };
+  }
   if (clean.startsWith('/addons/')) {
     const rest = clean.slice('/addons/'.length);
     const slashIdx = rest.indexOf('/');
@@ -242,6 +361,34 @@ function locationToRouteId(loc: AppLocation): RouteId | null {
       return null;
     case 'module':
       return loc.moduleKind;
+    case 'whm_resellers':
+      return 'whm_resellers';
+    case 'whm_accounts':
+      return 'whm_accounts';
+    case 'whm_packages':
+      return loc.tab === 'features'
+        ? 'whm_features'
+        : loc.tab === 'acl-lists'
+          ? 'whm_acl_lists'
+          : 'whm_packages';
+    case 'reseller_overview':
+      return 'reseller_overview';
+    case 'reseller_accounts':
+      return 'reseller_accounts';
+    case 'reseller_packages':
+      return 'reseller_packages';
+    case 'reseller_branding':
+      return 'reseller_branding';
+    case 'cpanel':
+      return loc.drawer === 'domains'
+        ? 'cpanel_domains'
+        : loc.drawer === 'databases'
+          ? 'cpanel_databases'
+          : loc.drawer === 'files' || loc.drawer === 'ftp'
+            ? 'cpanel_files'
+            : loc.drawer === 'backups' || loc.drawer === 'cron'
+              ? 'cpanel_backups'
+              : 'cpanel_home';
   }
 }
 
@@ -348,6 +495,90 @@ function SecurityRouteView({
   );
 }
 
+function PersonaAccessDenied({ title, detail }: { title: string; detail: string }) {
+  return (
+    <div
+      role="alert"
+      className="rounded-xl border border-amber-500/40 bg-amber-950/30 p-6 text-amber-100"
+    >
+      <div className="flex items-center gap-2 font-semibold text-amber-200">
+        <Shield className="h-5 w-5 text-amber-400" aria-hidden="true" />
+        <span>{title}</span>
+      </div>
+      <p className="mt-2 text-sm text-amber-200/85">{detail}</p>
+    </div>
+  );
+}
+
+function WHMRootRouteGate({
+  session,
+  children,
+}: {
+  session: SessionResponse;
+  children: ReactNode;
+}) {
+  if (session.impersonator_user_id) {
+    return (
+      <PersonaAccessDenied
+        title="WHM Root Access Restricted During SSO"
+        detail="Exit the active impersonation session before accessing WHM Root controls."
+      />
+    );
+  }
+  if (session.persona && session.persona !== 'root_admin') {
+    return (
+      <PersonaAccessDenied
+        title="WHM Root Access Required"
+        detail="This view is restricted to WHM Root Administrators."
+      />
+    );
+  }
+  return <AdminRouteGate>{children}</AdminRouteGate>;
+}
+
+function ResellerRouteGate({
+  session,
+  children,
+}: {
+  session: SessionResponse;
+  children: ReactNode;
+}) {
+  const allowed =
+    session.persona === 'reseller' ||
+    (Boolean(session.impersonated_reseller_id) && !session.impersonated_account_id);
+  if (!allowed) {
+    return (
+      <PersonaAccessDenied
+        title="Reseller Portal Access Required"
+        detail="Sign in as a WHM Reseller or launch Reseller SSO from WHM Root to access this portal."
+      />
+    );
+  }
+  return <>{children}</>;
+}
+
+function CPanelRouteGate({
+  session,
+  children,
+}: {
+  session: SessionResponse;
+  children: ReactNode;
+}) {
+  const allowed =
+    session.persona === 'end_user' ||
+    session.persona === 'reseller' ||
+    Boolean(session.impersonated_account_id);
+  if (!allowed) {
+    return (
+      <PersonaAccessDenied
+        title="cPanel Account Access Required"
+        detail="Sign in as a hosting account user or launch cPanel SSO from WHM / Reseller Portal."
+      />
+    );
+  }
+  return <>{children}</>;
+}
+
 function AuthenticatedShell({
   session,
   location,
@@ -357,6 +588,21 @@ function AuthenticatedShell({
   location: AppLocation;
   navigateToPath: (path: string) => void;
 }) {
+  const isEndUserPersona =
+    session.persona === 'end_user' || Boolean(session.impersonated_account_id);
+  const isResellerPersona = !isEndUserPersona && session.persona === 'reseller';
+  const isHostingPersona = isEndUserPersona || isResellerPersona;
+
+  // Automatically direct hosting personas from root/dashboard onto their persona home
+  useEffect(() => {
+    if (location.kind !== 'dashboard') return;
+    if (isEndUserPersona) {
+      navigateToPath('/cpanel');
+    } else if (isResellerPersona) {
+      navigateToPath('/reseller');
+    }
+  }, [location.kind, isEndUserPersona, isResellerPersona, navigateToPath]);
+
   const activeRoute = locationToRouteId(location);
   const activePath = locationToActivePath(location);
   const breadcrumbs = locationToBreadcrumbs(location);
@@ -382,7 +628,12 @@ function AuthenticatedShell({
   );
 
   return (
-    <ScopeProvider userId={session.user_id} initialBindings={session.role_bindings}>
+    <ScopeProvider
+      userId={session.user_id}
+      initialBindings={isHostingPersona ? [] : session.role_bindings}
+      initialZones={isHostingPersona ? [] : undefined}
+      initialSubzones={isHostingPersona ? [] : undefined}
+    >
       <ExtensionRegistryProvider>
         <Layout
           session={session}
@@ -496,6 +747,75 @@ function AuthenticatedShell({
                 onNavigatePath={navigateToPath}
               />
             )}
+
+            {location.kind === 'whm_resellers' && (
+              <WHMRootRouteGate session={session}>
+                <ResellerCenterPage onNavigatePath={navigateToPath} />
+              </WHMRootRouteGate>
+            )}
+
+            {location.kind === 'whm_accounts' && (
+              <WHMRootRouteGate session={session}>
+                <WHMAccountsPage onNavigatePath={navigateToPath} />
+              </WHMRootRouteGate>
+            )}
+
+            {location.kind === 'whm_packages' && (
+              <WHMRootRouteGate session={session}>
+                <WHMPackagesAndFeaturesPage
+                  initialTab={location.tab}
+                  onTabChange={(nextTab) => {
+                    const nextPath =
+                      nextTab === 'features'
+                        ? '/whm/features'
+                        : nextTab === 'acl-lists'
+                          ? '/whm/acl-lists'
+                          : '/whm/packages';
+                    navigateToPath(nextPath);
+                  }}
+                />
+              </WHMRootRouteGate>
+            )}
+
+            {location.kind === 'reseller_overview' && (
+              <ResellerRouteGate session={session}>
+                <ResellerPortalPage onNavigatePath={navigateToPath} />
+              </ResellerRouteGate>
+            )}
+
+            {location.kind === 'reseller_accounts' && (
+              <ResellerRouteGate session={session}>
+                <ResellerAccountsPage
+                  initialCreateOpen={location.createOpen}
+                  onNavigatePath={navigateToPath}
+                />
+              </ResellerRouteGate>
+            )}
+
+            {location.kind === 'reseller_packages' && (
+              <ResellerRouteGate session={session}>
+                <ResellerPackagesPage
+                  initialTab={location.tab}
+                  onTabChange={(nextTab) =>
+                    navigateToPath(
+                      nextTab === 'features' ? '/reseller/features' : '/reseller/packages',
+                    )
+                  }
+                />
+              </ResellerRouteGate>
+            )}
+
+            {location.kind === 'reseller_branding' && (
+              <ResellerRouteGate session={session}>
+                <ResellerBrandingPage />
+              </ResellerRouteGate>
+            )}
+
+            {location.kind === 'cpanel' && (
+              <CPanelRouteGate session={session}>
+                <CPanelDashboardPage initialDrawer={location.drawer} />
+              </CPanelRouteGate>
+            )}
           </Suspense>
         </Layout>
       </ExtensionRegistryProvider>
@@ -544,8 +864,15 @@ export function App({ queryClient: providedClient, initialRoute, initialPath }: 
         <QueryClientProvider client={queryClient}>
           {location.kind === 'login' ? (
             <LoginPage
-              onLoginSuccess={() => {
-                navigateToPath('/dashboard');
+              onLoginSuccess={(loginRes: LoginResponse) => {
+                const persona = loginRes?.persona ?? loginRes?.user?.persona;
+                const landing =
+                  persona === 'reseller'
+                    ? '/reseller'
+                    : persona === 'end_user'
+                      ? '/cpanel'
+                      : '/dashboard';
+                navigateToPath(landing);
                 void queryClient.invalidateQueries({ queryKey: queryKeys.auth.session });
               }}
             />

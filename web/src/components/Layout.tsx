@@ -2,15 +2,23 @@ import { useEffect, useMemo, useState, type ComponentType, type ReactNode } from
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
+  Archive,
   Box,
+  Building2,
   ChevronDown,
   ChevronRight,
   Cog,
   Cpu,
+  Database,
+  FolderOpen,
+  Globe,
   HardDrive,
+  KeyRound,
+  Layers,
   LayoutDashboard,
   LogOut,
   Menu,
+  Palette,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
@@ -20,6 +28,8 @@ import {
   Server,
   Shield,
   ShieldCheck,
+  Sliders,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -38,6 +48,7 @@ import { HoistWordmark } from './BrandLogo';
 import { ScopeSwitcher } from './ScopeSwitcher';
 import { StatusBadge } from './StatusBadge';
 import { CommandPalette, ThemeToggle } from './ui';
+import { ImpersonationBanner } from '../features/hosting/ImpersonationBanner';
 
 export type RouteId =
   | 'dashboard'
@@ -56,7 +67,21 @@ export type RouteId =
   | 'runtimes'
   | 'nodes'
   | 'tenancy'
-  | 'addons';
+  | 'addons'
+  | 'whm_resellers'
+  | 'whm_accounts'
+  | 'whm_packages'
+  | 'whm_features'
+  | 'whm_acl_lists'
+  | 'reseller_overview'
+  | 'reseller_accounts'
+  | 'reseller_packages'
+  | 'reseller_branding'
+  | 'cpanel_home'
+  | 'cpanel_domains'
+  | 'cpanel_databases'
+  | 'cpanel_files'
+  | 'cpanel_backups';
 
 interface NavItem {
   id: RouteId;
@@ -80,6 +105,32 @@ const SERVER_NAV_ITEMS: ReadonlyArray<NavItem> = [
   { id: 'tenancy', label: 'Zones & Access', path: '/tenancy', icon: Shield },
   { id: 'addons', label: 'Addons', path: '/addons', icon: Puzzle },
 ];
+
+const WHM_NAV_ITEMS: ReadonlyArray<NavItem> = [
+  { id: 'whm_resellers', label: 'Reseller Center', path: '/whm/resellers', icon: Building2 },
+  { id: 'whm_accounts', label: 'All Accounts', path: '/whm/accounts', icon: Users },
+  { id: 'whm_packages', label: 'Packages', path: '/whm/packages', icon: Layers },
+  { id: 'whm_features', label: 'Feature Lists', path: '/whm/features', icon: Sliders },
+  { id: 'whm_acl_lists', label: 'ACL Lists', path: '/whm/acl-lists', icon: KeyRound },
+];
+
+const RESELLER_NAV_ITEMS: ReadonlyArray<NavItem> = [
+  { id: 'reseller_overview', label: 'Reseller Overview', path: '/reseller/overview', icon: LayoutDashboard },
+  { id: 'reseller_accounts', label: 'Hosting Accounts', path: '/reseller/accounts', icon: Users },
+  { id: 'reseller_packages', label: 'Packages & Features', path: '/reseller/packages', icon: Layers },
+  { id: 'reseller_branding', label: 'Branding', path: '/reseller/branding', icon: Palette },
+  { id: 'cpanel_home', label: 'My cPanel', path: '/cpanel', icon: Globe },
+];
+
+const CPANEL_NAV_ITEMS: ReadonlyArray<NavItem> = [
+  { id: 'cpanel_home', label: 'cPanel Home', path: '/cpanel', icon: LayoutDashboard },
+  { id: 'cpanel_domains', label: 'Domains', path: '/cpanel/domains', icon: Globe },
+  { id: 'cpanel_databases', label: 'Databases', path: '/cpanel/databases', icon: Database },
+  { id: 'cpanel_files', label: 'Files & FTP', path: '/cpanel/files', icon: FolderOpen },
+  { id: 'cpanel_backups', label: 'Backups & Cron', path: '/cpanel/backups', icon: Archive },
+];
+
+const WHM_ROUTE_IDS = new Set<RouteId>(WHM_NAV_ITEMS.map((item) => item.id));
 
 const SERVER_ROUTE_IDS = new Set<RouteId>(SERVER_NAV_ITEMS.map((item) => item.id));
 const SITE_MODULE_ROUTE_IDS = new Set<RouteId>([
@@ -116,6 +167,20 @@ const ROUTE_META: Record<RouteId, RouteMeta> = {
   security: { groupLabel: 'Server', label: 'Security', path: '/security' },
   tenancy: { groupLabel: 'Server', label: 'Zones & Access', path: '/tenancy' },
   addons: { groupLabel: 'Server', label: 'Addons', path: '/addons' },
+  whm_resellers: { groupLabel: 'WHM Root', groupPath: '/whm/resellers', label: 'Reseller Center', path: '/whm/resellers' },
+  whm_accounts: { groupLabel: 'WHM Root', groupPath: '/whm/resellers', label: 'All Accounts', path: '/whm/accounts' },
+  whm_packages: { groupLabel: 'WHM Root', groupPath: '/whm/resellers', label: 'Packages', path: '/whm/packages' },
+  whm_features: { groupLabel: 'WHM Root', groupPath: '/whm/resellers', label: 'Feature Lists', path: '/whm/features' },
+  whm_acl_lists: { groupLabel: 'WHM Root', groupPath: '/whm/resellers', label: 'ACL Lists', path: '/whm/acl-lists' },
+  reseller_overview: { groupLabel: 'Reseller Portal', groupPath: '/reseller/overview', label: 'Overview', path: '/reseller/overview' },
+  reseller_accounts: { groupLabel: 'Reseller Portal', groupPath: '/reseller/overview', label: 'Hosting Accounts', path: '/reseller/accounts' },
+  reseller_packages: { groupLabel: 'Reseller Portal', groupPath: '/reseller/overview', label: 'Packages & Features', path: '/reseller/packages' },
+  reseller_branding: { groupLabel: 'Reseller Portal', groupPath: '/reseller/overview', label: 'White-Label Branding', path: '/reseller/branding' },
+  cpanel_home: { label: 'cPanel Workspace', path: '/cpanel' },
+  cpanel_domains: { groupLabel: 'cPanel', groupPath: '/cpanel', label: 'Domains', path: '/cpanel/domains' },
+  cpanel_databases: { groupLabel: 'cPanel', groupPath: '/cpanel', label: 'Databases', path: '/cpanel/databases' },
+  cpanel_files: { groupLabel: 'cPanel', groupPath: '/cpanel', label: 'Files & FTP', path: '/cpanel/files' },
+  cpanel_backups: { groupLabel: 'cPanel', groupPath: '/cpanel', label: 'Backups & Cron', path: '/cpanel/backups' },
 };
 
 const PATH_TO_ROUTE = new Map<string, RouteId>(
@@ -174,7 +239,13 @@ export function Layout({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<boolean>(readSidebarCollapsed);
   const [serverOpen, setServerOpen] = useState<boolean>(true);
+  const [whmOpen, setWhmOpen] = useState<boolean>(true);
   const [paletteOpen, setPaletteOpen] = useState(false);
+
+  const isEndUserPersona =
+    session.persona === 'end_user' || Boolean(session.impersonated_account_id);
+  const isResellerPersona = !isEndUserPersona && session.persona === 'reseller';
+  const isHostingPersona = isEndUserPersona || isResellerPersona;
 
   const normalizedActivePath = useMemo(
     () =>
@@ -198,18 +269,26 @@ export function Layout({
   const isAnyServerRouteActive = Boolean(
     (activeRoute && SERVER_ROUTE_IDS.has(activeRoute)) || isServerAddonActive,
   );
+  const isAnyWhmRouteActive = Boolean(activeRoute && WHM_ROUTE_IDS.has(activeRoute));
 
-  // Automatically expand Server section when navigating to an admin or server-addon route
+  // Automatically expand Server / WHM section when navigating to those routes
   useEffect(() => {
     if (isAnyServerRouteActive) {
       setServerOpen(true);
     }
   }, [isAnyServerRouteActive]);
 
-  // Scoped app list for Command Palette fuzzy search (reuses shared TanStack Query cache)
+  useEffect(() => {
+    if (isAnyWhmRouteActive) {
+      setWhmOpen(true);
+    }
+  }, [isAnyWhmRouteActive]);
+
+  // Scoped app list for Command Palette fuzzy search (only for enterprise/root sessions)
   const appsQuery = useQuery({
     queryKey: queryKeys.apps.all,
     queryFn: () => api.apps.listApps(),
+    enabled: !isHostingPersona,
   });
 
   const scopedApps = useMemo(
@@ -277,19 +356,27 @@ export function Layout({
     return [{ label: meta.label }];
   }, [activeRoute, breadcrumbs]);
 
-  const roleStatus = effectiveScope.isGlobalAdmin
-    ? 'global_admin'
-    : effectiveScope.isGlobalAuditor
-      ? 'global_auditor'
-      : 'active';
+  const roleStatus = isEndUserPersona
+    ? 'active'
+    : isResellerPersona
+      ? 'active'
+      : effectiveScope.isGlobalAdmin
+        ? 'global_admin'
+        : effectiveScope.isGlobalAuditor
+          ? 'global_auditor'
+          : 'active';
 
-  const roleLabel = formatRoleLabel(
-    effectiveScope.isGlobalAdmin
-      ? 'global_admin'
-      : effectiveScope.isGlobalAuditor
-        ? 'global_auditor'
-        : 'scoped',
-  );
+  const roleLabel = isEndUserPersona
+    ? 'cPanel User'
+    : isResellerPersona
+      ? 'Reseller'
+      : formatRoleLabel(
+          effectiveScope.isGlobalAdmin
+            ? 'global_admin'
+            : effectiveScope.isGlobalAuditor
+              ? 'global_auditor'
+              : 'scoped',
+        );
 
   const renderNavButton = (
     item: NavItem,
@@ -411,113 +498,170 @@ export function Layout({
           </div>
         )}
 
-        {/* Calm 5-Item Primary Navigation */}
+        {/* Persona-Aware Primary Navigation */}
         <nav aria-label="Primary" className="flex-1 space-y-1 overflow-y-auto pr-0.5">
-          {/* 1. Overview */}
-          {renderNavButton(PRIMARY_NAV_ITEMS[0], isCompact)}
+          {isEndUserPersona ? (
+            CPANEL_NAV_ITEMS.map((item) => renderNavButton(item, isCompact))
+          ) : isResellerPersona ? (
+            RESELLER_NAV_ITEMS.map((item) => renderNavButton(item, isCompact))
+          ) : (
+            <>
+              {/* 1. Overview */}
+              {renderNavButton(PRIMARY_NAV_ITEMS[0], isCompact)}
 
-          {/* 2. Sites + New Site CTA */}
-          <div className="space-y-1">
-            {renderNavButton(PRIMARY_NAV_ITEMS[1], isCompact, {
-              active:
-                activeRoute === 'apps' ||
-                Boolean(activeRoute && SITE_MODULE_ROUTE_IDS.has(activeRoute)),
-            })}
+              {/* 2. Sites + New Site CTA */}
+              <div className="space-y-1">
+                {renderNavButton(PRIMARY_NAV_ITEMS[1], isCompact, {
+                  active:
+                    activeRoute === 'apps' ||
+                    Boolean(activeRoute && SITE_MODULE_ROUTE_IDS.has(activeRoute)),
+                })}
 
-            <button
-              type="button"
-              onClick={() => handleSelectRoute('wizard')}
-              aria-current={activeRoute === 'wizard' ? 'page' : undefined}
-              title={isCompact ? 'New Site' : undefined}
-              aria-label="New Site"
-              className={`flex w-full items-center ${
-                isCompact ? 'justify-center px-2' : 'justify-center gap-1.5 px-3'
-              } rounded-lg border py-1.5 text-xs font-medium transition-colors ${
-                activeRoute === 'wizard'
-                  ? 'border-[var(--hp-accent)] bg-[var(--hp-accent)] text-white shadow-[var(--hp-shadow-xs)]'
-                  : 'border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)] hover:bg-[var(--hp-accent)] hover:text-white'
-              }`}
-            >
-              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {!isCompact && <span>New Site</span>}
-            </button>
-          </div>
+                <button
+                  type="button"
+                  onClick={() => handleSelectRoute('wizard')}
+                  aria-current={activeRoute === 'wizard' ? 'page' : undefined}
+                  title={isCompact ? 'New Site' : undefined}
+                  aria-label="New Site"
+                  className={`flex w-full items-center ${
+                    isCompact ? 'justify-center px-2' : 'justify-center gap-1.5 px-3'
+                  } rounded-lg border py-1.5 text-xs font-medium transition-colors ${
+                    activeRoute === 'wizard'
+                      ? 'border-[var(--hp-accent)] bg-[var(--hp-accent)] text-white shadow-[var(--hp-shadow-xs)]'
+                      : 'border-[var(--hp-accent-border)] bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)] hover:bg-[var(--hp-accent)] hover:text-white'
+                  }`}
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  {!isCompact && <span>New Site</span>}
+                </button>
+              </div>
 
-          {/* 3. Monitoring */}
-          {renderNavButton(PRIMARY_NAV_ITEMS[2], isCompact)}
+              {/* 3. Monitoring */}
+              {renderNavButton(PRIMARY_NAV_ITEMS[2], isCompact)}
 
-          {/* 4. Activity */}
-          {renderNavButton(PRIMARY_NAV_ITEMS[3], isCompact)}
+              {/* 4. Activity */}
+              {renderNavButton(PRIMARY_NAV_ITEMS[3], isCompact)}
 
-          {/* Extension Slot: sidebar.primary (renders nothing when empty) */}
-          <Slot
-            id="sidebar.primary"
-            compactErrors
-            onNavigatePath={handleNavigatePath}
-            renderItem={(contrib) => renderAddonNavButton(contrib, isCompact)}
-          />
+              {/* Extension Slot: sidebar.primary (renders nothing when empty) */}
+              <Slot
+                id="sidebar.primary"
+                compactErrors
+                onNavigatePath={handleNavigatePath}
+                renderItem={(contrib) => renderAddonNavButton(contrib, isCompact)}
+              />
 
-          {/* 5. Server (Admin only collapsible group) */}
-          {effectiveScope.canViewAdminTabs && (
-            <div className="pt-3">
-              {!isCompact ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setServerOpen((open) => !open)}
-                    aria-expanded={serverOpen}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
-                      isAnyServerRouteActive && !serverOpen
-                        ? 'bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
-                        : 'text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Server
-                        className={`h-4 w-4 shrink-0 ${
-                          isAnyServerRouteActive
-                            ? 'text-[var(--hp-accent)]'
-                            : 'text-[var(--hp-text-muted)]'
+              {/* WHM Hosting (Root Admin only collapsible group) */}
+              {effectiveScope.canViewAdminTabs && !session.impersonator_user_id && (
+                <div className="pt-3">
+                  {!isCompact ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setWhmOpen((open) => !open)}
+                        aria-expanded={whmOpen}
+                        className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
+                          isAnyWhmRouteActive && !whmOpen
+                            ? 'bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
+                            : 'text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]'
                         }`}
-                        aria-hidden="true"
-                      />
-                      <span>Server</span>
-                    </span>
-                    {serverOpen ? (
-                      <ChevronDown className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
-                    ) : (
-                      <ChevronRight className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
-                    )}
-                  </button>
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Building2
+                            className={`h-4 w-4 shrink-0 ${
+                              isAnyWhmRouteActive
+                                ? 'text-[var(--hp-accent)]'
+                                : 'text-[var(--hp-text-muted)]'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>WHM Hosting</span>
+                        </span>
+                        {whmOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
+                        )}
+                      </button>
 
-                  {serverOpen && (
-                    <div className="mt-1 space-y-0.5">
-                      {SERVER_NAV_ITEMS.map((item) =>
-                        renderNavButton(item, false, { indented: true }),
+                      {whmOpen && (
+                        <div className="mt-1 space-y-0.5">
+                          {WHM_NAV_ITEMS.map((item) =>
+                            renderNavButton(item, false, { indented: true }),
+                          )}
+                        </div>
                       )}
+                    </>
+                  ) : (
+                    <div className="space-y-1 border-t border-[var(--hp-border)] pt-2">
+                      {WHM_NAV_ITEMS.map((item) => renderNavButton(item, true))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 5. Server (Admin only collapsible group) */}
+              {effectiveScope.canViewAdminTabs && (
+                <div className="pt-3">
+                  {!isCompact ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setServerOpen((open) => !open)}
+                        aria-expanded={serverOpen}
+                        className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
+                          isAnyServerRouteActive && !serverOpen
+                            ? 'bg-[var(--hp-accent-soft)] text-[var(--hp-accent-text)]'
+                            : 'text-[var(--hp-text-secondary)] hover:bg-[var(--hp-subtle)] hover:text-[var(--hp-text-strong)]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <Server
+                            className={`h-4 w-4 shrink-0 ${
+                              isAnyServerRouteActive
+                                ? 'text-[var(--hp-accent)]'
+                                : 'text-[var(--hp-text-muted)]'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span>Server</span>
+                        </span>
+                        {serverOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5 text-[var(--hp-text-muted)]" aria-hidden="true" />
+                        )}
+                      </button>
+
+                      {serverOpen && (
+                        <div className="mt-1 space-y-0.5">
+                          {SERVER_NAV_ITEMS.map((item) =>
+                            renderNavButton(item, false, { indented: true }),
+                          )}
+                          <Slot
+                            id="sidebar.server"
+                            compactErrors
+                            onNavigatePath={handleNavigatePath}
+                            renderItem={(contrib) =>
+                              renderAddonNavButton(contrib, false, { indented: true })
+                            }
+                          />
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="space-y-1 border-t border-[var(--hp-border)] pt-2">
+                      {SERVER_NAV_ITEMS.map((item) => renderNavButton(item, true))}
                       <Slot
                         id="sidebar.server"
                         compactErrors
                         onNavigatePath={handleNavigatePath}
-                        renderItem={(contrib) =>
-                          renderAddonNavButton(contrib, false, { indented: true })
-                        }
+                        renderItem={(contrib) => renderAddonNavButton(contrib, true)}
                       />
                     </div>
                   )}
-                </>
-              ) : (
-                <div className="space-y-1 border-t border-[var(--hp-border)] pt-2">
-                  {SERVER_NAV_ITEMS.map((item) => renderNavButton(item, true))}
-                  <Slot
-                    id="sidebar.server"
-                    compactErrors
-                    onNavigatePath={handleNavigatePath}
-                    renderItem={(contrib) => renderAddonNavButton(contrib, true)}
-                  />
                 </div>
               )}
-            </div>
+            </>
           )}
         </nav>
       </div>
@@ -584,6 +728,9 @@ export function Layout({
 
       {/* Main Content Shell */}
       <div className="flex min-w-0 flex-1 flex-col">
+        {/* Sticky SSO Impersonation Banner */}
+        <ImpersonationBanner session={session} onNavigatePath={handleNavigatePath} />
+
         {/* Quiet Sticky Top Header */}
         <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hp-border)] bg-[var(--hp-header)] px-4 py-2.5 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -646,7 +793,7 @@ export function Layout({
               </kbd>
             </button>
 
-            <ScopeSwitcher />
+            {!isHostingPersona && <ScopeSwitcher />}
             <ThemeToggle />
           </div>
         </header>
