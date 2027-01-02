@@ -165,16 +165,18 @@ export function ResellerCenterPage({ onNavigatePath }: ResellerCenterPageProps) 
 
   const ssoMutation = useApiMutation({
     mutationFn: (id: string) => hostingApi.whm.ssoIntoReseller(id),
-    invalidateKeys: [queryKeys.auth.session, hostingQueryKeys.all],
+    invalidateKeys: [],
     onSuccess: async (res) => {
-      queryClient.removeQueries({ queryKey: hostingQueryKeys.all });
-      await queryClient.refetchQueries({ queryKey: queryKeys.auth.session });
+      await queryClient.cancelQueries({ queryKey: hostingQueryKeys.all });
+      const target = res.redirect_url || '/reseller';
       if (onNavigatePath) {
-        onNavigatePath(res.redirect_url || '/reseller');
+        onNavigatePath(target);
       } else {
-        window.history.pushState(null, '', res.redirect_url || '/reseller');
+        window.history.pushState(null, '', target);
         window.dispatchEvent(new PopStateEvent('popstate'));
       }
+      await queryClient.refetchQueries({ queryKey: queryKeys.auth.session });
+      queryClient.removeQueries({ queryKey: hostingQueryKeys.all, type: 'inactive' });
     },
   });
 

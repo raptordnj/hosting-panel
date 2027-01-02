@@ -26,6 +26,12 @@ readonly PANEL_BOOTSTRAP_FILE="${PANEL_ETC_DIR}/bootstrap.env"
 readonly PANEL_PKI_DIR="${PANEL_ETC_DIR}/pki"
 readonly PANEL_TLS_DIR="${PANEL_ETC_DIR}/tls"
 readonly PANEL_VAR_DIR="/var/lib/hosting-panel"
+readonly PANEL_ACCOUNT_BACKUPS_DIR="/var/lib/hosting-panel/account-backups"
+readonly PANEL_CAGES_DIR="/var/lib/hosting-panel/cages"
+readonly PANEL_HOSTING_SECRETS_DIR="/etc/platform/hosting-secrets"
+readonly TENANT_VALKEY_ADMIN_USER="hoist_admin"
+readonly TENANT_VALKEY_ADMIN_PASS_FILE="/etc/hosting-panel/valkey-tenant-admin.pass"
+readonly TENANT_VALKEY_ACL_FILE="/etc/hosting-panel/valkey-tenant.acl"
 readonly PANEL_BIN_DIR="/usr/local/bin"
 readonly PANEL_SOCKET="/run/hosting-panel/agent.sock"
 readonly NGINX_PANEL_CONF="/etc/nginx/conf.d/hosting-panel.conf"
@@ -245,26 +251,30 @@ print_dry_run_plan() {
   Admin Email:         ${ADMIN_EMAIL}
 
   Planned Components:
-  1. System packages:  postgresql, nginx, valkey/redis, openssl, git, acl, curl
+  1. System packages:  postgresql, nginx, valkey/redis, openssl, git, acl, curl, bubblewrap, quota, nftables
   2. Isolated KV stores:
      - hosting-panel-cache.service (127.0.0.1:16379, maxmemory-policy=allkeys-lru, --save "", --appendonly no)
      - hosting-panel-queue.service (127.0.0.1:16380, maxmemory-policy=noeviction, --appendonly yes)
-     - valkey-server/redis-server (127.0.0.1:6379, standalone tenant workload store)
-  3. Verified binaries in ${PANEL_BIN_DIR} (SHA-256 checked via SHA256SUMS):
+     - valkey-server/redis-server (127.0.0.1:6379, standalone tenant store with user default off + ${TENANT_VALKEY_ADMIN_PASS_FILE})
+  3. Kernel & cPanel/WHM user isolation:
+     - /proc hidepid=invisible,subset=pid,gid=${PANEL_GROUP} (safe fallback if container restricts remount)
+     - /etc/systemd/system/hoist-hosting.slice (2-tier LVE cgroup v2 parent slice)
+     - ${PANEL_ACCOUNT_BACKUPS_DIR} (0700 root:root), ${PANEL_CAGES_DIR} (0711 root:root), ${PANEL_HOSTING_SECRETS_DIR} (0750 root:root)
+  4. Verified binaries in ${PANEL_BIN_DIR} (SHA-256 checked via SHA256SUMS):
      - panel-server (embedded React 19 SPA)
      - orchestrator
      - node-agent (Unix socket ${PANEL_SOCKET}, mode 0660)
      - telemetry-service
      - gate-runner
-  4. Hardened systemd units:
+  5. Hardened systemd units:
      - hosting-panel-agent.service
      - hosting-panel-server.service
      - hosting-panel-orchestrator.service
      - hosting-panel-telemetry.service
-  5. Nginx HTTPS reverse proxy on :${PANEL_PORT} + managed app include:
+  6. Nginx HTTPS reverse proxy on :${PANEL_PORT} + managed app include:
      - ${NGINX_PANEL_CONF}
      - include ${NGINX_MANAGED_DIR}/*.conf;
-  6. Secrets & bootstrap hygiene:
+  7. Secrets & bootstrap hygiene:
      - ${PANEL_ENV_FILE} (0640 root:${PANEL_GROUP})
      - ${PANEL_BOOTSTRAP_FILE} (0600, auto-deleted after /readyz)
      - ${PANEL_PKI_DIR}/ca.key & ${PANEL_TLS_DIR}/panel.key (0600)
@@ -289,7 +299,8 @@ install_system_packages() {
     apt-get update -qq
     apt-get install -y -qq \
       curl ca-certificates gnupg openssl git acl nginx \
-      postgresql postgresql-client tar gzip
+      postgresql postgresql-client tar gzip \
+      bubblewrap quota nftables
     if apt-cache show valkey-server >/dev/null 2>&1; then
       apt-get install -y -qq valkey-server valkey-tools
     else
@@ -298,10 +309,12 @@ install_system_packages() {
   elif [[ "${PKG_MANAGER}" == "dnf" ]]; then
     dnf install -y -q \
       curl ca-certificates gnupg2 openssl git acl nginx \
-      postgresql-server postgresql tar gzip policycoreutils-python-utils || \
+      postgresql-server postgresql tar gzip policycoreutils-python-utils \
+      bubblewrap quota nftables || \
     dnf install -y -q \
       curl ca-certificates gnupg2 openssl git acl nginx \
-      postgresql-server postgresql tar gzip
+      postgresql-server postgresql tar gzip \
+      bubblewrap quota nftables
     if dnf info valkey >/dev/null 2>&1; then
       dnf install -y -q valkey
     else
@@ -354,13 +367,18 @@ setup_users_and_dirs() {
 
   install -d -m 0750 -o root -g "${PANEL_GROUP}" "${PANEL_ETC_DIR}" "${PANEL_PKI_DIR}" "${PANEL_TLS_DIR}"
   install -d -m 0750 -o root -g "${PANEL_GROUP}" /etc/platform /etc/platform/secrets
+  install -d -m 0750 -o root -g root /etc/platform/hosting-secrets
+  install -d -m 0750 -o root -g root /etc/nftables.d
   install -d -m 0755 -o root -g root /srv/apps /opt/runtimes "${NGINX_MANAGED_DIR}"
   install -d -m 0750 -o "${PANEL_USER}" -g "${PANEL_GROUP}" \
     "${PANEL_VAR_DIR}" "${PANEL_VAR_DIR}/blobs" "${PANEL_VAR_DIR}/nginx-staging" "${PANEL_VAR_DIR}/queue-data"
+  install -d -m 0700 -o root -g root "${PANEL_ACCOUNT_BACKUPS_DIR}"
+  install -d -m 0711 -o root -g root "${PANEL_CAGES_DIR}"
 
   cat >/etc/tmpfiles.d/hosting-panel.conf <<EOF
 d /run/hosting-panel 0750 root ${PANEL_GROUP} -
 d /run/hosting-panel/locks 0750 root ${PANEL_GROUP} -
+d /run/hoist-users 0711 root root -
 EOF
   systemd-tmpfiles --create /etc/tmpfiles.d/hosting-panel.conf >/dev/null 2>&1 || true
 
@@ -520,7 +538,112 @@ EOF
     fi
   done
 
-  log_ok "KV isolation verified (cache :16379 = allkeys-lru; queue :16380 = noeviction + AOF; tenant KV :6379)."
+  configure_tenant_valkey_acls
+
+  log_ok "KV isolation verified (cache :16379 = allkeys-lru; queue :16380 = noeviction + AOF; tenant KV :6379 ACL locked)."
+}
+
+configure_tenant_valkey_acls() {
+  log_info "Hardening standalone tenant Valkey (:6379) with user default off and root-only admin ACL..."
+
+  local admin_pass
+  if [[ -f "${TENANT_VALKEY_ADMIN_PASS_FILE}" ]]; then
+    admin_pass="$(tr -d '\r\n' <"${TENANT_VALKEY_ADMIN_PASS_FILE}")"
+  else
+    admin_pass="$(openssl rand -hex 32)"
+    umask 0077
+    printf '%s\n' "${admin_pass}" >"${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp"
+    chown root:root "${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp"
+    chmod 0600 "${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp"
+    mv -f "${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp" "${TENANT_VALKEY_ADMIN_PASS_FILE}"
+  fi
+  chmod 0600 "${TENANT_VALKEY_ADMIN_PASS_FILE}"
+  chown root:root "${TENANT_VALKEY_ADMIN_PASS_FILE}"
+
+  # Persist baseline ACL file (`user default off` + admin user) and apply live to :6379.
+  local kv_user="root"
+  for candidate in valkey redis; do
+    if id -u "${candidate}" >/dev/null 2>&1; then
+      kv_user="${candidate}"
+      break
+    fi
+  done
+
+  if [[ ! -f "${TENANT_VALKEY_ACL_FILE}" ]]; then
+    umask 0027
+    cat >"${TENANT_VALKEY_ACL_FILE}.tmp" <<EOF
+user default off
+user ${TENANT_VALKEY_ADMIN_USER} on >${admin_pass} ~* &* +@all
+EOF
+    chown "root:${kv_user}" "${TENANT_VALKEY_ACL_FILE}.tmp" 2>/dev/null || chown root:root "${TENANT_VALKEY_ACL_FILE}.tmp"
+    chmod 0640 "${TENANT_VALKEY_ACL_FILE}.tmp"
+    mv -f "${TENANT_VALKEY_ACL_FILE}.tmp" "${TENANT_VALKEY_ACL_FILE}"
+  fi
+
+  # Wire aclfile into the distro tenant Valkey/Redis config idempotently.
+  local kv_conf=""
+  for cfg in /etc/valkey/valkey.conf /etc/redis/redis.conf /etc/redis.conf; do
+    if [[ -f "${cfg}" ]]; then
+      kv_conf="${cfg}"
+      break
+    fi
+  done
+  if [[ -n "${kv_conf}" ]]; then
+    if ! grep -Eq "^aclfile[[:space:]]+${TENANT_VALKEY_ACL_FILE}$" "${kv_conf}"; then
+      sed -i -E '/^aclfile[[:space:]]+/d' "${kv_conf}"
+      printf '\n# Managed by Hoist Panel — tenant Valkey ACL persistence\naclfile %s\n' "${TENANT_VALKEY_ACL_FILE}" >>"${kv_conf}"
+    fi
+  fi
+
+  # Apply ACLs dynamically (works on both fresh boot where default is on and re-runs via hoist_admin).
+  if "${KV_CLI}" -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -qx "PONG"; then
+    "${KV_CLI}" -h 127.0.0.1 -p 6379 ACL SETUSER "${TENANT_VALKEY_ADMIN_USER}" on ">${admin_pass}" "~*" "&*" "+@all" >/dev/null 2>&1 || true
+    "${KV_CLI}" -h 127.0.0.1 -p 6379 ACL SETUSER default off >/dev/null 2>&1 || true
+    REDISCLI_AUTH="${admin_pass}" "${KV_CLI}" --no-auth-warning --user "${TENANT_VALKEY_ADMIN_USER}" -h 127.0.0.1 -p 6379 ACL SAVE >/dev/null 2>&1 || true
+  elif REDISCLI_AUTH="${admin_pass}" "${KV_CLI}" --no-auth-warning --user "${TENANT_VALKEY_ADMIN_USER}" -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -qx "PONG"; then
+    REDISCLI_AUTH="${admin_pass}" "${KV_CLI}" --no-auth-warning --user "${TENANT_VALKEY_ADMIN_USER}" -h 127.0.0.1 -p 6379 ACL SETUSER default off >/dev/null 2>&1 || true
+    REDISCLI_AUTH="${admin_pass}" "${KV_CLI}" --no-auth-warning --user "${TENANT_VALKEY_ADMIN_USER}" -h 127.0.0.1 -p 6379 ACL SAVE >/dev/null 2>&1 || true
+  else
+    log_warn "Standalone tenant Valkey (:6379) is not reachable yet; ${TENANT_VALKEY_ACL_FILE} written for next start."
+  fi
+
+  log_ok "Tenant Valkey (:6379) hardened (user default off; admin pass at ${TENANT_VALKEY_ADMIN_PASS_FILE})."
+}
+
+setup_hosting_isolation() {
+  log_info "Configuring kernel /proc hidepid isolation, hoist-hosting.slice, and nftables foundation..."
+
+  # 1. Idempotent /proc hidepid=invisible,subset=pid,gid=hosting-panel in /etc/fstab + safe live remount.
+  local proc_opts="defaults,hidepid=invisible,subset=pid,gid=${PANEL_GROUP}"
+  if [[ -f /etc/fstab ]]; then
+    if ! grep -Eq '^[[:space:]]*proc[[:space:]]+/proc[[:space:]]+proc[[:space:]].*hidepid=invisible' /etc/fstab; then
+      printf '\n# Managed by Hoist Panel — hide sibling user processes in /proc\nproc /proc proc %s 0 0\n' "${proc_opts}" >>/etc/fstab
+    fi
+  fi
+  if ! mount -o "remount,hidepid=invisible,subset=pid,gid=${PANEL_GROUP}" /proc 2>/dev/null; then
+    log_warn "Could not remount /proc with hidepid=invisible,subset=pid,gid=${PANEL_GROUP} (kernel or container restriction); continuing safely."
+  fi
+
+  # 2. Root 2-tier LVE cgroup v2 parent slice: /etc/systemd/system/hoist-hosting.slice.
+  cat >/etc/systemd/system/hoist-hosting.slice <<'EOF'
+[Unit]
+Description=Hoist Panel Hosting Accounts Root Slice
+Before=slices.target
+
+[Slice]
+CPUAccounting=true
+MemoryAccounting=true
+IOAccounting=true
+TasksAccounting=true
+EOF
+
+  # 3. Enable nftables daemon if present so node-agent atomic inet hoist_user_isolation rules persist cleanly.
+  if systemctl list-unit-files nftables.service >/dev/null 2>&1; then
+    systemctl enable nftables.service >/dev/null 2>&1 || true
+  fi
+
+  systemctl daemon-reload
+  log_ok "Hosting isolation bootstrap complete (/proc hidepid, hoist-hosting.slice, account-backups, cages)."
 }
 
 resolve_release_tag() {
@@ -1102,6 +1225,7 @@ main() {
   setup_users_and_dirs
   setup_postgresql
   setup_dual_valkey
+  setup_hosting_isolation
   install_binaries
   setup_certificates_and_env
   install_systemd_services

@@ -19,16 +19,18 @@ export function ImpersonationBanner({ session, onNavigatePath }: ImpersonationBa
 
   const exitMutation = useApiMutation({
     mutationFn: () => hostingApi.sso.exit(),
-    invalidateKeys: [queryKeys.auth.session, hostingQueryKeys.all],
+    invalidateKeys: [],
     onSuccess: async (res) => {
-      queryClient.removeQueries({ queryKey: hostingQueryKeys.all });
-      await queryClient.refetchQueries({ queryKey: queryKeys.auth.session });
+      await queryClient.cancelQueries({ queryKey: hostingQueryKeys.all });
+      const target = res.redirect_url || '/whm';
       if (onNavigatePath) {
-        onNavigatePath(res.redirect_url || '/whm');
+        onNavigatePath(target);
       } else {
-        window.history.pushState(null, '', res.redirect_url || '/whm');
+        window.history.pushState(null, '', target);
         window.dispatchEvent(new PopStateEvent('popstate'));
       }
+      await queryClient.refetchQueries({ queryKey: queryKeys.auth.session });
+      queryClient.removeQueries({ queryKey: hostingQueryKeys.all, type: 'inactive' });
     },
   });
 

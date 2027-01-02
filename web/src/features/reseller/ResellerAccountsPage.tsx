@@ -188,16 +188,18 @@ export function ResellerAccountsPage({
 
   const ssoMutation = useApiMutation({
     mutationFn: (id: string) => hostingApi.reseller.ssoIntoAccount(id),
-    invalidateKeys: [queryKeys.auth.session, hostingQueryKeys.all],
+    invalidateKeys: [],
     onSuccess: async (res) => {
-      queryClient.removeQueries({ queryKey: hostingQueryKeys.all });
-      await queryClient.refetchQueries({ queryKey: queryKeys.auth.session });
+      await queryClient.cancelQueries({ queryKey: hostingQueryKeys.all });
+      const target = res.redirect_url || '/cpanel';
       if (onNavigatePath) {
-        onNavigatePath(res.redirect_url || '/cpanel');
+        onNavigatePath(target);
       } else {
-        window.history.pushState(null, '', res.redirect_url || '/cpanel');
+        window.history.pushState(null, '', target);
         window.dispatchEvent(new PopStateEvent('popstate'));
       }
+      await queryClient.refetchQueries({ queryKey: queryKeys.auth.session });
+      queryClient.removeQueries({ queryKey: hostingQueryKeys.all, type: 'inactive' });
     },
   });
 

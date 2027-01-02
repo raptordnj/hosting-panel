@@ -1024,6 +1024,7 @@ func TestBDDFeatures(t *testing.T) {
 			panelModulesSt := newPanelModulesSteps(h)
 			addonsSt := newAddonsSteps(h)
 			dockerAppsSt := newDockerAppsSteps(h)
+			hostingSt := newHostingSteps(h)
 
 			deploySt.register(ctx)
 			runtimesSt.register(ctx)
@@ -1032,6 +1033,7 @@ func TestBDDFeatures(t *testing.T) {
 			panelModulesSt.register(ctx)
 			addonsSt.register(ctx)
 			dockerAppsSt.register(ctx)
+			hostingSt.register(ctx)
 
 			ctx.After(func(goCtx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
 				deploySt.cleanup()
@@ -1040,6 +1042,7 @@ func TestBDDFeatures(t *testing.T) {
 				panelModulesSt.cleanup()
 				addonsSt.cleanup()
 				dockerAppsSt.cleanup()
+				hostingSt.cleanup()
 				return goCtx, nil
 			})
 		},

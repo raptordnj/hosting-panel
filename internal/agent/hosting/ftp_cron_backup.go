@@ -758,16 +758,19 @@ func (m *Manager) RunAccountBackup(ctx context.Context, req *agentv1.RunAccountB
 	}
 
 	destPath := strings.TrimSpace(req.GetLocalDestPath())
+	reportedDestPath := destPath
 	if destPath == "" && req.GetS3Target() == nil {
 		return nil, fmt.Errorf("%w: local_dest_path or s3_target is required", ErrInvalidInput)
 	}
 	if destPath != "" {
-		if err := m.validateBackupFilePath(username, destPath); err != nil {
+		resolved, err := m.resolveBackupFilePath(username, destPath)
+		if err != nil {
 			return nil, err
 		}
-		destPath = filepath.Clean(destPath)
+		destPath = resolved
 	} else {
 		destPath = filepath.Join(userBackupDir, backupID+".tar.gz.enc")
+		reportedDestPath = destPath
 	}
 
 	// Ensure /var/lib/hosting-panel/account-backups/<username>/ exists with 0700 root:root.
@@ -894,7 +897,7 @@ func (m *Manager) RunAccountBackup(ctx context.Context, req *agentv1.RunAccountB
 
 	sizeBytes := aeadWriter.CiphertextBytes()
 	shaHex := hex.EncodeToString(hasher.Sum(nil))
-	storagePath := destPath
+	storagePath := reportedDestPath
 
 	if req.GetS3Target() != nil {
 		s3Client, err := ops.NewS3Client(s3ConfigFromProto(req.GetS3Target()))
@@ -1027,10 +1030,11 @@ func (m *Manager) RestoreAccountBackup(ctx context.Context, req *agentv1.Restore
 			return nil, closeFileErr
 		}
 	} else {
-		if err := m.validateBackupFilePath(username, req.GetStoragePath()); err != nil {
+		resolved, err := m.resolveBackupFilePath(username, req.GetStoragePath())
+		if err != nil {
 			return nil, err
 		}
-		localArchivePath = filepath.Clean(req.GetStoragePath())
+		localArchivePath = resolved
 	}
 
 	// Open once (pinned FD) to prevent TOCTOU swaps between SHA-256 verification and decryption.
@@ -1309,20 +1313,33 @@ func validateBackupAADMetadata(accountID, username string, meta *agentv1.Hosting
 	return expectedAAD, nil
 }
 
-func (m *Manager) validateBackupFilePath(username, target string) error {
+func (m *Manager) resolveBackupFilePath(username, target string) (string, error) {
 	if err := validateSafeAbsolutePath(target); err != nil {
-		return err
+		return "", err
 	}
 	userBackupDir := filepath.Clean(m.UserBackupDir(username))
 	homeDir := filepath.Clean(m.UserHomeDir(username))
 	cleanTarget := filepath.Clean(target)
+	if cleanTarget != target {
+		return "", fmt.Errorf("%w: backup path %q must be a clean absolute path", ErrInvalidInput, target)
+	}
+	canonicalPrefix := filepath.Clean(DefaultBackupRoot) + "/" + username + "/"
+	if m.backupRoot() != filepath.Clean(DefaultBackupRoot) &&
+		strings.HasPrefix(cleanTarget, canonicalPrefix) &&
+		len(cleanTarget) > len(canonicalPrefix) {
+		rel := strings.TrimPrefix(cleanTarget, canonicalPrefix)
+		cleanTarget = filepath.Clean(filepath.Join(userBackupDir, rel))
+	}
 	if cleanTarget == homeDir || isStrictSubpath(homeDir, cleanTarget) {
-		return fmt.Errorf("%w: backup path %q must never reside inside /home/%s", ErrInvalidInput, target, username)
+		return "", fmt.Errorf("%w: backup path %q must never reside inside /home/%s", ErrInvalidInput, target, username)
 	}
 	if !isStrictSubpath(userBackupDir, cleanTarget) {
-		return fmt.Errorf("%w: backup path %q must reside strictly beneath %q", ErrInvalidInput, target, userBackupDir)
+		return "", fmt.Errorf("%w: backup path %q must reside strictly beneath %q", ErrInvalidInput, target, userBackupDir)
 	}
-	return verifyPathWithinHomeNoSymlinkEscape(userBackupDir, cleanTarget)
+	if err := verifyPathWithinHomeNoSymlinkEscape(userBackupDir, cleanTarget); err != nil {
+		return "", err
+	}
+	return cleanTarget, nil
 }
 
 func (m *Manager) databaseManagerForSpec(spec *agentv1.BackupDatabaseSpec) *ops.DatabaseManager {

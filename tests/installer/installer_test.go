@@ -159,3 +159,103 @@ func TestInstallerSecurityAndPolicyInvariants(t *testing.T) {
 		}
 	}
 }
+
+func TestInstallerHostingIsolationAndUninstallCleanup(t *testing.T) {
+	root := repoRoot(t)
+	installRaw, err := os.ReadFile(filepath.Join(root, "install.sh"))
+	if err != nil {
+		t.Fatalf("read install.sh: %v", err)
+	}
+	installSrc := string(installRaw)
+
+	uninstallRaw, err := os.ReadFile(filepath.Join(root, "uninstall.sh"))
+	if err != nil {
+		t.Fatalf("read uninstall.sh: %v", err)
+	}
+	uninstallSrc := string(uninstallRaw)
+
+	// 1. install.sh must install kernel cage / quota / loopback firewall packages and configure
+	//    /proc hidepid, tenant Valkey :6379 ACL lockout (while keeping :16379/:16380 isolated),
+	//    root-only account backup dir, cages dir, hosting secrets dir, and hoist-hosting.slice.
+	requiredInstall := []string{
+		"bubblewrap",
+		"quota",
+		"nftables",
+		"hidepid=invisible,subset=pid,gid=${PANEL_GROUP}",
+		"user default off",
+		"/etc/hosting-panel/valkey-tenant-admin.pass",
+		"/var/lib/hosting-panel/account-backups",
+		"/var/lib/hosting-panel/cages",
+		"/etc/platform/hosting-secrets",
+		"/etc/systemd/system/hoist-hosting.slice",
+		"CPUAccounting=true",
+		"MemoryAccounting=true",
+		"IOAccounting=true",
+		"TasksAccounting=true",
+		"chmod 0600 \"${TENANT_VALKEY_ADMIN_PASS_FILE}\"",
+		"install -d -m 0700 -o root -g root",
+		"install -d -m 0711 -o root -g root",
+		"install -d -m 0750 -o root -g root /etc/platform/hosting-secrets",
+		"d /run/hoist-users 0711 root root -",
+	}
+	for _, needle := range requiredInstall {
+		if !strings.Contains(installSrc, needle) {
+			t.Errorf("install.sh missing hosting isolation directive: %q", needle)
+		}
+	}
+
+	// Ensure both apt and dnf package installation lines include bubblewrap, quota, and nftables.
+	aptIdx := strings.Index(installSrc, `if [[ "${PKG_MANAGER}" == "apt" ]]`)
+	dnfIdx := strings.Index(installSrc, `elif [[ "${PKG_MANAGER}" == "dnf" ]]`)
+	if aptIdx < 0 || dnfIdx < 0 || dnfIdx <= aptIdx {
+		t.Fatalf("could not locate apt and dnf branches in install.sh")
+	}
+	aptBlock := installSrc[aptIdx:dnfIdx]
+	dnfEnd := strings.Index(installSrc[dnfIdx:], "else\n    die")
+	if dnfEnd < 0 {
+		t.Fatalf("could not locate end of dnf branch in install.sh")
+	}
+	dnfBlock := installSrc[dnfIdx : dnfIdx+dnfEnd]
+	for _, pkg := range []string{"bubblewrap", "quota", "nftables"} {
+		if !strings.Contains(aptBlock, pkg) {
+			t.Errorf("install.sh apt package install missing %q", pkg)
+		}
+		if !strings.Contains(dnfBlock, pkg) {
+			t.Errorf("install.sh dnf package install missing %q", pkg)
+		}
+	}
+
+	// 2. uninstall.sh must remove hoist-hosting.slice, nftables isolation table/rules, and valkey admin pass.
+	requiredUninstall := []string{
+		"hoist-hosting.slice",
+		"nft delete table inet hoist_user_isolation",
+		"/etc/nftables.d/hoist-user-isolation.nft",
+		"/etc/hosting-panel/valkey-tenant-admin.pass",
+	}
+	for _, needle := range requiredUninstall {
+		if !strings.Contains(uninstallSrc, needle) {
+			t.Errorf("uninstall.sh missing hosting isolation cleanup directive: %q", needle)
+		}
+	}
+
+	// 3. Dry-run outputs must document the new isolation bootstrap and cleanup steps.
+	dryOut, err := exec.Command("bash", filepath.Join(root, "install.sh"), "--dry-run").CombinedOutput()
+	if err != nil {
+		t.Fatalf("install.sh --dry-run failed: %v\n%s", err, string(dryOut))
+	}
+	for _, want := range []string{"bubblewrap", "quota", "nftables", "hoist-hosting.slice", "account-backups", "valkey-tenant-admin.pass"} {
+		if !strings.Contains(string(dryOut), want) {
+			t.Errorf("install.sh --dry-run output missing %q", want)
+		}
+	}
+
+	unDryOut, err := exec.Command("bash", filepath.Join(root, "uninstall.sh"), "--dry-run").CombinedOutput()
+	if err != nil {
+		t.Fatalf("uninstall.sh --dry-run failed: %v\n%s", err, string(unDryOut))
+	}
+	for _, want := range []string{"hoist-hosting.slice", "hoist_user_isolation", "valkey-tenant-admin.pass"} {
+		if !strings.Contains(string(unDryOut), want) {
+			t.Errorf("uninstall.sh --dry-run output missing %q", want)
+		}
+	}
+}

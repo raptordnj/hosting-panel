@@ -55,11 +55,14 @@ BINARIES=(
 if [[ "${DRY_RUN}" -eq 1 ]]; then
   echo "Hoist Panel Uninstall Dry-Run:"
   echo "  Stop/disable & remove units: ${UNITS[*]}"
+  echo "  Remove hosting cgroup slices: hoist-hosting.slice, hoist-reseller-*.slice, hoist-user-*.slice"
+  echo "  Remove nftables isolation table & rules: inet hoist_user_isolation (/etc/nftables.d/hoist-user-isolation.nft)"
+  echo "  Remove tenant Valkey admin credential: /etc/hosting-panel/valkey-tenant-admin.pass"
   echo "  Remove binaries: ${BINARIES[*]}"
   echo "  Remove Nginx panel vhost: /etc/nginx/conf.d/hosting-panel.conf"
   echo "  Remove tmpfiles rule: /etc/tmpfiles.d/hosting-panel.conf"
   [[ "${PURGE}" -eq 1 ]] && echo "  [PURGE] Remove /etc/hosting-panel, /var/lib/hosting-panel, drop PostgreSQL DB/role 'hosting_panel'"
-  [[ "${PURGE_APPS}" -eq 1 ]] && echo "  [PURGE-APPS] Remove /srv/apps, /etc/platform/secrets, /etc/nginx/conf.d/platform-managed"
+  [[ "${PURGE_APPS}" -eq 1 ]] && echo "  [PURGE-APPS] Remove /srv/apps, /etc/platform/secrets, /etc/platform/hosting-secrets, /etc/nginx/conf.d/platform-managed"
   exit 0
 fi
 
@@ -72,8 +75,15 @@ for unit in "${UNITS[@]}"; do
   systemctl disable --now "${unit}" >/dev/null 2>&1 || true
   rm -f "/etc/systemd/system/${unit}"
 done
+systemctl stop hoist-hosting.slice >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/hoist-hosting.slice /etc/systemd/system/hoist-reseller-*.slice /etc/systemd/system/hoist-user-*.slice
 rm -f /etc/systemd/system/*.service.d/10-hoist-resilience.conf /etc/sysctl.d/60-hoist-valkey.conf
 systemctl daemon-reload
+
+if command -v nft >/dev/null 2>&1; then
+  nft delete table inet hoist_user_isolation >/dev/null 2>&1 || true
+fi
+rm -f /etc/nftables.d/hoist-user-isolation.nft /etc/hosting-panel/valkey-tenant-admin.pass
 
 rm -f "${BINARIES[@]}" /etc/tmpfiles.d/hosting-panel.conf /etc/nginx/conf.d/hosting-panel.conf
 
@@ -90,7 +100,7 @@ if [[ "${PURGE}" -eq 1 ]]; then
 fi
 
 if [[ "${PURGE_APPS}" -eq 1 ]]; then
-  rm -rf /srv/apps /etc/platform/secrets /etc/nginx/conf.d/platform-managed
+  rm -rf /srv/apps /etc/platform/secrets /etc/platform/hosting-secrets /etc/nginx/conf.d/platform-managed
 fi
 
 echo "Hoist Panel uninstalled successfully."
