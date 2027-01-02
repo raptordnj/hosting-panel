@@ -165,7 +165,8 @@ type Manager struct {
 	ValkeyAdminPasswordFile string
 	ProFTPDAuthUserFile     string
 
-	ftpMu sync.Mutex
+	ftpMu   sync.Mutex
+	nginxMu sync.Mutex
 
 	// Binary overrides (default to standard PATH names).
 	UseraddBinary   string
@@ -881,7 +882,7 @@ func (m *Manager) SetHostingUserSuspended(ctx context.Context, req *agentv1.SetH
 		if _, err := m.runner().Run(ctx, ops.CommandSpec{
 			Binary: m.binaryOrDefault(m.SystemctlBinary, "systemctl"),
 			Args:   []string{"stop", sliceUnit},
-		}); err != nil {
+		}); err != nil && !isExitCode(err, 5) {
 			return nil, fmt.Errorf("systemctl stop %s: %w", sliceUnit, err)
 		}
 		resp.UnitsAffected = 1
@@ -895,9 +896,9 @@ func (m *Manager) SetHostingUserSuspended(ctx context.Context, req *agentv1.SetH
 		if req.GetLockShellAndFtp() {
 			if _, err := m.runner().Run(ctx, ops.CommandSpec{
 				Binary: m.binaryOrDefault(m.UsermodBinary, "usermod"),
-				Args:   []string{"-L", "--", username},
+				Args:   []string{"-L", "-e", "1", "--", username},
 			}); err != nil {
-				return nil, fmt.Errorf("usermod -L %s: %w", username, err)
+				return nil, fmt.Errorf("usermod -L -e 1 %s: %w", username, err)
 			}
 			if err := m.SetUserFTPSuspended(ctx, username, true); err != nil {
 				return nil, err
@@ -918,11 +919,22 @@ func (m *Manager) SetHostingUserSuspended(ctx context.Context, req *agentv1.SetH
 
 	// Unsuspend flow: unlock shell & FTP, restart slice & cron timers, and restore vhosts.
 	if req.GetLockShellAndFtp() {
+		usermod := m.binaryOrDefault(m.UsermodBinary, "usermod")
 		if _, err := m.runner().Run(ctx, ops.CommandSpec{
-			Binary: m.binaryOrDefault(m.UsermodBinary, "usermod"),
-			Args:   []string{"-U", "--", username},
+			Binary: usermod,
+			Args:   []string{"-U", "-e", "", "--", username},
 		}); err != nil {
-			return nil, fmt.Errorf("usermod -U %s: %w", username, err)
+			if !isExitCode(err, 1) {
+				return nil, fmt.Errorf("usermod -U -e '' %s: %w", username, err)
+			}
+			// Passwordless or already-unlocked accounts return exit code 1 from `usermod -U`;
+			// clear account expiration cleanly via `usermod -e ""`.
+			if _, expErr := m.runner().Run(ctx, ops.CommandSpec{
+				Binary: usermod,
+				Args:   []string{"-e", "", "--", username},
+			}); expErr != nil {
+				return nil, fmt.Errorf("usermod -e '' %s: %w", username, expErr)
+			}
 		}
 		if err := m.SetUserFTPSuspended(ctx, username, false); err != nil {
 			return nil, err

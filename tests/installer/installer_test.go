@@ -195,6 +195,7 @@ func TestInstallerHostingIsolationAndUninstallCleanup(t *testing.T) {
 		"/var/lib/hosting-panel/cages",
 		"/etc/platform/hosting-secrets",
 		"/etc/systemd/system/hoist-hosting.slice",
+		"chmod 0644 /etc/systemd/system/hoist-hosting.slice",
 		"CPUAccounting=true",
 		"MemoryAccounting=true",
 		"IOAccounting=true",
@@ -216,6 +217,20 @@ func TestInstallerHostingIsolationAndUninstallCleanup(t *testing.T) {
 	// Ensure tenant ACL file is NOT placed under root-only /etc/hosting-panel (which blocks valkey/redis EACCES & ACL SAVE).
 	if strings.Contains(installSrc, "/etc/hosting-panel/valkey-tenant.acl") {
 		t.Errorf("install.sh must not place tenant Valkey aclfile under /etc/hosting-panel (unreadable/unwritable by valkey/redis user)")
+	}
+
+	// Ensure no bare un-subshell'd umask call mutates the global shell umask in install.sh
+	// (specifically verifying configure_tenant_valkey_acls and secret blocks scope umask inside subshells).
+	lines := strings.Split(installSrc, "\n")
+	for idx, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "umask ") {
+			continue
+		}
+		if idx == 0 || strings.TrimSpace(lines[idx-1]) != "(" {
+			t.Errorf("install.sh line %d calls %q outside an immediately enclosing subshell '(': prev line=%q",
+				idx+1, trimmed, strings.TrimSpace(lines[idx-1]))
+		}
 	}
 
 	// Ensure aclfile config is wired BEFORE restarting the tenant Valkey unit, and live /proc remount runs BEFORE /etc/fstab append.

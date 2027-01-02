@@ -699,3 +699,110 @@ func TestLoginIdentifierAndSessionExposesPersonaAndImpersonation(t *testing.T) {
 		}
 	}
 }
+
+func TestImpersonatedSessionCannotMintOrDeleteAPITokens(t *testing.T) {
+	repo := identity.NewMemoryRepository()
+	svc := identity.NewService(repo)
+	ctx := context.Background()
+
+	rootUser, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:       "root-imp-tok@example.com",
+		Username:    "rootimptok",
+		Persona:     identity.PersonaRootAdmin,
+		DisplayName: "Root",
+		Password:    "root-password-123",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(root): %v", err)
+	}
+	aliceUser, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:       "alice-imp-tok@alice.test",
+		Username:    "aliceimptok",
+		Persona:     identity.PersonaEndUser,
+		DisplayName: "Alice",
+		Password:    "alice-password-123",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(alice): %v", err)
+	}
+
+	mux := http.NewServeMux()
+	identityhttp.RegisterRoutes(mux, svc)
+
+	// 1. Direct interactive session for alice CAN mint and delete API tokens.
+	aliceDirect, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: aliceUser.ID})
+	if err != nil {
+		t.Fatalf("CreateSession(alice): %v", err)
+	}
+	directCookie := &http.Cookie{Name: identityhttp.SessionCookieName, Value: aliceDirect.RawToken}
+
+	reqMintDirect := httptest.NewRequest(http.MethodPost, "/api/v1/auth/tokens", strings.NewReader(`{"name":"direct-ci","scopes":["apps:read"]}`))
+	reqMintDirect.AddCookie(directCookie)
+	reqMintDirect.Header.Set(identityhttp.CSRFHeaderName, aliceDirect.Session.CSRFToken)
+	recMintDirect := httptest.NewRecorder()
+	mux.ServeHTTP(recMintDirect, reqMintDirect)
+	assertNoStoreHeaders(t, "POST /api/v1/auth/tokens (direct)", recMintDirect.Result())
+	if recMintDirect.Code != http.StatusCreated {
+		t.Fatalf("direct session POST /api/v1/auth/tokens expected 201, got %d: %s", recMintDirect.Code, recMintDirect.Body.String())
+	}
+	var createdTok struct {
+		Token struct {
+			ID string `json:"id"`
+		} `json:"token"`
+		RawToken string `json:"raw_token"`
+	}
+	if err := json.Unmarshal(recMintDirect.Body.Bytes(), &createdTok); err != nil {
+		t.Fatalf("decode created token: %v", err)
+	}
+
+	// 2. SSO impersonation session targeting alice MUST receive 403 on POST and DELETE /api/v1/auth/tokens.
+	rootSess, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: rootUser.ID})
+	if err != nil {
+		t.Fatalf("CreateSession(root): %v", err)
+	}
+	impSess, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+		CallerSession:      rootSess.Session,
+		ImpersonatorUserID: rootUser.ID,
+		TargetUserID:       aliceUser.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateImpersonationSession: %v", err)
+	}
+	impCookie := &http.Cookie{Name: identityhttp.SessionCookieName, Value: impSess.RawToken}
+
+	reqMintImp := httptest.NewRequest(http.MethodPost, "/api/v1/auth/tokens", strings.NewReader(`{"name":"sso-backdoor","scopes":["apps:read"]}`))
+	reqMintImp.AddCookie(impCookie)
+	reqMintImp.Header.Set(identityhttp.CSRFHeaderName, impSess.Session.CSRFToken)
+	recMintImp := httptest.NewRecorder()
+	mux.ServeHTTP(recMintImp, reqMintImp)
+	assertNoStoreHeaders(t, "POST /api/v1/auth/tokens (impersonated)", recMintImp.Result())
+	if recMintImp.Code != http.StatusForbidden {
+		t.Fatalf("impersonated session POST /api/v1/auth/tokens expected 403, got %d: %s", recMintImp.Code, recMintImp.Body.String())
+	}
+
+	reqDelImp := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/tokens/"+createdTok.Token.ID, nil)
+	reqDelImp.AddCookie(impCookie)
+	reqDelImp.Header.Set(identityhttp.CSRFHeaderName, impSess.Session.CSRFToken)
+	recDelImp := httptest.NewRecorder()
+	mux.ServeHTTP(recDelImp, reqDelImp)
+	assertNoStoreHeaders(t, "DELETE /api/v1/auth/tokens/{id} (impersonated)", recDelImp.Result())
+	if recDelImp.Code != http.StatusForbidden {
+		t.Fatalf("impersonated session DELETE /api/v1/auth/tokens/{id} expected 403, got %d: %s", recDelImp.Code, recDelImp.Body.String())
+	}
+
+	// Token minted by alice's direct session must still be valid.
+	if _, err := svc.ValidateAPIToken(ctx, createdTok.RawToken); err != nil {
+		t.Fatalf("expected direct-session token to remain valid after blocked impersonated delete, got %v", err)
+	}
+
+	// 3. Direct session CAN still delete its own token.
+	reqDelDirect := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/tokens/"+createdTok.Token.ID, nil)
+	reqDelDirect.AddCookie(directCookie)
+	reqDelDirect.Header.Set(identityhttp.CSRFHeaderName, aliceDirect.Session.CSRFToken)
+	recDelDirect := httptest.NewRecorder()
+	mux.ServeHTTP(recDelDirect, reqDelDirect)
+	assertNoStoreHeaders(t, "DELETE /api/v1/auth/tokens/{id} (direct)", recDelDirect.Result())
+	if recDelDirect.Code != http.StatusNoContent {
+		t.Fatalf("direct session DELETE /api/v1/auth/tokens/{id} expected 204, got %d: %s", recDelDirect.Code, recDelDirect.Body.String())
+	}
+}

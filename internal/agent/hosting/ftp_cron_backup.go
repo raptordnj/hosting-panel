@@ -386,6 +386,56 @@ func (m *Manager) withFTPAuthLock(authPath string, fn func() error) error {
 	return fn()
 }
 
+func (m *Manager) suspendedCronTimersMarkerPath(username string) string {
+	return filepath.Join(m.systemdDir(), ".hoist-suspended-timers-"+username)
+}
+
+func (m *Manager) isSystemdUnitEnabled(ctx context.Context, systemctl, unitName string) (bool, error) {
+	res, err := m.runner().Run(ctx, ops.CommandSpec{
+		Binary: systemctl,
+		Args:   []string{"is-enabled", unitName},
+	})
+	if err != nil {
+		// systemctl is-enabled exits 1 for disabled/static/indirect/masked and 4 for missing.
+		if isExitCode(err, 1) || isExitCode(err, 4) || isExitCode(err, 5) {
+			return false, nil
+		}
+		return false, err
+	}
+	state := strings.TrimSpace(res.Stdout)
+	switch state {
+	case "", "enabled", "enabled-runtime":
+		return true, nil
+	default:
+		return false, nil
+	}
+}
+
+func readTimerMarkerFile(path, prefix string) ([]string, bool, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	seen := make(map[string]struct{})
+	var out []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		name := strings.TrimSpace(line)
+		if name == "" || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".timer") {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out, true, nil
+}
+
 func (m *Manager) setUserCronTimersSuspended(ctx context.Context, username string, suspended bool) (int32, error) {
 	entries, err := os.ReadDir(m.systemdDir())
 	if err != nil {
@@ -395,12 +445,11 @@ func (m *Manager) setUserCronTimersSuspended(ctx context.Context, username strin
 		return 0, fmt.Errorf("read systemd dir %s: %w", m.systemdDir(), err)
 	}
 	prefix := "hoist-ucron-" + username + "-"
-	action := "enable"
-	if suspended {
-		action = "disable"
-	}
 	systemctl := m.binaryOrDefault(m.SystemctlBinary, "systemctl")
-	var affected int32
+	markerPath := m.suspendedCronTimersMarkerPath(username)
+
+	presentTimers := make(map[string]struct{})
+	var sortedTimers []string
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
@@ -409,13 +458,84 @@ func (m *Manager) setUserCronTimersSuspended(ctx context.Context, username strin
 		if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".timer") {
 			continue
 		}
+		presentTimers[name] = struct{}{}
+		sortedTimers = append(sortedTimers, name)
+	}
+	sort.Strings(sortedTimers)
+
+	if suspended {
+		// Preserve any previously recorded suspended timers on idempotent re-suspend calls.
+		prevSuspended, markerExists, err := readTimerMarkerFile(markerPath, prefix)
+		if err != nil {
+			return 0, fmt.Errorf("read suspended timers marker %s: %w", markerPath, err)
+		}
+		recorded := make(map[string]struct{}, len(prevSuspended))
+		for _, t := range prevSuspended {
+			if _, stillExists := presentTimers[t]; stillExists {
+				recorded[t] = struct{}{}
+			}
+		}
+
+		var affected int32
+		for _, name := range sortedTimers {
+			enabled, err := m.isSystemdUnitEnabled(ctx, systemctl, name)
+			if err != nil {
+				return affected, fmt.Errorf("systemctl is-enabled %s: %w", name, err)
+			}
+			if !enabled {
+				continue
+			}
+			if _, err := m.runner().Run(ctx, ops.CommandSpec{
+				Binary: systemctl,
+				Args:   []string{"disable", "--now", name},
+			}); err != nil && !isExitCode(err, 5) {
+				return affected, fmt.Errorf("systemctl disable --now %s: %w", name, err)
+			}
+			recorded[name] = struct{}{}
+			affected++
+		}
+
+		if len(recorded) > 0 || markerExists {
+			names := make([]string, 0, len(recorded))
+			for name := range recorded {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			var content string
+			if len(names) > 0 {
+				content = strings.Join(names, "\n") + "\n"
+			}
+			if err := writeFileAtomic(markerPath, []byte(content), 0o600, m.chown, 0, 0); err != nil {
+				return affected, fmt.Errorf("write suspended timers marker %s: %w", markerPath, err)
+			}
+		}
+		return affected, nil
+	}
+
+	// Unsuspend: re-enable ONLY timers that were previously enabled before suspension.
+	recorded, markerExists, err := readTimerMarkerFile(markerPath, prefix)
+	if err != nil {
+		return 0, fmt.Errorf("read suspended timers marker %s: %w", markerPath, err)
+	}
+	if !markerExists {
+		return 0, nil
+	}
+
+	var affected int32
+	for _, name := range recorded {
+		if _, exists := presentTimers[name]; !exists {
+			continue
+		}
 		if _, err := m.runner().Run(ctx, ops.CommandSpec{
 			Binary: systemctl,
-			Args:   []string{action, "--now", name},
-		}); err != nil && (!suspended || !isExitCode(err, 5)) {
-			return affected, fmt.Errorf("systemctl %s --now %s: %w", action, name, err)
+			Args:   []string{"enable", "--now", name},
+		}); err != nil {
+			return affected, fmt.Errorf("systemctl enable --now %s: %w", name, err)
 		}
 		affected++
+	}
+	if err := os.Remove(markerPath); err != nil && !os.IsNotExist(err) {
+		return affected, fmt.Errorf("remove suspended timers marker %s: %w", markerPath, err)
 	}
 	return affected, nil
 }
@@ -1178,12 +1298,15 @@ func (m *Manager) RestoreAccountBackup(ctx context.Context, req *agentv1.Restore
 				}
 
 				baseName := filepath.Base(rel)
-				fileFD, openErr := openNoFollowBeneathFD(parentFD, baseName, unix.O_WRONLY|unix.O_CREAT|unix.O_TRUNC, uint32(perm))
+				fileFD, openErr := openNoFollowBeneathFD(parentFD, baseName, unix.O_WRONLY|unix.O_NONBLOCK|unix.O_CREAT|unix.O_TRUNC, uint32(perm))
 				if closeParent {
 					_ = unix.Close(parentFD)
 				}
 				if openErr != nil {
 					_ = gzr.Close()
+					if errors.Is(openErr, unix.ENXIO) {
+						return nil, fmt.Errorf("%w: restore target %q is not a regular file", ErrInvalidInput, rel)
+					}
 					return nil, fmt.Errorf("restore file %s: %w", rel, openErr)
 				}
 
@@ -1623,10 +1746,10 @@ func walkPinnedDirToTar(ctx context.Context, tw *tar.Writer, dirFD int, relPrefi
 			}
 
 		case unix.S_IFREG:
-			fileFD, openErr := openNoFollowBeneathFD(dirFD, name, unix.O_RDONLY, 0)
+			fileFD, openErr := openNoFollowBeneathFD(dirFD, name, unix.O_RDONLY|unix.O_NONBLOCK, 0)
 			if openErr != nil {
-				if errors.Is(openErr, unix.ENOENT) || errors.Is(openErr, ErrInvalidInput) {
-					// File disappeared or was raced into a symlink: never follow it.
+				if errors.Is(openErr, unix.ENOENT) || errors.Is(openErr, ErrInvalidInput) || errors.Is(openErr, unix.ENXIO) {
+					// File disappeared or was raced into a symlink/FIFO: never follow or block on it.
 					continue
 				}
 				return fmt.Errorf("open file %q: %w", rel, openErr)
@@ -1867,7 +1990,7 @@ func (m *Manager) StreamAccountBackup(ctx context.Context, req *agentv1.StreamAc
 	}
 
 	leaf := segs[len(segs)-1]
-	fileFD, openErr := openNoFollowBeneathFD(parentFD, leaf, unix.O_RDONLY, 0)
+	fileFD, openErr := openNoFollowBeneathFD(parentFD, leaf, unix.O_RDONLY|unix.O_NONBLOCK, 0)
 	if closeParent {
 		_ = unix.Close(parentFD)
 	}

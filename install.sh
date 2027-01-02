@@ -534,11 +534,13 @@ configure_tenant_valkey_acls() {
     admin_pass="$(tr -d '\r\n' <"${TENANT_VALKEY_ADMIN_PASS_FILE}")"
   else
     admin_pass="$(openssl rand -hex 32)"
-    umask 0077
-    printf '%s\n' "${admin_pass}" >"${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp"
-    chown root:root "${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp"
-    chmod 0600 "${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp"
-    mv -f "${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp" "${TENANT_VALKEY_ADMIN_PASS_FILE}"
+    (
+      umask 0077
+      printf '%s\n' "${admin_pass}" >"${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp"
+      chown root:root "${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp"
+      chmod 0600 "${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp"
+      mv -f "${TENANT_VALKEY_ADMIN_PASS_FILE}.tmp" "${TENANT_VALKEY_ADMIN_PASS_FILE}"
+    )
   fi
   chmod 0600 "${TENANT_VALKEY_ADMIN_PASS_FILE}"
   chown root:root "${TENANT_VALKEY_ADMIN_PASS_FILE}"
@@ -559,14 +561,16 @@ configure_tenant_valkey_acls() {
   install -d -m 0750 -o "${kv_user}" -g "${kv_user}" "${kv_data_dir}"
 
   if [[ ! -f "${tenant_acl_file}" ]]; then
-    umask 0077
-    cat >"${tenant_acl_file}.tmp" <<EOF
+    (
+      umask 0077
+      cat >"${tenant_acl_file}.tmp" <<EOF
 user default off
 user ${TENANT_VALKEY_ADMIN_USER} on >${admin_pass} ~* &* +@all
 EOF
-    chown "${kv_user}:${kv_user}" "${tenant_acl_file}.tmp"
-    chmod 0600 "${tenant_acl_file}.tmp"
-    mv -f "${tenant_acl_file}.tmp" "${tenant_acl_file}"
+      chown "${kv_user}:${kv_user}" "${tenant_acl_file}.tmp"
+      chmod 0600 "${tenant_acl_file}.tmp"
+      mv -f "${tenant_acl_file}.tmp" "${tenant_acl_file}"
+    )
   else
     chown "${kv_user}:${kv_user}" "${tenant_acl_file}"
     chmod 0600 "${tenant_acl_file}"
@@ -655,6 +659,7 @@ MemoryAccounting=true
 IOAccounting=true
 TasksAccounting=true
 EOF
+  chmod 0644 /etc/systemd/system/hoist-hosting.slice
 
   # 3. Enable nftables daemon if present so node-agent atomic inet hoist_user_isolation rules persist cleanly.
   if systemctl list-unit-files nftables.service >/dev/null 2>&1; then
@@ -770,16 +775,18 @@ setup_certificates_and_env() {
 
   # Persistent ECDSA internal CA compatible with nodes.LoadCA().
   if [[ ! -f "${PANEL_PKI_DIR}/ca.crt" || ! -f "${PANEL_PKI_DIR}/ca.key" ]]; then
-    umask 0077
-    openssl ecparam -name prime256v1 -genkey -noout -out "${PANEL_PKI_DIR}/ca.key"
-    openssl req -x509 -new -key "${PANEL_PKI_DIR}/ca.key" -sha256 -days 3650 \
-      -subj "/CN=Hoist Panel Internal Root CA" \
-      -addext "basicConstraints=critical,CA:TRUE" \
-      -addext "keyUsage=critical,keyCertSign,cRLSign" \
-      -out "${PANEL_PKI_DIR}/ca.crt"
-    chown root:"${PANEL_GROUP}" "${PANEL_PKI_DIR}/ca.key" "${PANEL_PKI_DIR}/ca.crt"
-    chmod 0640 "${PANEL_PKI_DIR}/ca.key"
-    chmod 0644 "${PANEL_PKI_DIR}/ca.crt"
+    (
+      umask 0077
+      openssl ecparam -name prime256v1 -genkey -noout -out "${PANEL_PKI_DIR}/ca.key"
+      openssl req -x509 -new -key "${PANEL_PKI_DIR}/ca.key" -sha256 -days 3650 \
+        -subj "/CN=Hoist Panel Internal Root CA" \
+        -addext "basicConstraints=critical,CA:TRUE" \
+        -addext "keyUsage=critical,keyCertSign,cRLSign" \
+        -out "${PANEL_PKI_DIR}/ca.crt"
+      chown root:"${PANEL_GROUP}" "${PANEL_PKI_DIR}/ca.key" "${PANEL_PKI_DIR}/ca.crt"
+      chmod 0640 "${PANEL_PKI_DIR}/ca.key"
+      chmod 0644 "${PANEL_PKI_DIR}/ca.crt"
+    )
   fi
 
   # Self-signed ECDSA TLS cert for immediate CloudPanel-style HTTPS on :8443.
@@ -791,15 +798,17 @@ setup_certificates_and_env() {
     if [[ "${pub_ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
       san="${san},IP:${pub_ip}"
     fi
-    umask 0077
-    openssl ecparam -name prime256v1 -genkey -noout -out "${PANEL_TLS_DIR}/panel.key"
-    openssl req -x509 -new -key "${PANEL_TLS_DIR}/panel.key" -sha256 -days 825 \
-      -subj "/CN=${cn}" \
-      -addext "subjectAltName=${san}" \
-      -out "${PANEL_TLS_DIR}/panel.crt"
-    chown root:root "${PANEL_TLS_DIR}/panel.key" "${PANEL_TLS_DIR}/panel.crt"
-    chmod 0600 "${PANEL_TLS_DIR}/panel.key"
-    chmod 0644 "${PANEL_TLS_DIR}/panel.crt"
+    (
+      umask 0077
+      openssl ecparam -name prime256v1 -genkey -noout -out "${PANEL_TLS_DIR}/panel.key"
+      openssl req -x509 -new -key "${PANEL_TLS_DIR}/panel.key" -sha256 -days 825 \
+        -subj "/CN=${cn}" \
+        -addext "subjectAltName=${san}" \
+        -out "${PANEL_TLS_DIR}/panel.crt"
+      chown root:root "${PANEL_TLS_DIR}/panel.key" "${PANEL_TLS_DIR}/panel.crt"
+      chmod 0600 "${PANEL_TLS_DIR}/panel.key"
+      chmod 0644 "${PANEL_TLS_DIR}/panel.crt"
+    )
   fi
 
   local master_kek webhook_secret
@@ -818,8 +827,9 @@ setup_certificates_and_env() {
     is_fresh_install=1
   fi
 
-  umask 0027
-  cat >"${PANEL_ENV_FILE}.tmp" <<EOF
+  (
+    umask 0027
+    cat >"${PANEL_ENV_FILE}.tmp" <<EOF
 PANEL_LISTEN_ADDR=127.0.0.1:8080
 DATABASE_URL=${DATABASE_URL}
 CACHE_REDIS_URL=redis://127.0.0.1:16379/0
@@ -834,9 +844,10 @@ PANEL_CA_KEY_FILE=${PANEL_PKI_DIR}/ca.key
 WEBHOOK_URL=${WEBHOOK_URL}
 WEBHOOK_SECRET=${webhook_secret}
 EOF
-  chown root:"${PANEL_GROUP}" "${PANEL_ENV_FILE}.tmp"
-  chmod 0640 "${PANEL_ENV_FILE}.tmp"
-  mv -f "${PANEL_ENV_FILE}.tmp" "${PANEL_ENV_FILE}"
+    chown root:"${PANEL_GROUP}" "${PANEL_ENV_FILE}.tmp"
+    chmod 0640 "${PANEL_ENV_FILE}.tmp"
+    mv -f "${PANEL_ENV_FILE}.tmp" "${PANEL_ENV_FILE}"
+  )
 
   # Ephemeral bootstrap admin credentials (0600, deleted immediately once /readyz passes).
   if [[ "${is_fresh_install}" -eq 1 || -f "${PANEL_BOOTSTRAP_FILE}" || -n "${ADMIN_PASSWORD}" ]]; then
@@ -844,13 +855,15 @@ EOF
       ADMIN_PASSWORD="$(openssl rand -base64 18 | tr -dc 'A-Za-z0-9' | head -c 20)"
       GENERATED_ADMIN_PASSWORD=1
     fi
-    umask 0077
-    cat >"${PANEL_BOOTSTRAP_FILE}" <<EOF
+    (
+      umask 0077
+      cat >"${PANEL_BOOTSTRAP_FILE}" <<EOF
 BOOTSTRAP_ADMIN_EMAIL=${ADMIN_EMAIL}
 BOOTSTRAP_ADMIN_PASSWORD=${ADMIN_PASSWORD}
 EOF
-    chown root:root "${PANEL_BOOTSTRAP_FILE}"
-    chmod 0600 "${PANEL_BOOTSTRAP_FILE}"
+      chown root:root "${PANEL_BOOTSTRAP_FILE}"
+      chmod 0600 "${PANEL_BOOTSTRAP_FILE}"
+    )
   fi
 
   log_ok "Secrets and TLS certificates configured."

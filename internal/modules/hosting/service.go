@@ -273,6 +273,9 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 			if perr != nil {
 				return perr
 			}
+			if selfPkg.OwnerResellerID != nil {
+				return fmt.Errorf("%w: reseller self-account requires a root-owned package", ErrInvalidInput)
+			}
 			if _, aerr := s.repo.GetAccountByUsername(txCtx, username); aerr == nil {
 				return ErrConflict
 			} else if !errors.Is(aerr, ErrNotFound) {
@@ -341,6 +344,9 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 			uid, uerr := s.repo.NextLinuxUID(txCtx)
 			if uerr != nil {
 				return uerr
+			}
+			if uid < MinLinuxUID || uid > MaxLinuxUID {
+				return fmt.Errorf("%w: allocated linux_uid %d out of bounds [%d,%d]", ErrQuotaExceeded, uid, MinLinuxUID, MaxLinuxUID)
 			}
 
 			selfAcct := Account{
@@ -2194,8 +2200,7 @@ func limitsIncreased(oldL, newL PackageLimits) bool {
 	// Changing finite DB limit to unlimited (-1) or a larger finite limit counts as an increase.
 	if newL.MaxDatabases < 0 && oldL.MaxDatabases >= 0 {
 		return true
-	}
-	if newL.MaxDatabases > oldL.MaxDatabases {
+	} else if oldL.MaxDatabases >= 0 && newL.MaxDatabases > oldL.MaxDatabases {
 		return true
 	}
 	return false

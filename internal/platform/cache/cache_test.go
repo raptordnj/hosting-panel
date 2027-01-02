@@ -727,6 +727,53 @@ func TestPubSubReconnectTriggersFlushLocal(t *testing.T) {
 	}
 }
 
+func TestProbeOnlyDisableLocalCacheWritePreventsUntaggedL1Population(t *testing.T) {
+	client, _ := startEphemeralCacheValkey(t)
+	ctx := context.Background()
+
+	l1a := cache.NewTwoTierCache(client, cache.Options{MaxEntries: 128, InstanceID: "node-a"})
+	l1b := cache.NewTwoTierCache(client, cache.Options{MaxEntries: 128, InstanceID: "node-b"})
+
+	key := "probe:nolocal:v1:item1"
+	_, err := cache.GetOrLoad(ctx, l1a, key, cache.EntryOptions{
+		L1TTL: time.Minute,
+		L2TTL: 5 * time.Minute,
+		Tags:  []string{"dyn:tag:1"},
+	}, func(context.Context) (sampleSnapshot, bool, error) {
+		return sampleSnapshot{ID: "item1", Role: "admin"}, true, nil
+	})
+	if err != nil {
+		t.Fatalf("seed via l1a failed: %v", err)
+	}
+
+	// On cold L1 replica l1b, ProbeOnly with DisableLocalCacheWrite MUST hit L2 without populating L1.
+	box, hit, err := cache.ProbeOnly[sampleSnapshot](ctx, l1b, key, cache.EntryOptions{
+		DisableLocalCacheWrite: true,
+	})
+	if err != nil || !hit || !box.Found || box.Value.ID != "item1" {
+		t.Fatalf("expected L2 hit on l1b, got box=%+v hit=%v err=%v", box, hit, err)
+	}
+	if st := l1b.Stats(); st.Entries != 0 {
+		t.Fatalf("expected 0 L1 entries on l1b after DisableLocalCacheWrite probe, got %+v", st)
+	}
+	if _, localHit := cache.TryGetLocal[sampleSnapshot](l1b, key); localHit {
+		t.Fatal("expected TryGetLocal to miss when DisableLocalCacheWrite suppressed L1 write")
+	}
+
+	// Caller writes directly into L1 with full tags via SetLocal; DeleteLocal by tag MUST evict cleanly.
+	cache.SetLocal(l1b, key, box, cache.EntryOptions{
+		L1TTL: time.Minute,
+		Tags:  []string{"dyn:tag:1"},
+	})
+	if _, localHit := cache.TryGetLocal[sampleSnapshot](l1b, key); !localHit {
+		t.Fatal("expected TryGetLocal hit after SetLocal")
+	}
+	l1b.DeleteLocal(nil, []string{"dyn:tag:1"})
+	if _, localHit := cache.TryGetLocal[sampleSnapshot](l1b, key); localHit {
+		t.Fatal("expected DeleteLocal by tag to evict SetLocal entry cleanly")
+	}
+}
+
 func BenchmarkTwoTierCacheL1Parallel(b *testing.B) {
 	const keyCount = 1024
 	c := cache.NewTwoTierCache(nil, cache.Options{

@@ -52,15 +52,18 @@ export function ResellerBrandingPage() {
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (!brandingQuery.isSuccess) return;
     const nameservers = nameserversRaw
       .split(/[\n,]+/)
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const existingBranding = brandingQuery.data?.branding ?? {};
     saveMutation.mutate({
       company_name: companyName.trim(),
       nameservers,
       branding: {
+        ...existingBranding,
         company_name: companyName.trim(),
         logo_url: logoURL.trim() || undefined,
         support_url: supportURL.trim() || undefined,
@@ -183,6 +186,7 @@ export function ResellerBrandingPage() {
               <Button
                 type="submit"
                 variant="primary"
+                disabled={!brandingQuery.isSuccess}
                 loading={saveMutation.isPending}
                 leftIcon={<Save className="h-4 w-4" aria-hidden="true" />}
               >

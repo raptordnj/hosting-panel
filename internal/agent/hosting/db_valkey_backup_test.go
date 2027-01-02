@@ -13,10 +13,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"github.com/hosting-panel/hosting-panel/internal/agent/ops"
 	"golang.org/x/crypto/bcrypt"
+	"golang.org/x/sys/unix"
 )
 
 // Compile-time check that *Manager satisfies the complete 15-method HostingOps contract.
@@ -1209,5 +1211,207 @@ func TestFTPConcurrencyAndSuspendTerminateCleanup(t *testing.T) {
 	}
 	if len(entries) != 1 || entries["deploy@bob.example"].Login != "deploy@bob.example" {
 		t.Fatalf("expected only bob's FTP entry to remain after terminating alice, got %+v", entries)
+	}
+}
+
+func TestFIFODoSPreventionInFileManagerBackupAndRestore(t *testing.T) {
+	mgr, _ := newTestManager(t, &mockCommandRunner{})
+	ctx := context.Background()
+
+	layout, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001)
+	if err != nil {
+		t.Fatalf("EnsureUserHomeLayout: %v", err)
+	}
+
+	// Create a regular file and a tenant-crafted named pipe (FIFO) with no writer/reader.
+	regularFile := filepath.Join(layout.PublicHTMLDir, "index.html")
+	if err := os.WriteFile(regularFile, []byte("<h1>Hello</h1>"), 0o644); err != nil {
+		t.Fatalf("write index.html: %v", err)
+	}
+	fifoPath := filepath.Join(layout.PublicHTMLDir, "trap.fifo")
+	if err := unix.Mkfifo(fifoPath, 0o600); err != nil {
+		t.Fatalf("Mkfifo: %v", err)
+	}
+
+	// 1. File Manager READ_FILE on FIFO MUST reject immediately (<100ms) with ErrInvalidInput without blocking.
+	start := time.Now()
+	_, err = mgr.ManageHostingFiles(ctx, &agentv1.ManageHostingFilesRequest{
+		Username: "alice",
+		Uid:      2001,
+		Gid:      2001,
+		Op:       agentv1.HostingFileOp_HOSTING_FILE_OP_READ_FILE,
+		RelPath:  "public_html/trap.fifo",
+	})
+	elapsed := time.Since(start)
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("ManageHostingFiles READ_FILE on FIFO expected ErrInvalidInput, got %v", err)
+	}
+	if elapsed >= 100*time.Millisecond {
+		t.Fatalf("ManageHostingFiles READ_FILE on FIFO took %v (expected <100ms)", elapsed)
+	}
+
+	// 2. RunAccountBackup with FIFO inside /home/alice MUST skip FIFO immediately (<100ms) and still archive index.html.
+	masterKEK := bytes.Repeat([]byte{0x42}, 32)
+	aliceKey, err := DeriveAccountBackupKey(masterKEK, "acct_fifo")
+	if err != nil {
+		t.Fatalf("DeriveAccountBackupKey: %v", err)
+	}
+	backupPath := filepath.Join(layout.BackupDir, "bkp_fifo.tar.gz.enc")
+	start = time.Now()
+	runResp, err := mgr.RunAccountBackup(ctx, &agentv1.RunAccountBackupRequest{
+		AccountId:     "acct_fifo",
+		BackupId:      "bkp_fifo",
+		Username:      "alice",
+		Uid:           2001,
+		Kind:          agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_HOME,
+		LocalDestPath: backupPath,
+		EncryptionKey: aliceKey,
+	})
+	elapsed = time.Since(start)
+	if err != nil {
+		t.Fatalf("RunAccountBackup with FIFO failed: %v", err)
+	}
+	if elapsed >= 250*time.Millisecond {
+		t.Fatalf("RunAccountBackup with FIFO took %v (expected fast non-blocking skip)", elapsed)
+	}
+
+	// 3. RestoreAccountBackup over a tenant-planted FIFO at the target regular file path MUST fail immediately (<100ms) without hanging.
+	if err := os.Remove(regularFile); err != nil {
+		t.Fatalf("remove index.html: %v", err)
+	}
+	if err := unix.Mkfifo(regularFile, 0o600); err != nil {
+		t.Fatalf("Mkfifo over restore target: %v", err)
+	}
+
+	start = time.Now()
+	_, err = mgr.RestoreAccountBackup(ctx, &agentv1.RestoreAccountBackupRequest{
+		AccountId:      "acct_fifo",
+		BackupId:       "bkp_fifo",
+		Username:       "alice",
+		Uid:            2001,
+		Gid:            2001,
+		Kind:           agentv1.HostingBackupKind_HOSTING_BACKUP_KIND_HOME,
+		StoragePath:    backupPath,
+		EncryptionKey:  aliceKey,
+		ExpectedSha256: runResp.GetSha256(),
+	})
+	elapsed = time.Since(start)
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("RestoreAccountBackup over FIFO expected ErrInvalidInput, got %v", err)
+	}
+	if elapsed >= 100*time.Millisecond {
+		t.Fatalf("RestoreAccountBackup over FIFO took %v (expected <100ms)", elapsed)
+	}
+}
+
+func TestSuspendUnsuspendCronTimersRestoresOnlyPreviouslyEnabledTimers(t *testing.T) {
+	ctx := context.Background()
+	timerState := map[string]bool{
+		"hoist-ucron-alice-jobenabled.timer":  true,
+		"hoist-ucron-alice-jobdisabled.timer": false,
+	}
+
+	runner := &mockCommandRunner{
+		handler: func(spec ops.CommandSpec, _ string) (ops.CommandResult, error) {
+			if spec.Binary != "systemctl" || len(spec.Args) == 0 {
+				return ops.CommandResult{}, nil
+			}
+			switch spec.Args[0] {
+			case "is-enabled":
+				unit := spec.Args[1]
+				if timerState[unit] {
+					return ops.CommandResult{Stdout: "enabled\n"}, nil
+				}
+				return ops.CommandResult{ExitCode: 1, Stdout: "disabled\n"}, &ops.CommandError{
+					Binary:   spec.Binary,
+					ExitCode: 1,
+					Stderr:   "disabled\n",
+					Err:      errors.New("exit status 1"),
+				}
+			case "disable":
+				if len(spec.Args) >= 3 {
+					timerState[spec.Args[2]] = false
+				}
+			case "enable":
+				if len(spec.Args) >= 3 {
+					timerState[spec.Args[2]] = true
+				}
+			}
+			return ops.CommandResult{}, nil
+		},
+	}
+
+	mgr, _ := newTestManager(t, runner)
+	if _, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001); err != nil {
+		t.Fatalf("EnsureUserHomeLayout: %v", err)
+	}
+
+	// Provision one enabled and one disabled cron job.
+	if _, _, err := mgr.ApplyUserCronJob(ctx, UserCronJobSpec{
+		Username:    "alice",
+		UID:         2001,
+		GID:         2001,
+		JobID:       "jobenabled",
+		Schedule:    "@hourly",
+		CommandArgv: []string{"/usr/bin/php", "a.php"},
+		Enabled:     true,
+	}); err != nil {
+		t.Fatalf("ApplyUserCronJob(enabled): %v", err)
+	}
+	if _, _, err := mgr.ApplyUserCronJob(ctx, UserCronJobSpec{
+		Username:    "alice",
+		UID:         2001,
+		GID:         2001,
+		JobID:       "jobdisabled",
+		Schedule:    "@daily",
+		CommandArgv: []string{"/usr/bin/php", "b.php"},
+		Enabled:     false,
+	}); err != nil {
+		t.Fatalf("ApplyUserCronJob(disabled): %v", err)
+	}
+
+	beforeSuspendCalls := len(runner.snapshot())
+
+	// Suspend twice (verifying idempotency does not lose previously recorded enabled timer).
+	for i := 0; i < 2; i++ {
+		if _, err := mgr.SetHostingUserSuspended(ctx, &agentv1.SetHostingUserSuspendedRequest{
+			AccountId:    "acct_alice",
+			Username:     "alice",
+			Uid:          2001,
+			Suspended:    true,
+			TemplateKind: agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503,
+		}); err != nil {
+			t.Fatalf("SetHostingUserSuspended(true) #%d: %v", i+1, err)
+		}
+	}
+
+	if timerState["hoist-ucron-alice-jobenabled.timer"] {
+		t.Fatal("expected enabled timer to be disabled during suspension")
+	}
+
+	// Unsuspend -> ONLY jobenabled must be re-enabled; jobdisabled must remain disabled!
+	if _, err := mgr.SetHostingUserSuspended(ctx, &agentv1.SetHostingUserSuspendedRequest{
+		AccountId: "acct_alice",
+		Username:  "alice",
+		Uid:       2001,
+		Suspended: false,
+	}); err != nil {
+		t.Fatalf("SetHostingUserSuspended(false): %v", err)
+	}
+
+	if !timerState["hoist-ucron-alice-jobenabled.timer"] {
+		t.Fatal("expected previously enabled timer to be re-enabled on unsuspend")
+	}
+	if timerState["hoist-ucron-alice-jobdisabled.timer"] {
+		t.Fatal("previously disabled timer MUST NOT be enabled on unsuspend")
+	}
+
+	for _, c := range runner.snapshot()[beforeSuspendCalls:] {
+		if c.Binary == "systemctl" && slices.Equal(c.Args, []string{"enable", "--now", "hoist-ucron-alice-jobdisabled.timer"}) {
+			t.Fatalf("unexpected systemctl enable --now on previously disabled timer: %+v", c)
+		}
+	}
+	if _, err := os.Stat(mgr.suspendedCronTimersMarkerPath("alice")); !os.IsNotExist(err) {
+		t.Fatalf("expected suspended timers marker file to be removed after unsuspend, err=%v", err)
 	}
 }

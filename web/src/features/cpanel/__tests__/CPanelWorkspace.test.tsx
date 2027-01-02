@@ -617,4 +617,95 @@ describe('End-User cPanel Workspace', () => {
     });
     expect(createdDbUserPayload).toMatchObject({ engine: 'mysql', username: 'alice_storeuser' });
   });
+
+  it('disables .env Save while loading or errored and supports deleting a single key without wiping other keys', async () => {
+    const user = userEvent.setup();
+    let resolveEnvFetch: ((res: Response) => void) | null = null;
+    let envState: Record<string, string> = {
+      DATABASE_URL: 'postgres://alice@localhost/alice_app',
+      CACHE_PREFIX: 'alice:',
+    };
+    let envMode: 'pending' | 'error' | 'ok' = 'pending';
+    const putPayloads: Array<Record<string, unknown>> = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+        if (url === '/api/v1/cpanel/account') return jsonResponse(aliceDetail);
+        if (url === '/api/v1/cpanel/usage') return jsonResponse(aliceUsageSummary);
+        if (url === '/api/v1/cpanel/domains') return jsonResponse({ items: [primaryDomain] });
+        if (url === `/api/v1/cpanel/domains/${primaryDomain.id}/redirects`) {
+          return jsonResponse({ items: [] });
+        }
+        if (url === `/api/v1/cpanel/domains/${primaryDomain.id}/security`) {
+          return jsonResponse({ items: [] });
+        }
+        if (url === `/api/v1/cpanel/domains/${primaryDomain.id}/env` && method === 'GET') {
+          if (envMode === 'pending') {
+            return new Promise<Response>((resolve) => {
+              resolveEnvFetch = resolve;
+            });
+          }
+          if (envMode === 'error') {
+            return jsonResponse({ title: 'Internal Server Error', status: 500 }, 500);
+          }
+          return jsonResponse({ env: envState });
+        }
+        if (url === `/api/v1/cpanel/domains/${primaryDomain.id}/env` && method === 'PUT') {
+          const parsed = JSON.parse(String(init?.body)) as { env: Record<string, string> };
+          putPayloads.push(parsed);
+          envState = parsed.env;
+          return jsonResponse({ env: envState });
+        }
+        return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+      }),
+    );
+
+    const { queryClient } = renderCPanel();
+    queryClient.setDefaultOptions({ queries: { retry: false } });
+
+    await user.click(await screen.findByRole('button', { name: /domains manager/i }));
+    const drawer = await screen.findByRole('dialog', { name: /domains manager/i });
+    await user.click(within(drawer).getByRole('button', { name: /configure/i }));
+
+    // 1. While .env query is pending, typing a key MUST keep Save Env disabled.
+    const keyInput = within(drawer).getByLabelText(/env variable key/i);
+    const valInput = within(drawer).getByLabelText(/env variable value/i);
+    const saveBtn = within(drawer).getByRole('button', { name: /save env/i });
+    await user.type(keyInput, 'NEW_KEY');
+    await user.type(valInput, '123');
+    expect(saveBtn).toBeDisabled();
+
+    // 2. If .env query errors, Save Env MUST stay disabled so existing keys are never overwritten.
+    envMode = 'error';
+    resolveEnvFetch!(jsonResponse({ title: 'Internal Server Error', status: 500 }, 500));
+    expect(
+      await within(drawer).findByText(/unable to load existing environment variables/i),
+    ).toBeInTheDocument();
+    expect(saveBtn).toBeDisabled();
+    expect(putPayloads).toHaveLength(0);
+
+    // 3. Re-select domain so GET succeeds with existing keys -> Save Env enables & single-key delete removes only that key.
+    envMode = 'ok';
+    await user.click(within(drawer).getByRole('button', { name: /configure/i }));
+    await user.click(within(drawer).getByRole('button', { name: /configure/i }));
+
+    expect(
+      await within(drawer).findByText('DATABASE_URL=postgres://alice@localhost/alice_app'),
+    ).toBeInTheDocument();
+    expect(within(drawer).getByText('CACHE_PREFIX=alice:')).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: /save env/i })).toBeEnabled();
+
+    await user.click(within(drawer).getByRole('button', { name: /delete env variable CACHE_PREFIX/i }));
+    await waitFor(() => {
+      expect(putPayloads).toHaveLength(1);
+    });
+    expect(putPayloads[0]).toEqual({
+      env: {
+        DATABASE_URL: 'postgres://alice@localhost/alice_app',
+      },
+    });
+  });
 });

@@ -341,6 +341,10 @@ func (s *service) CreateSession(ctx context.Context, input CreateSessionInput) (
 // audited SSO impersonation session. Rejects nested impersonation and root_admin targets
 // with ErrForbidden.
 func (s *service) CreateImpersonationSession(ctx context.Context, input CreateImpersonationSessionInput) (CreatedSession, error) {
+	now := s.now().UTC()
+	if !input.CallerSession.IsActive(now) {
+		return CreatedSession{}, ErrSessionInvalid
+	}
 	if input.CallerSession.ImpersonatorUserID != nil && strings.TrimSpace(*input.CallerSession.ImpersonatorUserID) != "" {
 		return CreatedSession{}, fmt.Errorf("%w: nested impersonation is forbidden", ErrForbidden)
 	}
@@ -413,7 +417,7 @@ func (s *service) CreateImpersonationSession(ctx context.Context, input CreateIm
 		}
 	}
 
-	now := s.now().UTC()
+	now = s.now().UTC()
 	impIDCopy := impersonator.ID
 	sess := Session{
 		ID:                     id,

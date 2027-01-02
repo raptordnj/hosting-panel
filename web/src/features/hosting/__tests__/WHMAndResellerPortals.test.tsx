@@ -10,6 +10,7 @@ import { ToastProvider } from '../../../components/ui';
 import { ResellerCenterPage } from '../../whm/ResellerCenterPage';
 import { ResellerPackagesPage } from '../../reseller/ResellerPackagesPage';
 import { ResellerAccountsPage } from '../../reseller/ResellerAccountsPage';
+import { ResellerBrandingPage } from '../../reseller/ResellerBrandingPage';
 import type { SessionResponse } from '../../../lib/types';
 import type {
   Account,
@@ -1226,5 +1227,69 @@ describe('WHM Root & Reseller Portals + Sticky SSO Impersonation Flow', () => {
     // Zero stale-cookie 403 cross-persona requests were ever issued!
     expect(forbiddenCalls).toEqual([]);
     view.unmount();
+  });
+
+  it('ResellerBrandingPage preserves existing branding fields (custom_css, primary_color, support_email) when saving', async () => {
+    const user = userEvent.setup();
+    let putBody: Record<string, unknown> | null = null;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+
+        if (url === '/api/v1/reseller/branding' && method === 'GET') {
+          return jsonResponse({
+            company_name: 'Acme Hosting',
+            nameservers: ['ns1.acme.example', 'ns2.acme.example'],
+            branding: {
+              company_name: 'Acme Hosting',
+              logo_url: 'https://cdn.acme.example/logo.svg',
+              support_url: 'https://support.acme.example',
+              suspended_html: '<p>Suspended</p>',
+              bandwidth_exceeded_html: '<p>Bandwidth</p>',
+              custom_css: '.brand-header { background: #102030; }',
+              primary_color: '#1d4ed8',
+              support_email: 'help@acme.example',
+            },
+          });
+        }
+        if (url === '/api/v1/reseller/branding' && method === 'PUT') {
+          putBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return jsonResponse(putBody);
+        }
+        return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+      }),
+    );
+
+    renderWithProviders(<ResellerBrandingPage />);
+
+    const companyInput = await screen.findByLabelText(/company name/i);
+    await waitFor(() => {
+      expect(companyInput).toHaveValue('Acme Hosting');
+    });
+
+    await user.clear(companyInput);
+    await user.type(companyInput, 'Acme Cloud Pro');
+    await user.click(screen.getByRole('button', { name: /save branding/i }));
+
+    await waitFor(() => {
+      expect(putBody).not.toBeNull();
+    });
+    expect(putBody).toMatchObject({
+      company_name: 'Acme Cloud Pro',
+      nameservers: ['ns1.acme.example', 'ns2.acme.example'],
+      branding: {
+        company_name: 'Acme Cloud Pro',
+        logo_url: 'https://cdn.acme.example/logo.svg',
+        support_url: 'https://support.acme.example',
+        suspended_html: '<p>Suspended</p>',
+        bandwidth_exceeded_html: '<p>Bandwidth</p>',
+        custom_css: '.brand-header { background: #102030; }',
+        primary_color: '#1d4ed8',
+        support_email: 'help@acme.example',
+      },
+    });
   });
 });

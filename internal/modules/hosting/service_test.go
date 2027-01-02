@@ -1772,4 +1772,116 @@ func TestCreateResellerNoOrphanIdentityAndPureDowngradeAndScopedEvictions(t *tes
 	}
 }
 
+func TestLimitsIncreasedUnlimitedToFiniteDowngradeAndSelfAccountInvariants(t *testing.T) {
+	// 1. limitsIncreased: -1 (unlimited) -> finite (5) is a downgrade (false), NOT an increase!
+	base := PackageLimits{
+		DiskQuotaMB:      2000,
+		BandwidthQuotaMB: 20000,
+		MaxInodes:        100000,
+		CPUMillicores:    1000,
+		MemoryMB:         1024,
+		MaxDatabases:     -1,
+	}
+	finite := base
+	finite.MaxDatabases = 5
+	if limitsIncreased(base, finite) {
+		t.Fatal("expected limitsIncreased(-1 -> 5) to be false (downgrade)")
+	}
+	if !limitsIncreased(finite, base) {
+		t.Fatal("expected limitsIncreased(5 -> -1) to be true (upgrade to unlimited)")
+	}
+	larger := finite
+	larger.MaxDatabases = 10
+	if !limitsIncreased(finite, larger) {
+		t.Fatal("expected limitsIncreased(5 -> 10) to be true")
+	}
+	if limitsIncreased(larger, finite) {
+		t.Fatal("expected limitsIncreased(10 -> 5) to be false")
+	}
+	if limitsIncreased(base, base) {
+		t.Fatal("expected limitsIncreased(-1 -> -1) to be false")
+	}
+
+	// 2. CreateReseller OwnsSelfAccount enforces root-owned selfPkg and UID bounds [MinLinuxUID..MaxLinuxUID].
+	ctx := context.Background()
+	svc, repo, _ := newTestService(t)
+	root := rootActor()
+
+	ownerRes, err := svc.CreateReseller(ctx, root, CreateResellerRequest{
+		Username:         "pkgowner",
+		IdentityUserID:   "usr_pkgowner",
+		ACLListID:        strPtr(DefaultACLListID),
+		MaxAccounts:      5,
+		DiskQuotaMB:      20_000,
+		BandwidthQuotaMB: 200_000,
+		MaxDatabases:     -1,
+	})
+	if err != nil {
+		t.Fatalf("CreateReseller pkgowner: %v", err)
+	}
+	resActor := Actor{UserID: ownerRes.IdentityUserID, Persona: identity.PersonaReseller, ResellerID: ownerRes.ID}
+	resOwnedPkg, err := svc.CreatePackage(ctx, resActor, CreatePackageRequest{
+		Name:          "ResPrivate",
+		FeatureListID: RootDefaultFeatureListID,
+		Limits: PackageLimits{
+			DiskQuotaMB: 1_000, BandwidthQuotaMB: 10_000, MaxInodes: 250_000,
+			CPUMillicores: 1000, MemoryMB: 512, IOMbps: 50, MaxProcesses: 64,
+			MaxAddonDomains: 2, MaxSubdomains: 2, MaxParkedDomains: 2, MaxDatabases: 5,
+			MaxDBConnections: 25, MaxFTPAccounts: 5, MaxCronJobs: 10,
+			ShellAccess: ShellAccessDisabled, AllowedRuntimes: []string{RuntimeStatic, RuntimePHP},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage ResPrivate: %v", err)
+	}
+
+	// Assigning a reseller-owned package to a new reseller's root-owned self-account MUST fail.
+	if _, err := svc.CreateReseller(ctx, root, CreateResellerRequest{
+		Username:          "badself1",
+		IdentityUserID:    "usr_badself1",
+		OwnsSelfAccount:   true,
+		SelfPrimaryDomain: "badself1.example.com",
+		SelfPackageID:     resOwnedPkg.ID,
+		SelfNodeID:        "node_1",
+		SelfContactEmail:  "self@badself1.example.com",
+		ACLListID:         strPtr(DefaultACLListID),
+		MaxAccounts:       5,
+		DiskQuotaMB:       20_000,
+		BandwidthQuotaMB:  200_000,
+		MaxDatabases:      -1,
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput when OwnsSelfAccount uses reseller-owned package, got %v", err)
+	}
+
+	// Out-of-bounds NextLinuxUID (> MaxLinuxUID) MUST fail with ErrQuotaExceeded.
+	rootPkg, err := svc.CreatePackage(ctx, root, CreatePackageRequest{
+		Name:          "RootSelfPkg",
+		FeatureListID: RootDefaultFeatureListID,
+		Limits:        resOwnedPkg.PackageLimits,
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage RootSelfPkg: %v", err)
+	}
+	repo.mu.Lock()
+	repo.snap.nextUID = MaxLinuxUID + 1
+	repo.mu.Unlock()
+
+	if _, err := svc.CreateReseller(ctx, root, CreateResellerRequest{
+		Username:          "badself2",
+		IdentityUserID:    "usr_badself2",
+		OwnsSelfAccount:   true,
+		SelfPrimaryDomain: "badself2.example.com",
+		SelfPackageID:     rootPkg.ID,
+		SelfNodeID:        "node_1",
+		SelfContactEmail:  "self@badself2.example.com",
+		ACLListID:         strPtr(DefaultACLListID),
+		MaxAccounts:       5,
+		DiskQuotaMB:       20_000,
+		BandwidthQuotaMB:  200_000,
+		MaxDatabases:      -1,
+	}); !errors.Is(err, ErrQuotaExceeded) {
+		t.Fatalf("expected ErrQuotaExceeded when NextLinuxUID exceeds MaxLinuxUID for self-account, got %v", err)
+	}
+}
+
 func strPtr(s string) *string { return &s }

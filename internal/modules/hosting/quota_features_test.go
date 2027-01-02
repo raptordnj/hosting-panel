@@ -198,6 +198,31 @@ func TestMasterDisabledFeatureListOverridesResellerAndPackage(t *testing.T) {
 		}
 	})
 
+	t.Run("non-nil reseller ACL missing backup_manage or ssl_manage fails closed", func(t *testing.T) {
+		rd := DefaultRootDisabledFeatures()
+		pf := DefaultFeatureListFeatures()
+		minimalACL := ResellerACL{
+			ACLCreateAcct: true,
+		}
+		effMinimal := ResolveEffectiveFeatures(rd, pf, minimalACL)
+		for _, mustBeFalse := range []string{FeatureBackups, FeatureAutoSSL, FeatureCustomSSL, FeatureSSHTerminal, FeatureDockerApps} {
+			if effMinimal[mustBeFalse] {
+				t.Fatalf("expected feature %q to fail closed when omitted from non-nil ResellerACL", mustBeFalse)
+			}
+		}
+
+		grantedACL := ResellerACL{
+			ACLBackupManage: true,
+			ACLSSLManage:    true,
+		}
+		effGranted := ResolveEffectiveFeatures(rd, pf, grantedACL)
+		for _, mustBeTrue := range []string{FeatureBackups, FeatureAutoSSL, FeatureCustomSSL} {
+			if !effGranted[mustBeTrue] {
+				t.Fatalf("expected feature %q to be enabled when explicitly granted in ResellerACL", mustBeTrue)
+			}
+		}
+	})
+
 	t.Run("nil ACL (root-owned account) respects root ceiling and package features", func(t *testing.T) {
 		rd := DefaultRootDisabledFeatures()
 		pf := DefaultFeatureListFeatures()

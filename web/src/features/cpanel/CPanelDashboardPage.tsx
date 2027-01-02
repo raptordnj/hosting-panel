@@ -796,6 +796,7 @@ export function CPanelDashboardPage({
           usageQuery.error ??
           createDomainMutation.error ??
           deleteDomainMutation.error ??
+          putDomainEnvMutation.error ??
           createDbMutation.error ??
           createDbUserMutation.error ??
           createFtpMutation.error ??
@@ -1177,6 +1178,16 @@ export function CPanelDashboardPage({
                 <div className="text-xs font-medium text-[var(--hp-text)]">
                   Environment Variables (.env)
                 </div>
+                {domainEnvQuery.isPending && (
+                  <div className="text-xs text-[var(--hp-text-secondary)]">
+                    Loading environment variables…
+                  </div>
+                )}
+                {domainEnvQuery.isError && (
+                  <div role="alert" className="text-xs text-rose-500">
+                    Unable to load existing environment variables. Saving is disabled to prevent data loss.
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2">
                   <input
                     type="text"
@@ -1197,7 +1208,11 @@ export function CPanelDashboardPage({
                   <Button
                     size="xs"
                     variant="primary"
-                    disabled={!envKey.trim()}
+                    disabled={
+                      !domainEnvQuery.isSuccess ||
+                      !envKey.trim() ||
+                      putDomainEnvMutation.isPending
+                    }
                     onClick={() =>
                       putDomainEnvMutation.mutate({
                         id: selectedDomainId,
@@ -1210,10 +1225,26 @@ export function CPanelDashboardPage({
                 </div>
                 <div className="space-y-1 font-mono text-xs text-[var(--hp-text-secondary)]">
                   {Object.entries(domainEnvQuery.data ?? {}).map(([k, v]) => (
-                    <div key={k} className="flex justify-between">
-                      <span>
+                    <div key={k} className="flex items-center justify-between gap-2">
+                      <span className="truncate">
                         {k}={v}
                       </span>
+                      <Button
+                        size="xs"
+                        variant="ghost"
+                        aria-label={`Delete env variable ${k}`}
+                        disabled={!domainEnvQuery.isSuccess || putDomainEnvMutation.isPending}
+                        onClick={() => {
+                          const nextEnv = { ...(domainEnvQuery.data ?? {}) };
+                          delete nextEnv[k];
+                          putDomainEnvMutation.mutate({
+                            id: selectedDomainId,
+                            env: nextEnv,
+                          });
+                        }}
+                      >
+                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      </Button>
                     </div>
                   ))}
                 </div>

@@ -177,7 +177,7 @@ func (m *Manager) hostingReadFile(homeRootFD int, segs []string, cleanRel string
 	}
 
 	leaf := segs[len(segs)-1]
-	fileFD, err := openNoFollowBeneathFD(parentFD, leaf, unix.O_RDONLY, 0)
+	fileFD, err := openNoFollowBeneathFD(parentFD, leaf, unix.O_RDONLY|unix.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}

@@ -748,3 +748,59 @@ func TestImpersonatorRevocationAndDisabledImpersonatorInvalidatesSSOSession(t *t
 		t.Fatalf("expected ErrSessionInvalid when impersonator is missing, got %v", err)
 	}
 }
+
+func TestCreateImpersonationSessionRejectsExpiredOrRevokedCallerSession(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2027, 1, 2, 14, 0, 0, 0, time.UTC)
+	repo := identity.NewMemoryRepository()
+	svc := identity.NewService(repo, identity.WithClock(func() time.Time { return now }))
+
+	rootUser, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "root-exp@example.com",
+		Username: "rootexp",
+		Persona:  identity.PersonaRootAdmin,
+		Password: "root-password-123",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(root): %v", err)
+	}
+	aliceUser, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "alice-exp@alice.test",
+		Username: "aliceexp",
+		Persona:  identity.PersonaEndUser,
+		Password: "alice-password-123",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(alice): %v", err)
+	}
+
+	rootSess, err := svc.CreateSession(ctx, identity.CreateSessionInput{
+		UserID: rootUser.ID,
+		TTL:    time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("CreateSession(root): %v", err)
+	}
+
+	// Revoked caller session MUST fail with ErrSessionInvalid.
+	revokedSess := rootSess.Session.Clone()
+	revAt := now.Add(-time.Minute)
+	revokedSess.RevokedAt = &revAt
+	if _, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+		CallerSession:      revokedSess,
+		ImpersonatorUserID: rootUser.ID,
+		TargetUserID:       aliceUser.ID,
+	}); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("expected ErrSessionInvalid for revoked caller session, got %v", err)
+	}
+
+	// Expired caller session (advancing clock past ExpiresAt) MUST fail with ErrSessionInvalid.
+	now = now.Add(2 * time.Hour)
+	if _, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+		CallerSession:      rootSess.Session,
+		ImpersonatorUserID: rootUser.ID,
+		TargetUserID:       aliceUser.ID,
+	}); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("expected ErrSessionInvalid for expired caller session, got %v", err)
+	}
+}

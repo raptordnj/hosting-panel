@@ -543,3 +543,89 @@ func TestIdentityUserIDMappingsNegativeCacheAndTagEviction(t *testing.T) {
 		t.Fatalf("after ResellerTag eviction expected reload: id=%q found=%v err=%v loads=%d", rid3, found, err, resLoads.Load())
 	}
 }
+
+func TestL1ColdL2WarmPromotionAvoidsExtraL1MissesAndPreservesTagsForRemoveByTag(t *testing.T) {
+	valkey := startEphemeralCacheValkey(t)
+	ctx := context.Background()
+
+	l1a := cache.NewTwoTierCache(valkey, cache.Options{MaxEntries: 1024, InstanceID: "rep-a"})
+	l1b := cache.NewTwoTierCache(valkey, cache.Options{MaxEntries: 1024, InstanceID: "rep-b"})
+	hcA := NewTwoTierHostingCache(l1a)
+	hcB := NewTwoTierHostingCache(l1b)
+	invB := cache.NewRedisInvalidator(l1b, valkey)
+
+	resID := "res_promo"
+	// 1. Seed AccountGate and identity-user mappings in L2 via Replica A.
+	_, found, err := hcA.GetOrLoadAccountGate(ctx, "acct_promo", func(context.Context) (EffectiveAccountGate, bool, error) {
+		return EffectiveAccountGate{
+			AccountID:       "acct_promo",
+			Username:        "promo",
+			OwnerResellerID: &resID,
+			PackageID:       "pkg_promo",
+			Status:          AccountStatusActive,
+		}, true, nil
+	})
+	if err != nil || !found {
+		t.Fatalf("seed gate: found=%v err=%v", found, err)
+	}
+	_, found, err = hcA.GetOrLoadAccountIDByIdentityUser(ctx, "usr_promo", func(context.Context) (string, bool, error) {
+		return "acct_promo", true, nil
+	})
+	if err != nil || !found {
+		t.Fatalf("seed id2acct: found=%v err=%v", found, err)
+	}
+	_, found, err = hcA.GetOrLoadResellerIDByIdentityUser(ctx, "usr_res_promo", func(context.Context) (string, bool, error) {
+		return resID, true, nil
+	})
+	if err != nil || !found {
+		t.Fatalf("seed id2res: found=%v err=%v", found, err)
+	}
+
+	// 2. Cold L1 on Replica B probes L2 with DisableLocalCacheWrite and writes directly with full tags.
+	// Verify L1Misses increments ONLY ONCE per cold key (not 3x!).
+	before := l1b.Stats()
+	gate, found, err := hcB.GetOrLoadAccountGate(ctx, "acct_promo", func(context.Context) (EffectiveAccountGate, bool, error) {
+		return EffectiveAccountGate{}, false, fmt.Errorf("loader must not run on L2 hit")
+	})
+	if err != nil || !found || gate.Username != "promo" {
+		t.Fatalf("L2 hit on gate failed: found=%v err=%v gate=%+v", found, err, gate)
+	}
+	afterGate := l1b.Stats()
+	if delta := afterGate.L1Misses - before.L1Misses; delta != 1 {
+		t.Fatalf("expected exactly 1 L1Miss on cold AccountGate probe, got %d (before=%+v after=%+v)", delta, before, afterGate)
+	}
+	if afterGate.L2Hits-before.L2Hits != 1 {
+		t.Fatalf("expected 1 L2Hit on cold AccountGate probe, got %d", afterGate.L2Hits-before.L2Hits)
+	}
+
+	aid, found, err := hcB.GetOrLoadAccountIDByIdentityUser(ctx, "usr_promo", func(context.Context) (string, bool, error) {
+		return "", false, fmt.Errorf("loader must not run on L2 hit")
+	})
+	if err != nil || !found || aid != "acct_promo" {
+		t.Fatalf("L2 hit on id2acct failed: id=%q found=%v err=%v", aid, found, err)
+	}
+	rid, found, err := hcB.GetOrLoadResellerIDByIdentityUser(ctx, "usr_res_promo", func(context.Context) (string, bool, error) {
+		return "", false, fmt.Errorf("loader must not run on L2 hit")
+	})
+	if err != nil || !found || rid != resID {
+		t.Fatalf("L2 hit on id2res failed: id=%q found=%v err=%v", rid, found, err)
+	}
+	afterIDs := l1b.Stats()
+	if delta := afterIDs.L1Misses - afterGate.L1Misses; delta != 2 {
+		t.Fatalf("expected exactly 2 L1Misses for 2 cold ID mapping probes, got %d", delta)
+	}
+
+	// 3. Evict by tags (PackageTag, AccountTag, ResellerTag) -> MUST drop all promoted L1+L2 entries cleanly.
+	if err := invB.Evict(ctx, nil, []string{PackageTag("pkg_promo"), AccountTag("acct_promo"), ResellerTag(resID)}); err != nil {
+		t.Fatalf("invB.Evict: %v", err)
+	}
+	if _, hit := cache.TryGetLocal[EffectiveAccountGate](l1b, AccountGateCacheKey("acct_promo")); hit {
+		t.Fatal("promoted AccountGate L1 entry survived tag eviction")
+	}
+	if _, hit := cache.TryGetLocal[string](l1b, AccountIDByIdentityUserCacheKey("usr_promo")); hit {
+		t.Fatal("promoted AccountIDByIdentityUser L1 entry survived AccountTag eviction")
+	}
+	if _, hit := cache.TryGetLocal[string](l1b, ResellerIDByIdentityUserCacheKey("usr_res_promo")); hit {
+		t.Fatal("promoted ResellerIDByIdentityUser L1 entry survived ResellerTag eviction")
+	}
+}

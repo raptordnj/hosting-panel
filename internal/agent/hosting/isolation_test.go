@@ -1135,3 +1135,111 @@ func TestSyncLoopbackFirewallPreservesLastKnownGoodFileWhenNftFails(t *testing.T
 		t.Fatalf("FirewallRulesPath was overwritten before nft -f - succeeded: got %q, want %q", string(after), lastKnownGood)
 	}
 }
+
+func TestSetHostingUserSuspendedExpiryAndExitCode5Tolerance(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("suspend expires account with usermod -L -e 1 and tolerates systemctl stop exit code 5", func(t *testing.T) {
+		runner := &mockCommandRunner{
+			handler: func(spec ops.CommandSpec, _ string) (ops.CommandResult, error) {
+				if spec.Binary == "systemctl" && len(spec.Args) == 2 && spec.Args[0] == "stop" && spec.Args[1] == "hoist-user-alice.slice" {
+					return ops.CommandResult{ExitCode: 5, Stderr: "Unit hoist-user-alice.slice not loaded."}, &ops.CommandError{
+						Binary:   spec.Binary,
+						ExitCode: 5,
+						Stderr:   "Unit hoist-user-alice.slice not loaded.",
+						Err:      errors.New("exit status 5"),
+					}
+				}
+				return ops.CommandResult{}, nil
+			},
+		}
+		mgr, _ := newTestManager(t, runner)
+
+		resp, err := mgr.SetHostingUserSuspended(ctx, &agentv1.SetHostingUserSuspendedRequest{
+			AccountId:       "acct_alice",
+			Username:        "alice",
+			Uid:             2001,
+			Suspended:       true,
+			TemplateKind:    agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503,
+			LockShellAndFtp: true,
+		})
+		if err != nil {
+			t.Fatalf("SetHostingUserSuspended(true) should tolerate systemctl stop exit code 5, got: %v", err)
+		}
+		if !resp.GetSuspended() || !resp.GetUserLocked() {
+			t.Fatalf("unexpected suspend response: %+v", resp)
+		}
+
+		var sawUsermodLockExpire bool
+		for _, c := range runner.snapshot() {
+			if c.Binary == "usermod" && reflect.DeepEqual(c.Args, []string{"-L", "-e", "1", "--", "alice"}) {
+				sawUsermodLockExpire = true
+			}
+		}
+		if !sawUsermodLockExpire {
+			t.Fatalf("expected usermod -L -e 1 -- alice, got calls: %+v", runner.snapshot())
+		}
+	})
+
+	t.Run("unsuspend runs usermod -U -e empty and falls back to usermod -e empty on exit code 1", func(t *testing.T) {
+		// Case 1: Normal account where usermod -U -e "" succeeds directly.
+		runner1 := &mockCommandRunner{}
+		mgr1, _ := newTestManager(t, runner1)
+		resp1, err := mgr1.SetHostingUserSuspended(ctx, &agentv1.SetHostingUserSuspendedRequest{
+			AccountId:       "acct_alice",
+			Username:        "alice",
+			Uid:             2001,
+			Suspended:       false,
+			LockShellAndFtp: true,
+		})
+		if err != nil {
+			t.Fatalf("SetHostingUserSuspended(false): %v", err)
+		}
+		if resp1.GetSuspended() || resp1.GetUserLocked() {
+			t.Fatalf("unexpected unsuspend response: %+v", resp1)
+		}
+		var sawUnlockUnexpire bool
+		for _, c := range runner1.snapshot() {
+			if c.Binary == "usermod" && reflect.DeepEqual(c.Args, []string{"-U", "-e", "", "--", "alice"}) {
+				sawUnlockUnexpire = true
+			}
+		}
+		if !sawUnlockUnexpire {
+			t.Fatalf("expected usermod -U -e '' -- alice, got calls: %+v", runner1.snapshot())
+		}
+
+		// Case 2: Passwordless account where usermod -U returns exit code 1 -> falls back to usermod -e "" -- alice.
+		runner2 := &mockCommandRunner{
+			handler: func(spec ops.CommandSpec, _ string) (ops.CommandResult, error) {
+				if spec.Binary == "usermod" && reflect.DeepEqual(spec.Args, []string{"-U", "-e", "", "--", "alice"}) {
+					return ops.CommandResult{ExitCode: 1, Stderr: "usermod: unlocking the user's password would result in a passwordless account."}, &ops.CommandError{
+						Binary:   spec.Binary,
+						ExitCode: 1,
+						Stderr:   "usermod: unlocking the user's password would result in a passwordless account.",
+						Err:      errors.New("exit status 1"),
+					}
+				}
+				return ops.CommandResult{}, nil
+			},
+		}
+		mgr2, _ := newTestManager(t, runner2)
+		if _, err := mgr2.SetHostingUserSuspended(ctx, &agentv1.SetHostingUserSuspendedRequest{
+			AccountId:       "acct_alice",
+			Username:        "alice",
+			Uid:             2001,
+			Suspended:       false,
+			LockShellAndFtp: true,
+		}); err != nil {
+			t.Fatalf("unsuspend should tolerate usermod -U exit code 1 and clear expiry, got: %v", err)
+		}
+		var sawFallbackUnexpire bool
+		for _, c := range runner2.snapshot() {
+			if c.Binary == "usermod" && reflect.DeepEqual(c.Args, []string{"-e", "", "--", "alice"}) {
+				sawFallbackUnexpire = true
+			}
+		}
+		if !sawFallbackUnexpire {
+			t.Fatalf("expected fallback usermod -e '' -- alice after exit code 1, got calls: %+v", runner2.snapshot())
+		}
+	})
+}

@@ -6,7 +6,9 @@ import (
 	"os"
 	osexec "os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
@@ -1376,5 +1378,151 @@ func TestApplyUserAppUnitConfinesEnvironmentFile(t *testing.T) {
 	})
 	if !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for symlinked secrets parent dir, got %v", err)
+	}
+}
+
+func TestUpdateUserPHPPoolsPreservesMaxChildrenWhenSliceLimitsNil(t *testing.T) {
+	ctx := context.Background()
+	mgr, _ := newRuntimeTestManager(t, &mockCommandRunner{})
+
+	if _, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001); err != nil {
+		t.Fatalf("EnsureUserHomeLayout: %v", err)
+	}
+
+	// 1. Create PHP 8.3 pool with 2048 MiB memory -> pm.max_children = 2048/48 = 42.
+	if err := mgr.EnsurePHPFPMUserPool(ctx, PHPFPMUserPoolSpec{
+		Username:    "alice",
+		UID:         2001,
+		GID:         2001,
+		PHPVersion:  "8.3",
+		MemoryMB:    2048,
+		ShellAccess: agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_DISABLED,
+	}); err != nil {
+		t.Fatalf("EnsurePHPFPMUserPool: %v", err)
+	}
+
+	// Update shell access ONLY (SliceLimits == nil) -> pm.max_children MUST stay 42 (not reset to 4!).
+	if _, err := mgr.UpdateHostingUserLimits(ctx, &agentv1.UpdateHostingUserLimitsRequest{
+		AccountId:   "acct_alice",
+		Username:    "alice",
+		Uid:         2001,
+		ShellAccess: agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_JAILED_SHELL,
+		PhpVersions: []string{"8.3"},
+	}); err != nil {
+		t.Fatalf("UpdateHostingUserLimits(nil slice limits): %v", err)
+	}
+
+	confRaw, err := os.ReadFile(mgr.PHPFPMUserPoolConfigPath("alice", "8.3"))
+	if err != nil {
+		t.Fatalf("read php pool conf: %v", err)
+	}
+	if !strings.Contains(string(confRaw), "pm.max_children = 42\n") {
+		t.Fatalf("expected existing pm.max_children = 42 to be preserved when SliceLimits is nil, got:\n%s", confRaw)
+	}
+	if strings.Contains(string(confRaw), "disable_functions") {
+		t.Fatalf("expected disable_functions removed when upgraded to JAILED_SHELL, got:\n%s", confRaw)
+	}
+
+	// 2. When no existing pool conf exists yet for PHP 8.4, derive pm.max_children from existing user slice MemoryMax=1536M -> 32.
+	if _, _, err := mgr.ApplyUserSlices(ctx, "alice", &agentv1.HostingSliceLimits{
+		CpuMillicores: 1000,
+		MemoryMb:      1536,
+		IoMbps:        50,
+		MaxProcesses:  64,
+	}); err != nil {
+		t.Fatalf("ApplyUserSlices: %v", err)
+	}
+	if _, err := mgr.UpdateHostingUserLimits(ctx, &agentv1.UpdateHostingUserLimitsRequest{
+		AccountId:   "acct_alice",
+		Username:    "alice",
+		Uid:         2001,
+		ShellAccess: agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_DISABLED,
+		PhpVersions: []string{"8.4"},
+	}); err != nil {
+		t.Fatalf("UpdateHostingUserLimits(derive from slice): %v", err)
+	}
+	conf84, err := os.ReadFile(mgr.PHPFPMUserPoolConfigPath("alice", "8.4"))
+	if err != nil {
+		t.Fatalf("read php 8.4 pool conf: %v", err)
+	}
+	if !strings.Contains(string(conf84), "pm.max_children = 32\n") {
+		t.Fatalf("expected pm.max_children = 32 derived from slice MemoryMax=1536M, got:\n%s", conf84)
+	}
+}
+
+func TestConcurrentNginxValidateAndStagePromoteRaceFree(t *testing.T) {
+	ctx := context.Background()
+	runner := &mockCommandRunner{
+		handler: func(spec ops.CommandSpec, _ string) (ops.CommandResult, error) {
+			if spec.Binary == "nginx" && len(spec.Args) == 3 && spec.Args[0] == "-t" && spec.Args[1] == "-c" {
+				// Verify the wrapper config file exists and is readable at validation time (not clobbered by concurrent callers).
+				raw, err := os.ReadFile(spec.Args[2])
+				if err != nil {
+					return ops.CommandResult{ExitCode: 1, Stderr: err.Error()}, err
+				}
+				if !strings.Contains(string(raw), "include ") {
+					return ops.CommandResult{ExitCode: 1, Stderr: "invalid wrapper"}, errors.New("invalid wrapper")
+				}
+			}
+			return ops.CommandResult{}, nil
+		},
+	}
+	mgr, _ := newRuntimeTestManager(t, runner)
+	if _, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001); err != nil {
+		t.Fatalf("EnsureUserHomeLayout: %v", err)
+	}
+
+	const workers = 12
+	var wg sync.WaitGroup
+	errCh := make(chan error, workers*2)
+
+	for i := 0; i < workers; i++ {
+		wg.Add(2)
+		go func(idx int) {
+			defer wg.Done()
+			// Concurrent ValidateNginxConfig calls using the exact same logical name.
+			cfg := "server { listen 80; server_name v" + strconv.Itoa(idx) + ".alice.example.com; }\n"
+			if err := mgr.ValidateNginxConfig(ctx, "shared-check", cfg); err != nil {
+				errCh <- err
+			}
+		}(i)
+		go func(idx int) {
+			defer wg.Done()
+			// Concurrent ApplyDomainVhost calls sharing the same domain AND distinct domains.
+			domain := "concurrent.alice.example.com"
+			if idx%2 == 1 {
+				domain = "sub" + strconv.Itoa(idx) + ".alice.example.com"
+			}
+			if err := mgr.ApplyDomainVhost(ctx, DomainVhostSpec{
+				Username:       "alice",
+				UID:            2001,
+				DomainID:       "dom_c" + strconv.Itoa(idx),
+				Domain:         domain,
+				Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_SUBDOMAIN,
+				DocrootRelpath: "public_html",
+				RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC,
+			}); err != nil {
+				errCh <- err
+			}
+		}(i)
+	}
+
+	wg.Wait()
+	close(errCh)
+	for err := range errCh {
+		t.Fatalf("concurrent nginx validation/promotion error: %v", err)
+	}
+
+	// Staging directory must have zero leftover temporary directories or wrapper files.
+	leftover, err := os.ReadDir(mgr.NginxStagingDir)
+	if err != nil {
+		t.Fatalf("readdir NginxStagingDir: %v", err)
+	}
+	if len(leftover) != 0 {
+		names := make([]string, 0, len(leftover))
+		for _, e := range leftover {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("expected 0 leftover staging artifacts, found: %v", names)
 	}
 }

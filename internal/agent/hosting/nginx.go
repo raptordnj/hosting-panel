@@ -858,8 +858,8 @@ func (m *Manager) RenderSuspendedVhost(ctx context.Context, spec SuspendedVhostS
 	return err
 }
 
-// ValidateNginxConfig writes content into an isolated staging wrapper and executes
-// `nginx -t -c <wrapper>` via argv-only exec, removing all temporary artifacts afterward.
+// ValidateNginxConfig writes content into an isolated per-call temp staging directory
+// and executes `nginx -t -c <wrapper>` via argv-only exec, removing all temporary artifacts afterward.
 func (m *Manager) ValidateNginxConfig(ctx context.Context, name, content string) error {
 	if strings.ContainsRune(content, '\x00') {
 		return fmt.Errorf("%w: nginx config contains NUL byte", ErrInvalidInput)
@@ -869,45 +869,56 @@ func (m *Manager) ValidateNginxConfig(ctx context.Context, name, content string)
 		return fmt.Errorf("create nginx staging dir %s: %w", stagingDir, err)
 	}
 	safeName := strings.TrimSuffix(filepath.Base(name), ".conf")
-	stagedPath := filepath.Join(stagingDir, safeName+".validate.conf")
+	callDir, err := os.MkdirTemp(stagingDir, ".validate-*")
+	if err != nil {
+		return fmt.Errorf("create nginx validate temp dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(callDir) }()
+
+	stagedPath := filepath.Join(callDir, safeName+".validate.conf")
 	if err := writeFileAtomic(stagedPath, []byte(content), 0o644, m.chown, 0, 0); err != nil {
 		return fmt.Errorf("write staged nginx config: %w", err)
 	}
-	defer func() { _ = os.Remove(stagedPath) }()
 
-	return m.runIsolatedNginxTest(ctx, stagingDir, safeName, stagedPath)
+	return m.runIsolatedNginxTest(ctx, callDir, safeName, stagedPath)
 }
 
 func (m *Manager) stageValidatePromoteNginx(ctx context.Context, vhostFile, content string, postValidate func() error) (string, string, error) {
 	if strings.ContainsRune(content, '\x00') {
 		return "", "", fmt.Errorf("%w: nginx config contains NUL byte", ErrInvalidInput)
 	}
+	m.nginxMu.Lock()
+	defer m.nginxMu.Unlock()
+
 	stagingDir := m.nginxStagingDir()
 	if err := os.MkdirAll(stagingDir, 0o750); err != nil {
 		return "", "", fmt.Errorf("create nginx staging dir %s: %w", stagingDir, err)
 	}
 
-	stagedPath := filepath.Join(stagingDir, vhostFile)
+	callDir, err := os.MkdirTemp(stagingDir, ".stage-*")
+	if err != nil {
+		return "", "", fmt.Errorf("create nginx staging call dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(callDir) }()
+
+	stagedPath := filepath.Join(callDir, vhostFile)
 	if err := writeFileAtomic(stagedPath, []byte(content), 0o644, m.chown, 0, 0); err != nil {
 		return "", "", fmt.Errorf("write staged nginx vhost: %w", err)
 	}
 
 	// Validate staged config with nginx -t BEFORE touching live vhost or auxiliary files.
-	if err := m.runIsolatedNginxTest(ctx, stagingDir, strings.TrimSuffix(vhostFile, ".conf"), stagedPath); err != nil {
-		_ = os.Remove(stagedPath)
+	if err := m.runIsolatedNginxTest(ctx, callDir, strings.TrimSuffix(vhostFile, ".conf"), stagedPath); err != nil {
 		return "", "", err
 	}
 
 	if postValidate != nil {
 		if err := postValidate(); err != nil {
-			_ = os.Remove(stagedPath)
 			return "", "", err
 		}
 	}
 
 	liveDir := m.nginxConfDir()
 	if err := os.MkdirAll(liveDir, 0o755); err != nil {
-		_ = os.Remove(stagedPath)
 		return "", "", fmt.Errorf("create nginx live dir %s: %w", liveDir, err)
 	}
 	livePath := filepath.Join(liveDir, vhostFile)
@@ -919,12 +930,9 @@ func (m *Manager) stageValidatePromoteNginx(ctx context.Context, vhostFile, cont
 	if err := os.Rename(stagedPath, livePath); err != nil {
 		if errors.Is(err, syscall.EXDEV) {
 			if werr := writeFileAtomic(livePath, []byte(content), 0o644, m.chown, 0, 0); werr != nil {
-				_ = os.Remove(stagedPath)
 				return "", "", fmt.Errorf("promote nginx vhost across devices: %w", werr)
 			}
-			_ = os.Remove(stagedPath)
 		} else {
-			_ = os.Remove(stagedPath)
 			return "", "", fmt.Errorf("promote nginx vhost: %w", err)
 		}
 	}
@@ -948,10 +956,16 @@ func (m *Manager) stageValidatePromoteNginx(ctx context.Context, vhostFile, cont
 }
 
 func (m *Manager) runIsolatedNginxTest(ctx context.Context, stagingDir, name, stagedPath string) error {
-	wrapperPath := filepath.Join(stagingDir, name+".test.conf")
-	pidPath := filepath.Join(stagingDir, name+".test.pid")
-	errLogPath := filepath.Join(stagingDir, name+".test.err.log")
-	tmpSubdir := filepath.Join(stagingDir, ".tmp-"+name)
+	testDir, err := os.MkdirTemp(stagingDir, ".nginx-test-*")
+	if err != nil {
+		return fmt.Errorf("create nginx test temp dir: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(testDir) }()
+
+	wrapperPath := filepath.Join(testDir, name+".test.conf")
+	pidPath := filepath.Join(testDir, name+".test.pid")
+	errLogPath := filepath.Join(testDir, name+".test.err.log")
+	tmpSubdir := filepath.Join(testDir, "tmp")
 
 	for _, sub := range []string{"body", "proxy", "fastcgi", "uwsgi", "scgi"} {
 		if err := os.MkdirAll(filepath.Join(tmpSubdir, sub), 0o750); err != nil {
@@ -971,15 +985,8 @@ func (m *Manager) runIsolatedNginxTest(ctx context.Context, stagingDir, name, st
 		stagedPath,
 	)
 	if err := writeFileAtomic(wrapperPath, []byte(wrapper), 0o644, m.chown, 0, 0); err != nil {
-		_ = os.RemoveAll(tmpSubdir)
 		return fmt.Errorf("write nginx test wrapper: %w", err)
 	}
-	defer func() {
-		_ = os.Remove(wrapperPath)
-		_ = os.Remove(pidPath)
-		_ = os.Remove(errLogPath)
-		_ = os.RemoveAll(tmpSubdir)
-	}()
 
 	nginxBin := m.binaryOrDefault(m.NginxBinary, "nginx")
 	res, err := m.runner().Run(ctx, ops.CommandSpec{

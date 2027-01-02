@@ -333,15 +333,9 @@ func resellerACLAllowsFeature(acl ResellerACL, feature string) bool {
 	case FeatureDockerApps:
 		return acl.Has(ACLAddPkgDocker)
 	case FeatureBackups:
-		if allowed, exists := acl[ACLBackupManage]; exists && !allowed {
-			return false
-		}
-		return true
+		return acl.Has(ACLBackupManage)
 	case FeatureAutoSSL, FeatureCustomSSL:
-		if allowed, exists := acl[ACLSSLManage]; exists && !allowed {
-			return false
-		}
-		return true
+		return acl.Has(ACLSSLManage)
 	default:
 		return true
 	}

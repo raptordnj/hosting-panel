@@ -352,6 +352,10 @@ func (h *handlers) handleTokens(w http.ResponseWriter, r *http.Request) {
 			httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "api token creation requires an interactive session")
 			return
 		}
+		if sess, hasSess := SessionFromContext(r.Context()); hasSess && sess.ImpersonatorUserID != nil && strings.TrimSpace(*sess.ImpersonatorUserID) != "" {
+			httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "impersonated sessions cannot create api tokens")
+			return
+		}
 		var req createTokenRequest
 		if err := decodeJSONBody(w, r, &req); err != nil {
 			httpkit.WriteProblem(w, http.StatusBadRequest, "Bad Request", "invalid JSON request body")
@@ -417,6 +421,10 @@ func (h *handlers) handleTokenByID(w http.ResponseWriter, r *http.Request) {
 	}
 	if method, _ := AuthMethodFromContext(r.Context()); method != AuthMethodSession {
 		httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "api token revocation requires an interactive session")
+		return
+	}
+	if sess, hasSess := SessionFromContext(r.Context()); hasSess && sess.ImpersonatorUserID != nil && strings.TrimSpace(*sess.ImpersonatorUserID) != "" {
+		httpkit.WriteProblem(w, http.StatusForbidden, "Forbidden", "impersonated sessions cannot revoke api tokens")
 		return
 	}
 

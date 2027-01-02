@@ -705,10 +705,58 @@ func (m *Manager) RemoveUserAppUnit(ctx context.Context, username, domainID stri
 	return removed, nil
 }
 
+func (m *Manager) readExistingPHPMaxChildren(username, phpMinor string) int {
+	raw, err := os.ReadFile(m.PHPFPMUserPoolConfigPath(username, phpMinor))
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "pm.max_children") {
+			continue
+		}
+		_, val, ok := strings.Cut(trimmed, "=")
+		if !ok {
+			continue
+		}
+		n, convErr := strconv.Atoi(strings.TrimSpace(val))
+		if convErr == nil && n >= minPHPFPMMaxChildren && n <= maxPHPFPMMaxChildren {
+			return n
+		}
+	}
+	return 0
+}
+
+func (m *Manager) readExistingUserSliceMemoryMB(username string) int64 {
+	raw, err := os.ReadFile(filepath.Join(m.systemdDir(), UserSliceUnitName(username)))
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "MemoryMax=") {
+			continue
+		}
+		val := strings.TrimSpace(strings.TrimPrefix(trimmed, "MemoryMax="))
+		if strings.HasSuffix(val, "M") {
+			if mb, convErr := strconv.ParseInt(strings.TrimSuffix(val, "M"), 10, 64); convErr == nil && mb > 0 {
+				return mb
+			}
+		} else if strings.HasSuffix(val, "G") {
+			if gb, convErr := strconv.ParseInt(strings.TrimSuffix(val, "G"), 10, 64); convErr == nil && gb > 0 {
+				return gb * 1024
+			}
+		}
+	}
+	return 0
+}
+
 func (m *Manager) updateUserPHPPoolsDefault(ctx context.Context, req *agentv1.UpdateHostingUserLimitsRequest) ([]string, error) {
 	var memMB int64
-	if req.GetSliceLimits() != nil {
+	if req.GetSliceLimits() != nil && req.GetSliceLimits().GetMemoryMb() > 0 {
 		memMB = req.GetSliceLimits().GetMemoryMb()
+	} else {
+		memMB = m.readExistingUserSliceMemoryMB(req.GetUsername())
 	}
 	updated := make([]string, 0, len(req.GetPhpVersions()))
 	for _, rawVer := range req.GetPhpVersions() {
@@ -716,12 +764,17 @@ func (m *Manager) updateUserPHPPoolsDefault(ctx context.Context, req *agentv1.Up
 		if err != nil {
 			return nil, err
 		}
+		var maxChildren int
+		if req.GetSliceLimits() == nil || req.GetSliceLimits().GetMemoryMb() <= 0 {
+			maxChildren = m.readExistingPHPMaxChildren(req.GetUsername(), minor)
+		}
 		if err := m.EnsurePHPFPMUserPool(ctx, PHPFPMUserPoolSpec{
 			Username:    req.GetUsername(),
 			UID:         req.GetUid(),
 			GID:         req.GetUid(),
 			PHPVersion:  minor,
 			MemoryMB:    memMB,
+			MaxChildren: maxChildren,
 			ShellAccess: req.GetShellAccess(),
 		}); err != nil {
 			return nil, err
@@ -778,6 +831,9 @@ func (m *Manager) removeUserRuntimeUnits(ctx context.Context, username string) (
 			}
 		}
 	}
+
+	// Clean up suspended cron timers marker file if present.
+	_ = os.Remove(m.suspendedCronTimersMarkerPath(username))
 
 	// Clean up per-user secrets directory.
 	if err := os.RemoveAll(filepath.Join(m.secretsRoot(), username)); err != nil {

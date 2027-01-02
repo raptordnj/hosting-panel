@@ -68,13 +68,14 @@ func (b CachedBox[T]) cachedBoxEstimatedBytes() (int64, bool) {
 	return 0, false
 }
 
-// EntryOptions configures per-key L1/L2/miss TTLs, L1-only mode, and invalidation tags.
+// EntryOptions configures per-key L1/L2/miss TTLs, L1-only mode, local-write suppression, and invalidation tags.
 type EntryOptions struct {
-	L1TTL     time.Duration
-	L2TTL     time.Duration
-	MissTTL   time.Duration
-	DisableL2 bool
-	Tags      []string
+	L1TTL                  time.Duration
+	L2TTL                  time.Duration
+	MissTTL                time.Duration
+	DisableL2              bool
+	DisableLocalCacheWrite bool
+	Tags                   []string
 }
 
 // Options configures a TwoTierCache instance.
@@ -392,6 +393,71 @@ func (c *TwoTierCache) removeEntryLocked(s *l1Shard, key string) {
 	}
 }
 
+// TryGetLocal performs a zero-copy L1 lookup without touching L2 or recording L1 miss stats.
+// On an L1 hit, it increments L1Hits and returns (box, true).
+func TryGetLocal[T any](c *TwoTierCache, key string) (CachedBox[T], bool) {
+	if raw, ok := c.getLocal(key); ok {
+		if box, typeOK := raw.(CachedBox[T]); typeOK {
+			c.l1Hits.Add(1)
+			return box, true
+		}
+	}
+	return CachedBox[T]{}, false
+}
+
+// SetLocal writes box directly into the local L1 shard with its full tag set and effective TTL,
+// without touching L2 or creating a DeleteLocal visibility gap.
+func SetLocal[T any](c *TwoTierCache, key string, box CachedBox[T], opts EntryOptions) {
+	l1TTL := effectiveL1TTL(opts)
+	if !box.Found {
+		l1TTL = effectiveMissTTL(opts)
+	}
+	c.setLocal(key, box, l1TTL, opts.Tags)
+}
+
+// Write persists box to L1 (unless DisableLocalCacheWrite is set) and to L2 (unless DisableL2
+// is set or L2 is unconfigured) with full tag indexing.
+func Write[T any](ctx context.Context, c *TwoTierCache, key string, box CachedBox[T], opts EntryOptions) error {
+	var l1TTL, l2TTL time.Duration
+	if box.Found {
+		l1TTL = effectiveL1TTL(opts)
+		l2TTL = effectiveL2TTL(opts)
+	} else {
+		missTTL := effectiveMissTTL(opts)
+		l1TTL = missTTL
+		l2TTL = missTTL
+	}
+
+	if !opts.DisableLocalCacheWrite {
+		c.setLocal(key, box, l1TTL, opts.Tags)
+	}
+
+	if !opts.DisableL2 && c.l2 != nil && l2TTL > 0 {
+		encoded, err := json.Marshal(box)
+		if err != nil {
+			return fmt.Errorf("cache: marshal %q: %w", key, err)
+		}
+
+		cleanTags := dedupeNonEmpty(opts.Tags)
+		tagTTL := l2TTL + time.Minute
+		if tagTTL < time.Hour {
+			tagTTL = time.Hour
+		}
+
+		pipe := c.l2.Pipeline()
+		pipe.Set(ctx, key, encoded, l2TTL)
+		for _, tag := range cleanTags {
+			tKey := tagSetKey(tag)
+			pipe.SAdd(ctx, tKey, key)
+			pipe.PExpire(ctx, tKey, tagTTL)
+		}
+		if _, err := pipe.Exec(ctx); err != nil {
+			return fmt.Errorf("cache: L2 write %q: %w", key, err)
+		}
+	}
+	return nil
+}
+
 // ProbeOnly checks L1 (zero-copy) and then L2 (unless DisableL2 is set) without
 // acquiring single-flight locks or invoking any underlying data loader.
 func ProbeOnly[T any](ctx context.Context, c *TwoTierCache, key string, opts ...EntryOptions) (CachedBox[T], bool, error) {
@@ -451,14 +517,16 @@ func probeOnly[T any](ctx context.Context, c *TwoTierCache, key string, opt Entr
 		c.l2Hits.Add(1)
 	}
 
-	l1TTL := effectiveL1TTL(opt)
-	if !box.Found {
-		l1TTL = effectiveMissTTL(opt)
+	if !opt.DisableLocalCacheWrite {
+		l1TTL := effectiveL1TTL(opt)
+		if !box.Found {
+			l1TTL = effectiveMissTTL(opt)
+		}
+		if rem, pttlErr := pttlCmd.Result(); pttlErr == nil && rem > 0 && rem < l1TTL {
+			l1TTL = rem
+		}
+		c.setLocal(key, box, l1TTL, opt.Tags)
 	}
-	if rem, pttlErr := pttlCmd.Result(); pttlErr == nil && rem > 0 && rem < l1TTL {
-		l1TTL = rem
-	}
-	c.setLocal(key, box, l1TTL, opt.Tags)
 	return box, true, nil
 }
 
@@ -502,40 +570,8 @@ func GetOrLoad[T any](
 		Value: val,
 	}
 
-	var l1TTL, l2TTL time.Duration
-	if found {
-		l1TTL = effectiveL1TTL(opts)
-		l2TTL = effectiveL2TTL(opts)
-	} else {
-		missTTL := effectiveMissTTL(opts)
-		l1TTL = missTTL
-		l2TTL = missTTL
-	}
-
-	c.setLocal(key, box, l1TTL, opts.Tags)
-
-	if !opts.DisableL2 && c.l2 != nil && l2TTL > 0 {
-		encoded, err := json.Marshal(box)
-		if err != nil {
-			return CachedBox[T]{}, fmt.Errorf("cache: marshal %q: %w", key, err)
-		}
-
-		cleanTags := dedupeNonEmpty(opts.Tags)
-		tagTTL := l2TTL + time.Minute
-		if tagTTL < time.Hour {
-			tagTTL = time.Hour
-		}
-
-		pipe := c.l2.Pipeline()
-		pipe.Set(ctx, key, encoded, l2TTL)
-		for _, tag := range cleanTags {
-			tKey := tagSetKey(tag)
-			pipe.SAdd(ctx, tKey, key)
-			pipe.PExpire(ctx, tKey, tagTTL)
-		}
-		if _, err := pipe.Exec(ctx); err != nil {
-			return CachedBox[T]{}, fmt.Errorf("cache: L2 write %q: %w", key, err)
-		}
+	if err := Write(ctx, c, key, box, opts); err != nil {
+		return CachedBox[T]{}, err
 	}
 
 	return box, nil

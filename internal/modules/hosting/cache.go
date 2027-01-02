@@ -161,26 +161,25 @@ func NewTwoTierHostingCache(tc *cache.TwoTierCache) *TwoTierHostingCache {
 
 // GetOrLoadAccountGate resolves EffectiveAccountGate from L1/L2 under cpanel:acct:v1:{accountId}.
 // Dynamic tags (cpanel:acct:{id}, cpanel:reseller:{rid}, cpanel:pkg:{pid}, cpanel:features:disabled)
-// are attached atomically on L1+L2 population AND re-indexed into L1 upon L1-cold/L2-warm promotion.
+// are attached atomically on L1+L2 population AND upon L1-cold/L2-warm promotion without any
+// untagged L1 write or DeleteLocal visibility window.
 func (h *TwoTierHostingCache) GetOrLoadAccountGate(
 	ctx context.Context,
 	accountID string,
 	loader func(context.Context) (EffectiveAccountGate, bool, error),
 ) (EffectiveAccountGate, bool, error) {
 	key := AccountGateCacheKey(accountID)
-	l1OnlyOpts := cache.EntryOptions{DisableL2: true}
-	baseOpts := cache.EntryOptions{
-		L1TTL:   AccountGateL1TTL,
-		L2TTL:   AccountGateL2TTL,
-		MissTTL: NegativeMissTTL,
-		Tags:    []string{AccountTag(accountID), RootDisabledFeaturesTag},
+	baseTags := []string{AccountTag(accountID), RootDisabledFeaturesTag}
+	probeOpts := cache.EntryOptions{
+		L1TTL:                  AccountGateL1TTL,
+		L2TTL:                  AccountGateL2TTL,
+		MissTTL:                NegativeMissTTL,
+		DisableLocalCacheWrite: true,
 	}
 
 	// 1. Lock-free L1-only fast path: warm L1 hits return immediately with zero
-	// L2 access, zero global stats inspection, and zero re-indexing.
-	if box, hit, err := cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, l1OnlyOpts); err != nil {
-		return EffectiveAccountGate{}, false, err
-	} else if hit {
+	// L2 access and without inflating L1Misses before acquiring the stripe lock.
+	if box, hit := cache.TryGetLocal[EffectiveAccountGate](h.tc, key); hit {
 		if !box.Found {
 			return EffectiveAccountGate{}, false, nil
 		}
@@ -192,25 +191,36 @@ func (h *TwoTierHostingCache) GetOrLoadAccountGate(
 	defer unlock()
 
 	// Double-check L1 under lock so coalesced waiters avoid redundant L2/DB work.
-	if box, hit, err := cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, l1OnlyOpts); err != nil {
-		return EffectiveAccountGate{}, false, err
-	} else if hit {
+	if box, hit := cache.TryGetLocal[EffectiveAccountGate](h.tc, key); hit {
 		if !box.Found {
 			return EffectiveAccountGate{}, false, nil
 		}
 		return box.Value.Clone(), true, nil
 	}
 
-	// 3. L1 confirmed cold for key under stripe lock: probe L2 and promote into L1
-	// with complete dynamic tags (AccountTag, ResellerTag, PackageTag, RootDisabledFeaturesTag).
-	if box, hit, err := cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, baseOpts); err != nil {
+	// 3. L1 confirmed cold for key under stripe lock: probe L2 with DisableLocalCacheWrite
+	// so no partial/untagged entry ever touches L1, then write directly into L1 with full tags.
+	if box, hit, err := cache.ProbeOnly[EffectiveAccountGate](ctx, h.tc, key, probeOpts); err != nil {
 		return EffectiveAccountGate{}, false, err
 	} else if hit {
 		if !box.Found {
+			cache.SetLocal(h.tc, key, box, cache.EntryOptions{
+				L1TTL:   AccountGateL1TTL,
+				MissTTL: NegativeMissTTL,
+				Tags:    baseTags,
+			})
 			return EffectiveAccountGate{}, false, nil
 		}
-		h.reindexAccountGateLocal(ctx, key, box.Value)
-		return box.Value.Clone(), true, nil
+		snapshot := box.Value.Clone()
+		cache.SetLocal(h.tc, key, cache.CachedBox[EffectiveAccountGate]{
+			Found: true,
+			Value: snapshot,
+		}, cache.EntryOptions{
+			L1TTL:   AccountGateL1TTL,
+			MissTTL: NegativeMissTTL,
+			Tags:    AccountGateTags(snapshot),
+		})
+		return snapshot.Clone(), true, nil
 	}
 
 	val, found, err := loader(ctx)
@@ -219,42 +229,29 @@ func (h *TwoTierHostingCache) GetOrLoadAccountGate(
 	}
 
 	var stored EffectiveAccountGate
-	tags := baseOpts.Tags
+	tags := baseTags
 	if found {
 		stored = val.Clone()
 		tags = AccountGateTags(stored)
 	}
 
+	box := cache.CachedBox[EffectiveAccountGate]{
+		Found: found,
+		Value: stored,
+	}
 	fullOpts := cache.EntryOptions{
 		L1TTL:   AccountGateL1TTL,
 		L2TTL:   AccountGateL2TTL,
 		MissTTL: NegativeMissTTL,
 		Tags:    tags,
 	}
-
-	written, err := cache.GetOrLoad(ctx, h.tc, key, fullOpts, func(context.Context) (EffectiveAccountGate, bool, error) {
-		return stored, found, nil
-	})
-	if err != nil {
+	if err := cache.Write(ctx, h.tc, key, box, fullOpts); err != nil {
 		return EffectiveAccountGate{}, false, err
 	}
-	if !written.Found {
+	if !found {
 		return EffectiveAccountGate{}, false, nil
 	}
-	return written.Value.Clone(), true, nil
-}
-
-func (h *TwoTierHostingCache) reindexAccountGateLocal(ctx context.Context, key string, gate EffectiveAccountGate) {
-	snapshot := gate.Clone()
-	h.tc.DeleteLocal([]string{key}, nil)
-	_, _ = cache.GetOrLoad(ctx, h.tc, key, cache.EntryOptions{
-		L1TTL:     AccountGateL1TTL,
-		MissTTL:   NegativeMissTTL,
-		DisableL2: true,
-		Tags:      AccountGateTags(snapshot),
-	}, func(context.Context) (EffectiveAccountGate, bool, error) {
-		return snapshot, true, nil
-	})
+	return stored.Clone(), true, nil
 }
 
 // GetOrLoadReseller caches Reseller snapshots under cpanel:reseller:v1:{resellerId}.
@@ -328,17 +325,15 @@ func (h *TwoTierHostingCache) getOrLoadTaggedID(
 	tagFn func(string) string,
 	loader func(context.Context) (string, bool, error),
 ) (string, bool, error) {
-	l1OnlyOpts := cache.EntryOptions{DisableL2: true}
-	baseOpts := cache.EntryOptions{
-		L1TTL:   l1TTL,
-		L2TTL:   l2TTL,
-		MissTTL: NegativeMissTTL,
+	probeOpts := cache.EntryOptions{
+		L1TTL:                  l1TTL,
+		L2TTL:                  l2TTL,
+		MissTTL:                NegativeMissTTL,
+		DisableLocalCacheWrite: true,
 	}
 
 	// 1. Lock-free L1 fast path.
-	if box, hit, err := cache.ProbeOnly[string](ctx, h.tc, key, l1OnlyOpts); err != nil {
-		return "", false, err
-	} else if hit {
+	if box, hit := cache.TryGetLocal[string](h.tc, key); hit {
 		if !box.Found {
 			return "", false, nil
 		}
@@ -349,23 +344,30 @@ func (h *TwoTierHostingCache) getOrLoadTaggedID(
 	unlock := h.sf.Lock(key)
 	defer unlock()
 
-	if box, hit, err := cache.ProbeOnly[string](ctx, h.tc, key, l1OnlyOpts); err != nil {
-		return "", false, err
-	} else if hit {
+	if box, hit := cache.TryGetLocal[string](h.tc, key); hit {
 		if !box.Found {
 			return "", false, nil
 		}
 		return box.Value, true, nil
 	}
 
-	// 3. L1-cold / L2-warm probe with local tag re-indexing so RemoveByTag evicts L1 too.
-	if box, hit, err := cache.ProbeOnly[string](ctx, h.tc, key, baseOpts); err != nil {
+	// 3. L1-cold / L2-warm probe with DisableLocalCacheWrite so no untagged L1 entry
+	// is ever written; promote directly into L1 with full tag attached.
+	if box, hit, err := cache.ProbeOnly[string](ctx, h.tc, key, probeOpts); err != nil {
 		return "", false, err
 	} else if hit {
+		var tags []string
+		if box.Found && strings.TrimSpace(box.Value) != "" {
+			tags = []string{tagFn(box.Value)}
+		}
+		cache.SetLocal(h.tc, key, box, cache.EntryOptions{
+			L1TTL:   l1TTL,
+			MissTTL: NegativeMissTTL,
+			Tags:    tags,
+		})
 		if !box.Found {
 			return "", false, nil
 		}
-		h.reindexTaggedIDLocal(ctx, key, box.Value, l1TTL, tagFn(box.Value))
 		return box.Value, true, nil
 	}
 
@@ -378,31 +380,23 @@ func (h *TwoTierHostingCache) getOrLoadTaggedID(
 	if found && strings.TrimSpace(val) != "" {
 		tags = []string{tagFn(val)}
 	}
+	box := cache.CachedBox[string]{
+		Found: found,
+		Value: val,
+	}
 	fullOpts := cache.EntryOptions{
 		L1TTL:   l1TTL,
 		L2TTL:   l2TTL,
 		MissTTL: NegativeMissTTL,
 		Tags:    tags,
 	}
-	written, err := cache.GetOrLoad(ctx, h.tc, key, fullOpts, func(context.Context) (string, bool, error) {
-		return val, found, nil
-	})
-	if err != nil || !written.Found {
+	if err := cache.Write(ctx, h.tc, key, box, fullOpts); err != nil {
 		return "", false, err
 	}
-	return written.Value, true, nil
-}
-
-func (h *TwoTierHostingCache) reindexTaggedIDLocal(ctx context.Context, key, id string, l1TTL time.Duration, tag string) {
-	h.tc.DeleteLocal([]string{key}, nil)
-	_, _ = cache.GetOrLoad(ctx, h.tc, key, cache.EntryOptions{
-		L1TTL:     l1TTL,
-		MissTTL:   NegativeMissTTL,
-		DisableL2: true,
-		Tags:      []string{tag},
-	}, func(context.Context) (string, bool, error) {
-		return id, true, nil
-	})
+	if !found {
+		return "", false, nil
+	}
+	return val, true, nil
 }
 
 // GetOrLoadDomainOwner caches ClaimedRootDomain lookups under cpanel:domain-owner:v1:{etld}.
