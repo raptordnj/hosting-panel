@@ -166,7 +166,7 @@
     <section class="card">
       <h2>Quick Install (One-Line)</h2>
       <div class="cmd-box">
-        <code id="cmd-primary">curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash</code>
+        <code id="cmd-primary">curl -fsSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash</code>
         <button class="copy" onclick="copyCmd('cmd-primary', this)">Copy</button>
       </div>
       <p style="color: var(--muted); font-size: 0.9rem; margin: 0.85rem 0 0;">
@@ -178,7 +178,7 @@
     <section class="card">
       <h2>Custom Domain, Port &amp; Admin Email</h2>
       <div class="cmd-box">
-        <code id="cmd-custom">curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo PANEL_DOMAIN=panel.example.com PANEL_PORT=8443 ADMIN_EMAIL=admin@example.com bash</code>
+        <code id="cmd-custom">curl -fsSL https://raptordnj.github.io/hosting-panel/install.sh | sudo PANEL_DOMAIN=panel.example.com PANEL_PORT=8443 ADMIN_EMAIL=admin@example.com bash</code>
         <button class="copy" onclick="copyCmd('cmd-custom', this)">Copy</button>
       </div>
     </section>

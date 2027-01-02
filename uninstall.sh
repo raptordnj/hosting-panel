@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Hoist Panel — Uninstaller
 # Usage:
-#   curl -sSL https://raptordnj.github.io/hosting-panel/uninstall.sh | sudo bash
+#   curl -fsSL https://raptordnj.github.io/hosting-panel/uninstall.sh | sudo bash
 #   sudo bash uninstall.sh [--purge] [--purge-apps] [--dry-run]
 
 set -euo pipefail

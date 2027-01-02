@@ -75,26 +75,26 @@ Built as a **Go Modular Monolith Control Plane** (`panel-server` with an embedde
 Run on a fresh **Ubuntu 22.04 LTS**, **Ubuntu 24.04 LTS**, **Debian 12 / 13**, or **Rocky Linux 9** host (`linux/amd64` or `linux/arm64`):
 
 ```bash
-curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash
+curl -fsSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash
 ```
 
 **Direct GitHub Raw Mirror:**
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/raptordnj/hosting-panel/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/raptordnj/hosting-panel/main/install.sh | sudo bash
 ```
 
 ### Custom Domain, Port & Admin Email
 
 ```bash
-curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | \
+curl -fsSL https://raptordnj.github.io/hosting-panel/install.sh | \
   sudo PANEL_DOMAIN=panel.example.com PANEL_PORT=8443 ADMIN_EMAIL=admin@example.com bash
 ```
 
 ### Download & Inspect Before Running
 
 ```bash
-curl -sSL https://raptordnj.github.io/hosting-panel/install.sh -o install.sh
+curl -fsSL https://raptordnj.github.io/hosting-panel/install.sh -o install.sh
 bash install.sh --dry-run
 sudo bash install.sh
 ```
@@ -102,7 +102,7 @@ sudo bash install.sh
 ### Build From Source Instead of Prebuilt Release Tarballs
 
 ```bash
-curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash -s -- --from-source
+curl -fsSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash -s -- --from-source
 ```
 
 > **First Login:** Open **`https://<SERVER_IP>:8443`** (or your `PANEL_DOMAIN`) and sign in with the one-time `global_admin` password printed at the end of installation. The ephemeral `/etc/hosting-panel/bootstrap.env` (`0600`) is automatically deleted from disk immediately after `/readyz` succeeds.
@@ -234,10 +234,10 @@ curl -s http://127.0.0.1:8082/readyz
 
 ```bash
 # Remove services, binaries, and panel Nginx vhost (preserves config, DB, and /srv/apps)
-curl -sSL https://raptordnj.github.io/hosting-panel/uninstall.sh | sudo bash
+curl -fsSL https://raptordnj.github.io/hosting-panel/uninstall.sh | sudo bash
 
 # Also purge /etc/hosting-panel, /var/lib/hosting-panel, and PostgreSQL database/role
-curl -sSL https://raptordnj.github.io/hosting-panel/uninstall.sh | sudo bash -s -- --purge
+curl -fsSL https://raptordnj.github.io/hosting-panel/uninstall.sh | sudo bash -s -- --purge
 ```
 
 ---

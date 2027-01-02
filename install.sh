@@ -3,10 +3,10 @@
 # Repository: https://github.com/raptordnj/hosting-panel
 #
 # Quick Install:
-#   curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash
+#   curl -fsSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash
 #
 # Custom Install:
-#   curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | \
+#   curl -fsSL https://raptordnj.github.io/hosting-panel/install.sh | \
 #     sudo PANEL_DOMAIN=panel.example.com PANEL_PORT=8443 ADMIN_EMAIL=admin@example.com bash
 #
 # Supported OS (64-bit amd64 / arm64):
@@ -93,7 +93,7 @@ usage() {
 Hoist Panel Installer (Universal Multi-Runtime Application Hosting Platform)
 
 Usage:
-  curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash
+  curl -fsSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash
   sudo bash install.sh [OPTIONS]
 
 Options:
@@ -285,7 +285,7 @@ EOF
 
 require_root_and_systemd() {
   if [[ "${EUID}" -ne 0 ]]; then
-    die "Please run as root (e.g. curl -sSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash)"
+    die "Please run as root (e.g. curl -fsSL https://raptordnj.github.io/hosting-panel/install.sh | sudo bash)"
   fi
   if ! command -v systemctl >/dev/null 2>&1 || [[ ! -d /run/systemd/system ]]; then
     die "systemd is required as PID 1 to install Hoist Panel."
@@ -716,6 +716,14 @@ install_binaries_from_release() {
     [[ -f "${src}" ]] || die "Release archive missing binary: ${bin}"
     install -m 0755 -o root -g root "${src}" "${PANEL_BIN_DIR}/${bin}.new"
     mv -f "${PANEL_BIN_DIR}/${bin}.new" "${PANEL_BIN_DIR}/${bin}"
+  done
+
+  for opt_bin in panel-addon addon-docker-compose addon-app-toolkit addon-docker-apps; do
+    local opt_src="${TMP_WORK_DIR}/extract/${opt_bin}"
+    if [[ -f "${opt_src}" ]]; then
+      install -m 0755 -o root -g root "${opt_src}" "${PANEL_BIN_DIR}/${opt_bin}.new"
+      mv -f "${PANEL_BIN_DIR}/${opt_bin}.new" "${PANEL_BIN_DIR}/${opt_bin}"
+    fi
   done
 
   log_ok "Installed SHA-256 verified binaries (${tag}, linux/${ARCH}) into ${PANEL_BIN_DIR}."
@@ -1236,7 +1244,7 @@ EOF
                      hosting-panel-cache hosting-panel-queue
 
   ${C_BOLD}Uninstall:${C_RESET}
-    curl -sSL https://raptordnj.github.io/hosting-panel/uninstall.sh | sudo bash
+    curl -fsSL https://raptordnj.github.io/hosting-panel/uninstall.sh | sudo bash
 
 ${C_GREEN}${C_BOLD}======================================================================${C_RESET}
 EOF
