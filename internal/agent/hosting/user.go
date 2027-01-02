@@ -714,6 +714,21 @@ func (m *Manager) UpdateHostingUserLimits(ctx context.Context, req *agentv1.Upda
 		}
 	}
 
+	cageNeeded := req.GetShellAccess() == agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_JAILED_SHELL
+	if !cageNeeded {
+		cageDir := m.UserCageDir(username)
+		if info, err := os.Stat(cageDir); err == nil && info.IsDir() {
+			cageNeeded = true
+		} else if err != nil && !os.IsNotExist(err) {
+			return nil, fmt.Errorf("stat cage dir %s: %w", cageDir, err)
+		}
+	}
+	if cageNeeded {
+		if _, err := m.SyncUserCage(username, req.GetUid(), req.GetUid()); err != nil {
+			return nil, err
+		}
+	}
+
 	if len(req.GetPhpVersions()) > 0 && m.UpdatePHPPoolsHook != nil {
 		pools, err := m.UpdatePHPPoolsHook(ctx, req)
 		if err != nil {
@@ -782,12 +797,13 @@ func (m *Manager) SetHostingUserSuspended(ctx context.Context, req *agentv1.SetH
 			}
 			resp.UserLocked = true
 
-			// Best-effort terminate lingering processes belonging to the suspended user.
+			// Best-effort terminate lingering processes belonging to the suspended UID.
+			uidArg := strconv.Itoa(int(req.GetUid()))
 			if _, err := m.runner().Run(ctx, ops.CommandSpec{
 				Binary: m.binaryOrDefault(m.PkillBinary, "pkill"),
-				Args:   []string{"-TERM", "-u", username},
+				Args:   []string{"-TERM", "-u", uidArg},
 			}); err != nil && !isExitCode(err, 1) {
-				return nil, fmt.Errorf("pkill -TERM -u %s: %w", username, err)
+				return nil, fmt.Errorf("pkill -TERM -u %s: %w", uidArg, err)
 			}
 		}
 		return resp, nil
@@ -870,12 +886,15 @@ func (m *Manager) TerminateHostingUser(ctx context.Context, req *agentv1.Termina
 		return nil, fmt.Errorf("systemctl daemon-reload: %w", err)
 	}
 
-	// Terminate any remaining processes owned by username before userdel.
+	// Terminate any remaining processes owned by the account's numeric UID before userdel.
+	// Using numeric UID avoids procps-ng exit status 2 ("invalid user name") on idempotent retries
+	// after userdel has already removed the /etc/passwd entry, and still reaps orphaned processes.
+	uidArg := strconv.Itoa(int(req.GetUid()))
 	if _, err := m.runner().Run(ctx, ops.CommandSpec{
 		Binary: m.binaryOrDefault(m.PkillBinary, "pkill"),
-		Args:   []string{"-KILL", "-u", username},
+		Args:   []string{"-KILL", "-u", uidArg},
 	}); err != nil && !isExitCode(err, 1) {
-		return nil, fmt.Errorf("pkill -KILL -u %s: %w", username, err)
+		return nil, fmt.Errorf("pkill -KILL -u %s: %w", uidArg, err)
 	}
 
 	// Remove POSIX user (exit code 6 = user does not exist; idempotent).

@@ -900,3 +900,232 @@ func TestFirewallValidationRejectsControlPlaneAndPortConflicts(t *testing.T) {
 		t.Fatalf("expected ErrInvalidInput for cross-UID port binding conflict, got %v", err)
 	}
 }
+
+func TestProbeUsrQuotaStackedRootMounts(t *testing.T) {
+	mgr, _ := newTestManager(t, &mockCommandRunner{})
+
+	// Typical Linux single-partition /proc/mounts where rootfs precedes the real ext4 root mount.
+	stackedMounts := strings.Join([]string{
+		"rootfs / rootfs rw 0 0",
+		"/dev/sda1 / ext4 rw,relatime,usrquota 0 0",
+		"",
+	}, "\n")
+	if err := os.WriteFile(mgr.ProcMountsPath, []byte(stackedMounts), 0o644); err != nil {
+		t.Fatalf("write stacked mounts: %v", err)
+	}
+
+	active, err := mgr.ProbeUsrQuota("/home")
+	if err != nil {
+		t.Fatalf("ProbeUsrQuota(/home): %v", err)
+	}
+	if !active {
+		t.Fatalf("expected ProbeUsrQuota(/home) = true when later / mount enables usrquota")
+	}
+
+	// Conversely, a later over-mount at the same mountpoint with noquota must win.
+	overmountedNoQuota := strings.Join([]string{
+		"/dev/sda1 /home ext4 rw,relatime,usrquota 0 0",
+		"/dev/sdb1 /home/ ext4 rw,relatime,noquota 0 0",
+		"",
+	}, "\n")
+	if err := os.WriteFile(mgr.ProcMountsPath, []byte(overmountedNoQuota), 0o644); err != nil {
+		t.Fatalf("write overmounted mounts: %v", err)
+	}
+
+	active, err = mgr.ProbeUsrQuota("/home")
+	if err != nil {
+		t.Fatalf("ProbeUsrQuota(/home) overmount: %v", err)
+	}
+	if active {
+		t.Fatalf("expected ProbeUsrQuota(/home) = false when later /home mount specifies noquota")
+	}
+}
+
+func TestTerminateHostingUserUsesNumericUIDForIdempotentRetry(t *testing.T) {
+	runner := &mockCommandRunner{
+		handler: func(spec ops.CommandSpec, _ string) (ops.CommandResult, error) {
+			switch spec.Binary {
+			case "pkill":
+				// Fail if username is passed instead of numeric UID, simulating procps-ng exit 2 on retry.
+				if len(spec.Args) >= 3 && spec.Args[2] == "alice" {
+					return ops.CommandResult{ExitCode: 2, Stderr: "pkill: invalid user name: alice"}, &ops.CommandError{
+						Binary:   "pkill",
+						ExitCode: 2,
+						Stderr:   "pkill: invalid user name: alice",
+						Err:      errors.New("exit status 2"),
+					}
+				}
+				return ops.CommandResult{ExitCode: 1}, &ops.CommandError{
+					Binary:   "pkill",
+					ExitCode: 1,
+					Err:      errors.New("exit status 1"),
+				}
+			case "userdel", "groupdel":
+				return ops.CommandResult{ExitCode: 6}, &ops.CommandError{
+					Binary:   spec.Binary,
+					ExitCode: 6,
+					Err:      errors.New("exit status 6"),
+				}
+			case "systemctl":
+				if len(spec.Args) > 0 && spec.Args[0] == "stop" {
+					return ops.CommandResult{ExitCode: 5}, &ops.CommandError{
+						Binary:   "systemctl",
+						ExitCode: 5,
+						Err:      errors.New("exit status 5"),
+					}
+				}
+			}
+			return ops.CommandResult{}, nil
+		},
+	}
+	mgr, _ := newTestManager(t, runner)
+
+	resp, err := mgr.TerminateHostingUser(context.Background(), &agentv1.TerminateHostingUserRequest{
+		AccountId:     "acct_alice",
+		Username:      "alice",
+		Uid:           2001,
+		RemoveHomeDir: true,
+	})
+	if err != nil {
+		t.Fatalf("TerminateHostingUser retry failed: %v", err)
+	}
+	if !resp.GetTerminated() {
+		t.Fatalf("expected Terminated=true on idempotent retry")
+	}
+
+	var sawNumericPkill bool
+	for _, c := range runner.snapshot() {
+		if c.Binary == "pkill" && reflect.DeepEqual(c.Args, []string{"-KILL", "-u", "2001"}) {
+			sawNumericPkill = true
+		}
+	}
+	if !sawNumericPkill {
+		t.Fatalf("expected pkill -KILL -u 2001, got calls: %+v", runner.snapshot())
+	}
+}
+
+func TestUpdateHostingUserLimitsSyncsCageOnJailedShell(t *testing.T) {
+	runner := &mockCommandRunner{}
+	mgr, _ := newTestManager(t, runner)
+	ctx := context.Background()
+
+	// Provision initially with cage disabled and shell disabled.
+	provResp, err := mgr.ProvisionHostingUser(ctx, &agentv1.ProvisionHostingUserRequest{
+		AccountId:     "acct_alice",
+		Username:      "alice",
+		Uid:           2001,
+		Gid:           2001,
+		PrimaryDomain: "alice.example.com",
+		ShellAccess:   agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_DISABLED,
+		SliceLimits: &agentv1.HostingSliceLimits{
+			CpuMillicores: 1000,
+			MemoryMb:      1024,
+			IoMbps:        50,
+			MaxProcesses:  64,
+		},
+		QuotaLimits: &agentv1.HostingQuotaLimits{
+			DiskQuotaBytes: 1024 * 1024 * 1024,
+			MaxInodes:      50000,
+		},
+		EnableCage: false,
+	})
+	if err != nil {
+		t.Fatalf("ProvisionHostingUser: %v", err)
+	}
+	if provResp.GetCageDir() != "" {
+		t.Fatalf("expected empty CageDir when EnableCage=false, got %q", provResp.GetCageDir())
+	}
+	cageDir := mgr.UserCageDir("alice")
+	if _, err := os.Stat(filepath.Join(cageDir, "passwd")); !os.IsNotExist(err) {
+		t.Fatalf("expected no cage passwd before enabling jailed shell")
+	}
+
+	// Upgrade to JAILED_SHELL: must materialize virtualized cage passwd/group.
+	_, err = mgr.UpdateHostingUserLimits(ctx, &agentv1.UpdateHostingUserLimitsRequest{
+		AccountId:   "acct_alice",
+		Username:    "alice",
+		Uid:         2001,
+		ShellAccess: agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_JAILED_SHELL,
+	})
+	if err != nil {
+		t.Fatalf("UpdateHostingUserLimits(JAILED_SHELL): %v", err)
+	}
+
+	passwdRaw, err := os.ReadFile(filepath.Join(cageDir, "passwd"))
+	if err != nil {
+		t.Fatalf("expected cage passwd to be created on JAILED_SHELL upgrade: %v", err)
+	}
+	if !strings.Contains(string(passwdRaw), "alice:x:2001:2001:") {
+		t.Errorf("cage passwd missing alice entry:\n%s", passwdRaw)
+	}
+	if _, err := os.Stat(filepath.Join(cageDir, "group")); err != nil {
+		t.Fatalf("expected cage group to be created on JAILED_SHELL upgrade: %v", err)
+	}
+
+	// Refresh test: add a new system account to /etc/passwd and update limits; existing cage must refresh.
+	if err := os.WriteFile(mgr.PasswdPath, []byte(strings.Join([]string{
+		"root:x:0:0:root:/root:/bin/bash",
+		"www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin",
+		"sshd:x:110:65534::/run/sshd:/usr/sbin/nologin",
+		"bob:x:2002:2002::/home/bob:/usr/sbin/nologin",
+		"",
+	}, "\n")), 0o644); err != nil {
+		t.Fatalf("update passwd: %v", err)
+	}
+
+	_, err = mgr.UpdateHostingUserLimits(ctx, &agentv1.UpdateHostingUserLimitsRequest{
+		AccountId:   "acct_alice",
+		Username:    "alice",
+		Uid:         2001,
+		ShellAccess: agentv1.HostingShellAccess_HOSTING_SHELL_ACCESS_DISABLED,
+	})
+	if err != nil {
+		t.Fatalf("UpdateHostingUserLimits(refresh): %v", err)
+	}
+	refreshedRaw, err := os.ReadFile(filepath.Join(cageDir, "passwd"))
+	if err != nil {
+		t.Fatalf("read refreshed cage passwd: %v", err)
+	}
+	if !strings.Contains(string(refreshedRaw), "sshd:x:110:") || strings.Contains(string(refreshedRaw), "bob:") {
+		t.Errorf("expected refreshed cage passwd to include sshd and exclude bob:\n%s", refreshedRaw)
+	}
+}
+
+func TestSyncLoopbackFirewallPreservesLastKnownGoodFileWhenNftFails(t *testing.T) {
+	runner := &mockCommandRunner{
+		handler: func(spec ops.CommandSpec, _ string) (ops.CommandResult, error) {
+			return ops.CommandResult{ExitCode: 1, Stderr: "nft: syntax error"}, &ops.CommandError{
+				Binary:   spec.Binary,
+				ExitCode: 1,
+				Stderr:   "nft: syntax error",
+				Err:      errors.New("exit status 1"),
+			}
+		},
+	}
+	mgr, _ := newTestManager(t, runner)
+
+	lastKnownGood := "# last known good nft ruleset\n"
+	if err := os.MkdirAll(filepath.Dir(mgr.FirewallRulesPath), 0o755); err != nil {
+		t.Fatalf("mkdir nftables.d: %v", err)
+	}
+	if err := os.WriteFile(mgr.FirewallRulesPath, []byte(lastKnownGood), 0o640); err != nil {
+		t.Fatalf("write last known good: %v", err)
+	}
+
+	_, err := mgr.SyncLoopbackFirewall(context.Background(), &agentv1.SyncLoopbackFirewallRequest{
+		UidRangeMin:        2000,
+		UidRangeMax:        60000,
+		BlockCloudMetadata: true,
+	})
+	if err == nil {
+		t.Fatalf("expected SyncLoopbackFirewall error when nft -f - fails")
+	}
+
+	after, readErr := os.ReadFile(mgr.FirewallRulesPath)
+	if readErr != nil {
+		t.Fatalf("read FirewallRulesPath after failure: %v", readErr)
+	}
+	if string(after) != lastKnownGood {
+		t.Fatalf("FirewallRulesPath was overwritten before nft -f - succeeded: got %q, want %q", string(after), lastKnownGood)
+	}
+}

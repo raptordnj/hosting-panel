@@ -209,18 +209,20 @@ func (m *Manager) SyncLoopbackFirewall(ctx context.Context, req *agentv1.SyncLoo
 	sum := sha256.Sum256([]byte(ruleset))
 	digest := hex.EncodeToString(sum[:])
 
-	if strings.TrimSpace(m.FirewallRulesPath) != "" {
-		if err := writeFileAtomic(m.FirewallRulesPath, []byte(ruleset), 0o640, m.chown, 0, 0); err != nil {
-			return nil, fmt.Errorf("persist nft ruleset %s: %w", m.FirewallRulesPath, err)
-		}
-	}
-
 	if _, err := m.runner().Run(ctx, ops.CommandSpec{
 		Binary: m.binaryOrDefault(m.NftBinary, "nft"),
 		Args:   []string{"-f", "-"},
 		Stdin:  strings.NewReader(ruleset),
 	}); err != nil {
 		return nil, fmt.Errorf("apply nft ruleset: %w", err)
+	}
+
+	// Persist only after nft -f - validates and applies the ruleset so a rejected ruleset
+	// never overwrites the last known-good file on disk.
+	if strings.TrimSpace(m.FirewallRulesPath) != "" {
+		if err := writeFileAtomic(m.FirewallRulesPath, []byte(ruleset), 0o640, m.chown, 0, 0); err != nil {
+			return nil, fmt.Errorf("persist nft ruleset %s: %w", m.FirewallRulesPath, err)
+		}
 	}
 
 	return &agentv1.SyncLoopbackFirewallResponse{

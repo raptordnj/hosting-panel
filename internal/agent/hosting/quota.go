@@ -122,10 +122,10 @@ func (m *Manager) ProbeUsrQuota(mount string) (bool, error) {
 		if len(fields) < 4 {
 			continue
 		}
-		mp := unescapeMountPath(fields[1])
+		cleanMP := filepath.Clean(unescapeMountPath(fields[1]))
 		opts := fields[3]
-		if mountMatchesTarget(mp, target) && len(mp) > bestMatchLen {
-			bestMatchLen = len(mp)
+		if mountMatchesTarget(cleanMP, target) && len(cleanMP) >= bestMatchLen {
+			bestMatchLen = len(cleanMP)
 			bestOpts = opts
 		}
 	}
