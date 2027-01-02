@@ -1012,3 +1012,369 @@ func TestApplyHostingDomainVhostRPCAndManagerDefaults(t *testing.T) {
 		t.Errorf("expected php-fpm unit removed on terminate")
 	}
 }
+
+func TestSuspendedVhostRejectsOutOfTreeAndSymlinkedTLS(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. RenderSuspendedNginxConfig rejects TLS paths outside /home/<username>/ssl/.
+	_, err := RenderSuspendedNginxConfig(SuspendedVhostSpec{
+		Username:     "alice",
+		Domain:       "alice.example.com",
+		TemplateKind: agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503,
+		TLSEnabled:   true,
+		TLSCertPath:  "/home/bob/ssl/bob.example.com/fullchain.pem",
+		TLSKeyPath:   "/home/bob/ssl/bob.example.com/privkey.pem",
+	}, "/var/lib/hosting-panel/suspended-pages/alice")
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("RenderSuspendedNginxConfig: expected ErrInvalidInput for cross-tenant TLS path, got %v", err)
+	}
+
+	// 2. RenderSuspendedVhost rejects out-of-tree TLS paths and symlinked certs/keys.
+	t.Run("RenderSuspendedVhost rejects out-of-tree and symlinked certs", func(t *testing.T) {
+		mgr, _ := newRuntimeTestManager(t, &mockCommandRunner{})
+		if _, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001); err != nil {
+			t.Fatalf("EnsureUserHomeLayout(alice): %v", err)
+		}
+		if _, err := mgr.EnsureUserHomeLayout("bob", 2002, 2002); err != nil {
+			t.Fatalf("EnsureUserHomeLayout(bob): %v", err)
+		}
+
+		bobSSLDir := filepath.Join(mgr.UserHomeDir("bob"), "ssl", "bob.example.com")
+		if err := os.MkdirAll(bobSSLDir, 0o700); err != nil {
+			t.Fatalf("mkdir bob ssl: %v", err)
+		}
+		bobCert := filepath.Join(bobSSLDir, "fullchain.pem")
+		bobKey := filepath.Join(bobSSLDir, "privkey.pem")
+		if err := os.WriteFile(bobCert, []byte("BOB-CERT"), 0o600); err != nil {
+			t.Fatalf("write bob cert: %v", err)
+		}
+		if err := os.WriteFile(bobKey, []byte("BOB-KEY"), 0o600); err != nil {
+			t.Fatalf("write bob key: %v", err)
+		}
+
+		// Out-of-tree cross-tenant paths.
+		err := mgr.RenderSuspendedVhost(ctx, SuspendedVhostSpec{
+			Username:     "alice",
+			Domain:       "alice.example.com",
+			TemplateKind: agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503,
+			TLSEnabled:   true,
+			TLSCertPath:  bobCert,
+			TLSKeyPath:   bobKey,
+		})
+		if !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for cross-tenant TLS paths, got %v", err)
+		}
+
+		// Symlinked privkey.pem inside /home/alice/ssl/alice.example.com/ pointing to bob's key.
+		aliceSSLDir := filepath.Join(mgr.UserHomeDir("alice"), "ssl", "alice.example.com")
+		if err := os.MkdirAll(aliceSSLDir, 0o700); err != nil {
+			t.Fatalf("mkdir alice ssl: %v", err)
+		}
+		aliceCert := filepath.Join(aliceSSLDir, "fullchain.pem")
+		aliceKey := filepath.Join(aliceSSLDir, "privkey.pem")
+		if err := os.WriteFile(aliceCert, []byte("ALICE-CERT"), 0o600); err != nil {
+			t.Fatalf("write alice cert: %v", err)
+		}
+		if err := os.Symlink(bobKey, aliceKey); err != nil {
+			t.Fatalf("symlink alice key -> bob key: %v", err)
+		}
+
+		err = mgr.RenderSuspendedVhost(ctx, SuspendedVhostSpec{
+			Username:     "alice",
+			Domain:       "alice.example.com",
+			TemplateKind: agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503,
+			TLSEnabled:   true,
+			TLSCertPath:  aliceCert,
+			TLSKeyPath:   aliceKey,
+		})
+		if !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for symlinked privkey.pem, got %v", err)
+		}
+
+		// Symlinked /home/alice/ssl directory itself pointing to /home/bob/ssl.
+		aliceSSLRoot := filepath.Join(mgr.UserHomeDir("alice"), "ssl")
+		if err := os.RemoveAll(aliceSSLRoot); err != nil {
+			t.Fatalf("remove alice ssl root: %v", err)
+		}
+		if err := os.Symlink(filepath.Join(mgr.UserHomeDir("bob"), "ssl"), aliceSSLRoot); err != nil {
+			t.Fatalf("symlink alice ssl root -> bob ssl root: %v", err)
+		}
+		err = mgr.RenderSuspendedVhost(ctx, SuspendedVhostSpec{
+			Username:     "alice",
+			Domain:       "bob.example.com",
+			TemplateKind: agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503,
+			TLSEnabled:   true,
+			TLSCertPath:  filepath.Join(aliceSSLRoot, "bob.example.com", "fullchain.pem"),
+			TLSKeyPath:   filepath.Join(aliceSSLRoot, "bob.example.com", "privkey.pem"),
+		})
+		if !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput when /home/alice/ssl itself is a symlink, got %v", err)
+		}
+	})
+
+	// 3. SetHostingUserSuspended ignores symlinked SSL cert/key under /home/alice/ssl/ and falls back safely to HTTP-only.
+	t.Run("SetHostingUserSuspended refuses symlinked ssl files during auto-detect", func(t *testing.T) {
+		mgr, _ := newRuntimeTestManager(t, &mockCommandRunner{})
+		if _, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001); err != nil {
+			t.Fatalf("EnsureUserHomeLayout(alice): %v", err)
+		}
+		if _, err := mgr.EnsureUserHomeLayout("bob", 2002, 2002); err != nil {
+			t.Fatalf("EnsureUserHomeLayout(bob): %v", err)
+		}
+		bobSSLDir := filepath.Join(mgr.UserHomeDir("bob"), "ssl", "bob.example.com")
+		if err := os.MkdirAll(bobSSLDir, 0o700); err != nil {
+			t.Fatalf("mkdir bob ssl: %v", err)
+		}
+		bobCert := filepath.Join(bobSSLDir, "fullchain.pem")
+		bobKey := filepath.Join(bobSSLDir, "privkey.pem")
+		if err := os.WriteFile(bobCert, []byte("BOB-CERT"), 0o600); err != nil {
+			t.Fatalf("write bob cert: %v", err)
+		}
+		if err := os.WriteFile(bobKey, []byte("BOB-KEY"), 0o600); err != nil {
+			t.Fatalf("write bob key: %v", err)
+		}
+
+		aliceSSLDir := filepath.Join(mgr.UserHomeDir("alice"), "ssl", "alice.example.com")
+		if err := os.MkdirAll(aliceSSLDir, 0o700); err != nil {
+			t.Fatalf("mkdir alice ssl: %v", err)
+		}
+		if err := os.Symlink(bobCert, filepath.Join(aliceSSLDir, "fullchain.pem")); err != nil {
+			t.Fatalf("symlink cert: %v", err)
+		}
+		if err := os.Symlink(bobKey, filepath.Join(aliceSSLDir, "privkey.pem")); err != nil {
+			t.Fatalf("symlink key: %v", err)
+		}
+
+		resp, err := mgr.SetHostingUserSuspended(ctx, &agentv1.SetHostingUserSuspendedRequest{
+			AccountId:    "acct_alice",
+			Username:     "alice",
+			Uid:          2001,
+			Suspended:    true,
+			TemplateKind: agentv1.HostingSuspendTemplateKind_HOSTING_SUSPEND_TEMPLATE_KIND_ACCOUNT_SUSPENDED_503,
+			Domains:      []string{"alice.example.com"},
+		})
+		if err != nil {
+			t.Fatalf("SetHostingUserSuspended: %v", err)
+		}
+		if resp.GetVhostsUpdated() != 1 {
+			t.Fatalf("expected VhostsUpdated=1, got %d", resp.GetVhostsUpdated())
+		}
+		vhostRaw, err := os.ReadFile(filepath.Join(mgr.NginxConfDir, HostingVhostFilename("alice", "alice.example.com")))
+		if err != nil {
+			t.Fatalf("read suspended vhost: %v", err)
+		}
+		if strings.Contains(string(vhostRaw), "ssl_certificate") {
+			t.Fatalf("suspended vhost must NOT enable TLS for symlinked cert/key:\n%s", vhostRaw)
+		}
+	})
+}
+
+func TestACMEChallengeBypassesRootSecurityRules(t *testing.T) {
+	mgr, _ := newRuntimeTestManager(t, &mockCommandRunner{})
+	ctx := context.Background()
+
+	if _, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001); err != nil {
+		t.Fatalf("EnsureUserHomeLayout: %v", err)
+	}
+
+	err := mgr.ApplyDomainVhost(ctx, DomainVhostSpec{
+		Username:       "alice",
+		UID:            2001,
+		DomainID:       "dom_rootsec",
+		Domain:         "locked.alice.example.com",
+		Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_SUBDOMAIN,
+		DocrootRelpath: "public_html",
+		RuntimeType:    agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC,
+		SecurityRules: []*agentv1.HostingDomainSecurityRule{
+			{Kind: "ip_deny", PathPrefix: "/", Value: "0.0.0.0/0", Enabled: true},
+			{Kind: "dir_privacy", PathPrefix: "/", Value: "admin:$apr1$salt$hashvalue", Enabled: true},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ApplyDomainVhost: %v", err)
+	}
+
+	vhostRaw, err := os.ReadFile(filepath.Join(mgr.NginxConfDir, HostingVhostFilename("alice", "locked.alice.example.com")))
+	if err != nil {
+		t.Fatalf("read vhost: %v", err)
+	}
+	conf := string(vhostRaw)
+	acmeIdx := strings.Index(conf, "location ^~ /.well-known/acme-challenge/ {")
+	if acmeIdx < 0 {
+		t.Fatalf("missing ACME challenge location:\n%s", conf)
+	}
+	acmeBlockEnd := strings.Index(conf[acmeIdx:], "\n    }")
+	if acmeBlockEnd < 0 {
+		t.Fatalf("malformed ACME block:\n%s", conf)
+	}
+	acmeBlock := conf[acmeIdx : acmeIdx+acmeBlockEnd]
+	if !strings.Contains(acmeBlock, "allow all;") {
+		t.Errorf("ACME location missing 'allow all;':\n%s", acmeBlock)
+	}
+	if !strings.Contains(acmeBlock, "auth_basic off;") {
+		t.Errorf("ACME location missing 'auth_basic off;':\n%s", acmeBlock)
+	}
+	assertRealNginxSyntaxValid(t, "real-check-acme-bypass", conf)
+}
+
+func TestProtectedSubpathDeniesDotfiles(t *testing.T) {
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name        string
+		runtimeType agentv1.HostingRuntimeType
+		phpVer      string
+	}{
+		{name: "static", runtimeType: agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC},
+		{name: "php", runtimeType: agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_PHP, phpVer: "8.3"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mgr, _ := newRuntimeTestManager(t, &mockCommandRunner{})
+			if _, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001); err != nil {
+				t.Fatalf("EnsureUserHomeLayout: %v", err)
+			}
+			domain := tc.name + ".alice.example.com"
+			err := mgr.ApplyDomainVhost(ctx, DomainVhostSpec{
+				Username:       "alice",
+				UID:            2001,
+				DomainID:       "dom_" + tc.name,
+				Domain:         domain,
+				Kind:           agentv1.HostingDomainKind_HOSTING_DOMAIN_KIND_SUBDOMAIN,
+				DocrootRelpath: "public_html",
+				RuntimeType:    tc.runtimeType,
+				RuntimeVersion: tc.phpVer,
+				SecurityRules: []*agentv1.HostingDomainSecurityRule{
+					{Kind: "dir_privacy", PathPrefix: "/admin", Value: "admin:$apr1$salt$hashvalue", Enabled: true},
+				},
+			})
+			if err != nil {
+				t.Fatalf("ApplyDomainVhost(%s): %v", tc.name, err)
+			}
+
+			vhostRaw, err := os.ReadFile(filepath.Join(mgr.NginxConfDir, HostingVhostFilename("alice", domain)))
+			if err != nil {
+				t.Fatalf("read vhost: %v", err)
+			}
+			conf := string(vhostRaw)
+			adminIdx := strings.Index(conf, "location ^~ /admin {")
+			if adminIdx < 0 {
+				t.Fatalf("missing location ^~ /admin block:\n%s", conf)
+			}
+			adminBlock := conf[adminIdx:]
+			dotIdx := strings.Index(adminBlock, `location ~ /\.(?!well-known) {`)
+			if dotIdx < 0 || !strings.Contains(adminBlock[dotIdx:], "deny all;") {
+				t.Errorf("protected subpath /admin missing nested dotfile deny rule:\n%s", adminBlock)
+			}
+			if tc.runtimeType == agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_PHP {
+				phpIdx := strings.Index(adminBlock, `location ~ \.php$ {`)
+				if phpIdx < 0 || dotIdx >= phpIdx {
+					t.Errorf("dotfile deny rule must appear before nested .php location inside /admin:\n%s", adminBlock)
+				}
+			}
+			assertRealNginxSyntaxValid(t, "real-check-subpath-dotfile-"+tc.name, conf)
+		})
+	}
+}
+
+func TestApplyUserAppUnitConfinesEnvironmentFile(t *testing.T) {
+	ctx := context.Background()
+	mgr, root := newRuntimeTestManager(t, &mockCommandRunner{})
+
+	if _, err := mgr.EnsureUserHomeLayout("alice", 2001, 2001); err != nil {
+		t.Fatalf("EnsureUserHomeLayout: %v", err)
+	}
+	appDir := filepath.Join(mgr.UserHomeDir("alice"), "apps", "api")
+	if err := os.MkdirAll(appDir, 0o750); err != nil {
+		t.Fatalf("mkdir appDir: %v", err)
+	}
+
+	// 1. Cross-user secrets path rejected.
+	err := mgr.ApplyUserAppUnit(ctx, UserAppUnitSpec{
+		Username:        "alice",
+		UID:             2001,
+		GID:             2001,
+		DomainID:        "dom_env1",
+		RuntimeType:     agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_NODEJS,
+		WorkingDir:      appDir,
+		EntryArgv:       []string{"/usr/bin/node", "server.js"},
+		ListenPort:      12600,
+		EnvironmentFile: filepath.Join(mgr.SecretsRoot, "bob", "dom_env1.env"),
+	})
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for cross-user EnvironmentFile, got %v", err)
+	}
+
+	// 2. Arbitrary outside path rejected.
+	outsideTarget := filepath.Join(root, "outside.env")
+	if err := os.WriteFile(outsideTarget, []byte("KEEP=1\n"), 0o600); err != nil {
+		t.Fatalf("write outsideTarget: %v", err)
+	}
+	err = mgr.ApplyUserAppUnit(ctx, UserAppUnitSpec{
+		Username:        "alice",
+		UID:             2001,
+		GID:             2001,
+		DomainID:        "dom_env2",
+		RuntimeType:     agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_NODEJS,
+		WorkingDir:      appDir,
+		EntryArgv:       []string{"/usr/bin/node", "server.js"},
+		ListenPort:      12601,
+		EnvironmentFile: outsideTarget,
+	})
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for outside EnvironmentFile, got %v", err)
+	}
+
+	// 3. Symlinked env file inside alice's secrets dir rejected without touching target.
+	aliceSecretsDir := filepath.Join(mgr.SecretsRoot, "alice")
+	if err := os.MkdirAll(aliceSecretsDir, 0o750); err != nil {
+		t.Fatalf("mkdir aliceSecretsDir: %v", err)
+	}
+	symlinkEnv := filepath.Join(aliceSecretsDir, "dom_env3.env")
+	if err := os.Symlink(outsideTarget, symlinkEnv); err != nil {
+		t.Fatalf("symlink env: %v", err)
+	}
+	err = mgr.ApplyUserAppUnit(ctx, UserAppUnitSpec{
+		Username:        "alice",
+		UID:             2001,
+		GID:             2001,
+		DomainID:        "dom_env3",
+		RuntimeType:     agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_NODEJS,
+		WorkingDir:      appDir,
+		EntryArgv:       []string{"/usr/bin/node", "server.js"},
+		ListenPort:      12602,
+		EnvironmentFile: symlinkEnv,
+	})
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for symlinked EnvironmentFile, got %v", err)
+	}
+	rawOutside, _ := os.ReadFile(outsideTarget)
+	if string(rawOutside) != "KEEP=1\n" {
+		t.Fatalf("outside symlink target was modified: %q", string(rawOutside))
+	}
+
+	// 4. Symlinked secrets parent dir (<SecretsRoot>/alice -> /tmp/...) rejected.
+	if err := os.RemoveAll(aliceSecretsDir); err != nil {
+		t.Fatalf("remove aliceSecretsDir: %v", err)
+	}
+	outsideDir := filepath.Join(root, "outside-dir")
+	if err := os.MkdirAll(outsideDir, 0o755); err != nil {
+		t.Fatalf("mkdir outsideDir: %v", err)
+	}
+	if err := os.Symlink(outsideDir, aliceSecretsDir); err != nil {
+		t.Fatalf("symlink aliceSecretsDir: %v", err)
+	}
+	err = mgr.ApplyUserAppUnit(ctx, UserAppUnitSpec{
+		Username:        "alice",
+		UID:             2001,
+		GID:             2001,
+		DomainID:        "dom_env4",
+		RuntimeType:     agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_NODEJS,
+		WorkingDir:      appDir,
+		EntryArgv:       []string{"/usr/bin/node", "server.js"},
+		ListenPort:      12603,
+		EnvironmentFile: filepath.Join(aliceSecretsDir, "dom_env4.env"),
+	})
+	if !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for symlinked secrets parent dir, got %v", err)
+	}
+}

@@ -60,6 +60,7 @@ type SuspendedVhostSpec struct {
 	Username     string
 	Domain       string
 	AliasDomains []string
+	HomeDir      string
 	TemplateKind agentv1.HostingSuspendTemplateKind
 	Branding     *agentv1.HostingSuspendBranding
 	TLSEnabled   bool
@@ -433,15 +434,21 @@ func RenderDomainVhost(spec DomainVhostSpec, htpasswdPaths map[string]string) (s
 		b.WriteString("    }\n")
 	}
 
-	// Emit subpath security rules (ip_allow/ip_deny/dir_privacy), preserving runtime dispatch inside protected subpaths.
+	// Emit subpath security rules (ip_allow/ip_deny/dir_privacy), preserving dotfile blocking and runtime dispatch inside protected subpaths.
 	for _, p := range subSecPaths {
 		grp := secByPath[p]
 		b.WriteString("\n    location ^~ " + p + " {\n")
 		writeSecurityDirectives(&b, grp, "        ")
 		switch spec.RuntimeType {
 		case agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_STATIC:
+			b.WriteString("        location ~ /\\.(?!well-known) {\n")
+			b.WriteString("            deny all;\n")
+			b.WriteString("        }\n")
 			b.WriteString("        try_files $uri $uri/ =404;\n")
 		case agentv1.HostingRuntimeType_HOSTING_RUNTIME_TYPE_PHP:
+			b.WriteString("        location ~ /\\.(?!well-known) {\n")
+			b.WriteString("            deny all;\n")
+			b.WriteString("        }\n")
 			b.WriteString("        try_files $uri $uri/ /index.php?$query_string;\n")
 			b.WriteString("        location ~ \\.php$ {\n")
 			writeFastCGIDirectives(&b, spec.SocketPath, "            ")
@@ -608,12 +615,32 @@ func RenderSuspendedNginxConfig(spec SuspendedVhostSpec, htmlDir string) (string
 	statusStr := strconv.Itoa(statusCode)
 	pageURI := "/" + spec.Domain + ".html"
 
+	homeDir := strings.TrimSpace(spec.HomeDir)
+	if homeDir == "" {
+		homeDir = filepath.Join(DefaultHomeRoot, spec.Username)
+	}
+	if err := validateNginxSafePath("home_dir", homeDir); err != nil {
+		return "", err
+	}
+	homeDir = filepath.Clean(homeDir)
+
+	sslRoot := filepath.Join(homeDir, "ssl")
+	certPath := strings.TrimSpace(spec.TLSCertPath)
+	keyPath := strings.TrimSpace(spec.TLSKeyPath)
 	if spec.TLSEnabled {
-		if err := validateNginxSafePath("tls_cert_path", spec.TLSCertPath); err != nil {
+		if certPath == "" && keyPath == "" {
+			certPath, keyPath = DefaultUserSSLCertPaths(homeDir, spec.Domain)
+		}
+		if err := validateNginxSafePath("tls_cert_path", certPath); err != nil {
 			return "", err
 		}
-		if err := validateNginxSafePath("tls_key_path", spec.TLSKeyPath); err != nil {
+		if err := validateNginxSafePath("tls_key_path", keyPath); err != nil {
 			return "", err
+		}
+		certPath = filepath.Clean(certPath)
+		keyPath = filepath.Clean(keyPath)
+		if !isStrictSubpath(sslRoot, certPath) || !isStrictSubpath(sslRoot, keyPath) {
+			return "", fmt.Errorf("%w: TLS certificate and key paths must reside strictly beneath %s", ErrInvalidInput, sslRoot)
 		}
 	}
 
@@ -628,8 +655,8 @@ func RenderSuspendedNginxConfig(spec SuspendedVhostSpec, htmlDir string) (string
 		}
 		b.WriteString("    server_name " + serverNameLine + ";\n")
 		if tls {
-			b.WriteString("    ssl_certificate " + filepath.Clean(spec.TLSCertPath) + ";\n")
-			b.WriteString("    ssl_certificate_key " + filepath.Clean(spec.TLSKeyPath) + ";\n")
+			b.WriteString("    ssl_certificate " + certPath + ";\n")
+			b.WriteString("    ssl_certificate_key " + keyPath + ";\n")
 			b.WriteString("    ssl_protocols TLSv1.2 TLSv1.3;\n")
 		}
 		b.WriteString("\n    root " + htmlDir + ";\n")
@@ -771,18 +798,51 @@ func (m *Manager) applyDomainVhostInternal(ctx context.Context, spec DomainVhost
 // validates the vhost via `nginx -t` BEFORE atomic cutover, promotes both files
 // atomically on success, and reloads Nginx (rolling back staged config on failure).
 func (m *Manager) RenderSuspendedVhost(ctx context.Context, spec SuspendedVhostSpec) error {
-	htmlContent, err := RenderSuspendedPageHTML(spec)
+	resolved := spec
+	if strings.TrimSpace(resolved.HomeDir) == "" {
+		resolved.HomeDir = m.UserHomeDir(spec.Username)
+	}
+
+	htmlContent, err := RenderSuspendedPageHTML(resolved)
 	if err != nil {
 		return err
 	}
 
-	userHTMLDir := filepath.Join(m.suspendedPageDir(), spec.Username)
-	vhostContent, err := RenderSuspendedNginxConfig(spec, userHTMLDir)
+	if resolved.TLSEnabled {
+		sslRoot := filepath.Join(filepath.Clean(resolved.HomeDir), "ssl")
+		certPath := strings.TrimSpace(resolved.TLSCertPath)
+		keyPath := strings.TrimSpace(resolved.TLSKeyPath)
+		if certPath == "" && keyPath == "" {
+			certPath, keyPath = DefaultUserSSLCertPaths(resolved.HomeDir, resolved.Domain)
+		}
+		if err := validateNginxSafePath("tls_cert_path", certPath); err != nil {
+			return err
+		}
+		if err := validateNginxSafePath("tls_key_path", keyPath); err != nil {
+			return err
+		}
+		certPath = filepath.Clean(certPath)
+		keyPath = filepath.Clean(keyPath)
+		if !isStrictSubpath(sslRoot, certPath) || !isStrictSubpath(sslRoot, keyPath) {
+			return fmt.Errorf("%w: TLS certificate and key paths must reside strictly beneath %s", ErrInvalidInput, sslRoot)
+		}
+		if err := verifyPathWithinHomeNoSymlinkEscape(sslRoot, certPath); err != nil {
+			return err
+		}
+		if err := verifyPathWithinHomeNoSymlinkEscape(sslRoot, keyPath); err != nil {
+			return err
+		}
+		resolved.TLSCertPath = certPath
+		resolved.TLSKeyPath = keyPath
+	}
+
+	userHTMLDir := filepath.Join(m.suspendedPageDir(), resolved.Username)
+	vhostContent, err := RenderSuspendedNginxConfig(resolved, userHTMLDir)
 	if err != nil {
 		return err
 	}
 
-	htmlPath := filepath.Join(userHTMLDir, spec.Domain+".html")
+	htmlPath := filepath.Join(userHTMLDir, resolved.Domain+".html")
 	postValidate := func() error {
 		if err := os.MkdirAll(userHTMLDir, 0o755); err != nil {
 			return fmt.Errorf("create suspended html dir %s: %w", userHTMLDir, err)
@@ -793,7 +853,7 @@ func (m *Manager) RenderSuspendedVhost(ctx context.Context, spec SuspendedVhostS
 		return nil
 	}
 
-	vhostFile := HostingVhostFilename(spec.Username, spec.Domain)
+	vhostFile := HostingVhostFilename(resolved.Username, resolved.Domain)
 	_, _, err = m.stageValidatePromoteNginx(ctx, vhostFile, vhostContent, postValidate)
 	return err
 }
@@ -1192,15 +1252,20 @@ func (m *Manager) suspendUserVhostsDefault(ctx context.Context, req *agentv1.Set
 				Username:     username,
 				Domain:       domain,
 				AliasDomains: preservedAliases,
+				HomeDir:      homeDir,
 				TemplateKind: req.GetTemplateKind(),
 				Branding:     req.GetBranding(),
 			}
+			sslRoot := filepath.Join(filepath.Clean(homeDir), "ssl")
 			certPath, keyPath := DefaultUserSSLCertPaths(homeDir, domain)
-			if _, err1 := os.Stat(certPath); err1 == nil {
-				if _, err2 := os.Stat(keyPath); err2 == nil {
-					spec.TLSEnabled = true
-					spec.TLSCertPath = certPath
-					spec.TLSKeyPath = keyPath
+			if verifyPathWithinHomeNoSymlinkEscape(sslRoot, certPath) == nil &&
+				verifyPathWithinHomeNoSymlinkEscape(sslRoot, keyPath) == nil {
+				if info1, err1 := os.Lstat(certPath); err1 == nil && info1.Mode().IsRegular() {
+					if info2, err2 := os.Lstat(keyPath); err2 == nil && info2.Mode().IsRegular() {
+						spec.TLSEnabled = true
+						spec.TLSCertPath = certPath
+						spec.TLSKeyPath = keyPath
+					}
 				}
 			}
 			if err := m.RenderSuspendedVhost(ctx, spec); err != nil {
@@ -1396,6 +1461,8 @@ func validateDomainSecurityRule(sr *agentv1.HostingDomainSecurityRule) error {
 
 func writeHostingACMELocation(b *strings.Builder, acmeRoot string) {
 	b.WriteString("    location ^~ /.well-known/acme-challenge/ {\n")
+	b.WriteString("        allow all;\n")
+	b.WriteString("        auth_basic off;\n")
 	b.WriteString("        root " + acmeRoot + ";\n")
 	b.WriteString("        default_type \"text/plain\";\n")
 	b.WriteString("        try_files $uri =404;\n")

@@ -575,6 +575,23 @@ func (m *Manager) ApplyUserAppUnit(ctx context.Context, spec UserAppUnitSpec) er
 		resolved.EnvironmentFile = m.UserAppSecretsPath(spec.Username, spec.DomainID)
 	}
 
+	// Enforce strict EnvironmentFile confinement beneath <SecretsRoot>/<username>/ and reject symlinks.
+	if err := validateSafeUnitPath("environment_file", resolved.EnvironmentFile); err != nil {
+		return err
+	}
+	resolved.EnvironmentFile = filepath.Clean(resolved.EnvironmentFile)
+	secretsRoot := filepath.Clean(m.secretsRoot())
+	if info, err := os.Lstat(secretsRoot); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: secrets root %q must not be a symlink", ErrInvalidInput, secretsRoot)
+	}
+	userSecretsDir := filepath.Join(secretsRoot, spec.Username)
+	if !isStrictSubpath(userSecretsDir, resolved.EnvironmentFile) {
+		return fmt.Errorf("%w: environment_file %q must reside strictly beneath %q", ErrInvalidInput, resolved.EnvironmentFile, userSecretsDir)
+	}
+	if err := verifyPathWithinHomeNoSymlinkEscape(userSecretsDir, resolved.EnvironmentFile); err != nil {
+		return err
+	}
+
 	// Enforce strict socket containment beneath UserSocketDir(username).
 	if strings.TrimSpace(resolved.SocketPath) != "" {
 		userSocketDir := filepath.Clean(m.UserSocketDir(spec.Username))
@@ -890,7 +907,8 @@ func isStrictSubpath(parent, target string) bool {
 }
 
 // verifyPathWithinHomeNoSymlinkEscape validates that target lies inside homeDir
-// both lexically and after symlink resolution of any existing path prefix.
+// both lexically and after symlink resolution, rejecting any symlink on homeDir,
+// intermediate directories, or target itself.
 func verifyPathWithinHomeNoSymlinkEscape(homeDir, target string) error {
 	cleanHome := filepath.Clean(homeDir)
 	cleanTarget := filepath.Clean(target)
@@ -898,12 +916,22 @@ func verifyPathWithinHomeNoSymlinkEscape(homeDir, target string) error {
 		return fmt.Errorf("%w: path %q escapes user home %q", ErrInvalidInput, target, homeDir)
 	}
 
+	// Reject cleanHome itself if it is a symlink (e.g. user replaced /home/<user>/ssl with a symlink).
+	if info, err := os.Lstat(cleanHome); err == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: base directory %q must not be a symlink", ErrInvalidInput, cleanHome)
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("lstat %s: %w", cleanHome, err)
+	}
+
 	resolvedHome := cleanHome
 	if evalHome, err := filepath.EvalSymlinks(cleanHome); err == nil {
 		resolvedHome = filepath.Clean(evalHome)
 	}
 
-	// Walk up from cleanTarget to the deepest existing ancestor and verify symlinks stay inside resolvedHome.
+	// Walk every path component from cleanTarget up to cleanHome so neither target nor any
+	// intermediate directory can be a symlink or resolve outside resolvedHome.
 	cur := cleanTarget
 	for {
 		info, err := os.Lstat(cur)
@@ -919,9 +947,7 @@ func verifyPathWithinHomeNoSymlinkEscape(homeDir, target string) error {
 			if evalCur != resolvedHome && !isStrictSubpath(resolvedHome, evalCur) {
 				return fmt.Errorf("%w: path %q resolves outside user home %q", ErrInvalidInput, target, homeDir)
 			}
-			break
-		}
-		if !os.IsNotExist(err) {
+		} else if !os.IsNotExist(err) {
 			return fmt.Errorf("lstat %s: %w", cur, err)
 		}
 		if cur == cleanHome {
