@@ -174,6 +174,8 @@ func (r *PostgresRepository) GetUserByUsername(ctx context.Context, username str
 		SELECT id, email, username, persona, owner_reseller_id, password_hash, display_name, status, created_at, updated_at
 		FROM identity_users
 		WHERE LOWER(username) = $1
+		  AND username IS NOT NULL
+		  AND length(trim(username)) > 0
 	`
 	return scanUser(r.pool.QueryRow(ctx, q, key))
 }
@@ -278,12 +280,12 @@ func (r *PostgresRepository) RevokeSession(ctx context.Context, sessionID string
 	return nil
 }
 
-// RevokeUserSessions revokes all active sessions belonging to userID.
+// RevokeUserSessions revokes all active sessions owned by or impersonated by userID.
 func (r *PostgresRepository) RevokeUserSessions(ctx context.Context, userID string, revokedAt time.Time) error {
 	const q = `
 		UPDATE identity_sessions
 		SET revoked_at = COALESCE(revoked_at, $2)
-		WHERE user_id = $1 AND revoked_at IS NULL
+		WHERE (user_id = $1 OR impersonator_user_id = $1) AND revoked_at IS NULL
 	`
 	_, err := r.pool.Exec(ctx, q, userID, revokedAt.UTC())
 	return mapPGError(err)

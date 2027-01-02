@@ -632,3 +632,119 @@ func TestEndUserAuthenticatesByUsernameOnlyAndNestedImpersonationRejected(t *tes
 		t.Fatalf("expected ErrInvalidInput for end_user without username, got %v", err)
 	}
 }
+
+type statusOverrideRepo struct {
+	identity.Repository
+	mu        sync.RWMutex
+	overrides map[string]string // userID -> status ("" means simulate ErrNotFound)
+}
+
+func (r *statusOverrideRepo) GetUserByID(ctx context.Context, id string) (identity.User, error) {
+	r.mu.RLock()
+	st, ok := r.overrides[id]
+	r.mu.RUnlock()
+	if ok && st == "" {
+		return identity.User{}, identity.ErrNotFound
+	}
+	u, err := r.Repository.GetUserByID(ctx, id)
+	if err != nil {
+		return identity.User{}, err
+	}
+	if ok {
+		u.Status = st
+	}
+	return u, nil
+}
+
+func TestImpersonatorRevocationAndDisabledImpersonatorInvalidatesSSOSession(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2027, 1, 2, 13, 0, 0, 0, time.UTC)
+	base := identity.NewMemoryRepository()
+	repo := &statusOverrideRepo{
+		Repository: base,
+		overrides:  make(map[string]string),
+	}
+	svc := identity.NewService(repo, identity.WithClock(func() time.Time { return now }))
+
+	reseller, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "reseller-imp@example.com",
+		Username: "resimp1",
+		Persona:  identity.PersonaReseller,
+		Password: "reseller-password-123",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(reseller): %v", err)
+	}
+	alice, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "alice-imp@alice.test",
+		Username: "aliceimp",
+		Persona:  identity.PersonaEndUser,
+		Password: "alice-password-123",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(alice): %v", err)
+	}
+
+	resSess, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: reseller.ID})
+	if err != nil {
+		t.Fatalf("CreateSession(reseller): %v", err)
+	}
+	aliceDirectSess, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: alice.ID})
+	if err != nil {
+		t.Fatalf("CreateSession(alice direct): %v", err)
+	}
+	impSess1, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+		CallerSession:      resSess.Session,
+		ImpersonatorUserID: reseller.ID,
+		TargetUserID:       alice.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateImpersonationSession(1): %v", err)
+	}
+
+	// 1. Revoking the impersonator's sessions must revoke both their direct session AND active SSO sessions,
+	//    without affecting the target user's own direct session.
+	if err := svc.RevokeUserSessions(ctx, reseller.ID); err != nil {
+		t.Fatalf("RevokeUserSessions(reseller): %v", err)
+	}
+	if _, err := svc.ValidateSession(ctx, resSess.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("expected reseller direct session invalidated, got %v", err)
+	}
+	if _, err := svc.ValidateSession(ctx, impSess1.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("expected impersonation session invalidated when impersonator sessions revoked, got %v", err)
+	}
+	if _, err := svc.ValidateSession(ctx, aliceDirectSess.RawToken); err != nil {
+		t.Fatalf("expected alice direct session to remain valid, got %v", err)
+	}
+
+	// 2. Disabling or removing the impersonator must immediately fail ValidateSession on active SSO sessions.
+	resSess2, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: reseller.ID})
+	if err != nil {
+		t.Fatalf("CreateSession(reseller 2): %v", err)
+	}
+	impSess2, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+		CallerSession:      resSess2.Session,
+		ImpersonatorUserID: reseller.ID,
+		TargetUserID:       alice.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateImpersonationSession(2): %v", err)
+	}
+	if _, err := svc.ValidateSession(ctx, impSess2.RawToken); err != nil {
+		t.Fatalf("expected impSess2 valid before disabling impersonator, got %v", err)
+	}
+
+	repo.mu.Lock()
+	repo.overrides[reseller.ID] = identity.UserStatusDisabled
+	repo.mu.Unlock()
+	if _, err := svc.ValidateSession(ctx, impSess2.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("expected ErrSessionInvalid when impersonator is disabled, got %v", err)
+	}
+
+	repo.mu.Lock()
+	repo.overrides[reseller.ID] = "" // simulate missing impersonator user
+	repo.mu.Unlock()
+	if _, err := svc.ValidateSession(ctx, impSess2.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("expected ErrSessionInvalid when impersonator is missing, got %v", err)
+	}
+}

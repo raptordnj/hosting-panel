@@ -488,6 +488,119 @@ func TestIdentityPostgresRepository(t *testing.T) {
 		if len(listed) != 1 || listed[0].ID != impAudit.ID || listed[0].ImpersonatorUserID != impBy || listed[0].ResellerID != resID || listed[0].AccountID != acctID {
 			t.Fatalf("unexpected impersonated audit logs: %+v", listed)
 		}
+
+		// Verify GetUserByUsername query uses partial index idx_identity_users_username_lower (Index Scan).
+		src, err := os.ReadFile("postgres.go")
+		if err != nil {
+			t.Fatalf("read postgres.go: %v", err)
+		}
+		if !strings.Contains(string(src), "AND username IS NOT NULL") || !strings.Contains(string(src), "AND length(trim(username)) > 0") {
+			t.Fatal("GetUserByUsername must include partial index predicate (username IS NOT NULL AND length(trim(username)) > 0)")
+		}
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatalf("begin tx for EXPLAIN: %v", err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `SET LOCAL enable_seqscan = off`); err != nil {
+			t.Fatalf("SET LOCAL enable_seqscan = off: %v", err)
+		}
+		planRows, err := tx.Query(ctx, `
+			EXPLAIN (FORMAT TEXT)
+			SELECT id, email, username, persona, owner_reseller_id, password_hash, display_name, status, created_at, updated_at
+			FROM identity_users
+			WHERE LOWER(username) = $1
+			  AND username IS NOT NULL
+			  AND length(trim(username)) > 0
+		`, "charlie")
+		if err != nil {
+			t.Fatalf("EXPLAIN GetUserByUsername: %v", err)
+		}
+		var planLines []string
+		for planRows.Next() {
+			var line string
+			if err := planRows.Scan(&line); err != nil {
+				t.Fatalf("scan EXPLAIN line: %v", err)
+			}
+			planLines = append(planLines, line)
+		}
+		planRows.Close()
+		planText := strings.Join(planLines, "\n")
+		if !strings.Contains(planText, "idx_identity_users_username_lower") {
+			t.Fatalf("expected EXPLAIN to use idx_identity_users_username_lower, got:\n%s", planText)
+		}
+		_ = tx.Rollback(ctx)
+
+		// Verify RevokeUserSessions revokes impersonator's active SSO sessions AND disabled impersonator fails ValidateSession.
+		svc := identity.NewService(repo)
+		impAdmin, err := svc.CreateUser(ctx, identity.CreateUserInput{
+			Email:    "impadmin-pg@example.com",
+			Username: "impadminpg",
+			Persona:  identity.PersonaReseller,
+			Password: "impadmin-password-123",
+		})
+		if err != nil {
+			t.Fatalf("CreateUser(impAdmin): %v", err)
+		}
+		impTarget, err := svc.CreateUser(ctx, identity.CreateUserInput{
+			Email:    "imptarget-pg@target.test",
+			Username: "imptargetpg",
+			Persona:  identity.PersonaEndUser,
+			Password: "imptarget-password-123",
+		})
+		if err != nil {
+			t.Fatalf("CreateUser(impTarget): %v", err)
+		}
+		adminDirect, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: impAdmin.ID})
+		if err != nil {
+			t.Fatalf("CreateSession(impAdmin): %v", err)
+		}
+		targetDirect, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: impTarget.ID})
+		if err != nil {
+			t.Fatalf("CreateSession(impTarget): %v", err)
+		}
+		sso1, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+			CallerSession:      adminDirect.Session,
+			ImpersonatorUserID: impAdmin.ID,
+			TargetUserID:       impTarget.ID,
+		})
+		if err != nil {
+			t.Fatalf("CreateImpersonationSession(sso1): %v", err)
+		}
+
+		// RevokeUserSessions(impAdmin) must revoke both adminDirect and sso1, while keeping targetDirect active.
+		if err := svc.RevokeUserSessions(ctx, impAdmin.ID); err != nil {
+			t.Fatalf("RevokeUserSessions(impAdmin): %v", err)
+		}
+		if _, err := svc.ValidateSession(ctx, adminDirect.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+			t.Fatalf("expected adminDirect invalidated, got %v", err)
+		}
+		if _, err := svc.ValidateSession(ctx, sso1.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+			t.Fatalf("expected sso1 invalidated on impersonator revocation, got %v", err)
+		}
+		if _, err := svc.ValidateSession(ctx, targetDirect.RawToken); err != nil {
+			t.Fatalf("expected targetDirect to remain active, got %v", err)
+		}
+
+		// Disabling impAdmin in DB must immediately invalidate active sso2 during ValidateSession.
+		adminDirect2, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: impAdmin.ID})
+		if err != nil {
+			t.Fatalf("CreateSession(impAdmin 2): %v", err)
+		}
+		sso2, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+			CallerSession:      adminDirect2.Session,
+			ImpersonatorUserID: impAdmin.ID,
+			TargetUserID:       impTarget.ID,
+		})
+		if err != nil {
+			t.Fatalf("CreateImpersonationSession(sso2): %v", err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE identity_users SET status = 'disabled' WHERE id = $1`, impAdmin.ID); err != nil {
+			t.Fatalf("disable impAdmin: %v", err)
+		}
+		if _, err := svc.ValidateSession(ctx, sso2.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+			t.Fatalf("expected sso2 invalidated when impersonator status='disabled', got %v", err)
+		}
 	})
 
 	t.Run("NoCrossModuleSQLReferences", func(t *testing.T) {

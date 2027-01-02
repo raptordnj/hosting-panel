@@ -440,6 +440,19 @@ func (s *service) ValidateSession(ctx context.Context, rawToken string) (Validat
 		return ValidatedSession{}, ErrSessionInvalid
 	}
 
+	if sess.ImpersonatorUserID != nil && strings.TrimSpace(*sess.ImpersonatorUserID) != "" {
+		impersonator, err := s.repo.GetUserByID(ctx, *sess.ImpersonatorUserID)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return ValidatedSession{}, ErrSessionInvalid
+			}
+			return ValidatedSession{}, err
+		}
+		if !impersonator.IsActive() {
+			return ValidatedSession{}, ErrSessionInvalid
+		}
+	}
+
 	clonedSess := sess.Clone()
 	return ValidatedSession{
 		Session:                clonedSess,

@@ -200,7 +200,9 @@ func (m *MemoryRepository) RevokeUserSessions(_ context.Context, userID string, 
 
 	ts := revokedAt.UTC()
 	for id, sess := range m.sessionsByID {
-		if sess.UserID == userID && sess.RevokedAt == nil {
+		isOwner := sess.UserID == userID
+		isImpersonator := sess.ImpersonatorUserID != nil && *sess.ImpersonatorUserID == userID
+		if (isOwner || isImpersonator) && sess.RevokedAt == nil {
 			t := ts
 			sess.RevokedAt = &t
 			m.sessionsByID[id] = sess
