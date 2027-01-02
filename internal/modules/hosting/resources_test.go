@@ -401,6 +401,7 @@ type fakeResourceAgentGateway struct {
 	dbCalls        []AgentProvisionUserDatabaseInput
 	dbDropUsers    []AgentDropUserDBUserInput
 	dbRevokes      []AgentRevokeUserDBPrivilegesInput
+	dbOpOrder      []string
 	valkeyCalls    []AgentProvisionValkeyACLInput
 	ftpSyncCalls   []AgentSyncFTPAccountInput
 	cronApplyCalls []AgentApplyUserCronJobInput
@@ -427,6 +428,7 @@ func (f *fakeResourceAgentGateway) DropUserDBUser(_ context.Context, req AgentDr
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dbDropUsers = append(f.dbDropUsers, req)
+	f.dbOpOrder = append(f.dbOpOrder, "drop:"+req.DBUsername)
 	return nil
 }
 
@@ -434,6 +436,7 @@ func (f *fakeResourceAgentGateway) RevokeUserDBPrivileges(_ context.Context, req
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.dbRevokes = append(f.dbRevokes, req)
+	f.dbOpOrder = append(f.dbOpOrder, "revoke:"+req.DatabaseName+":"+req.DBUsername)
 	return nil
 }
 
@@ -983,5 +986,57 @@ func TestDeleteUserDBUserAndRevokePrivilegesDispatchToAgentGateway(t *testing.T)
 	}
 	if len(agentGW.dbDropUsers) != 1 || agentGW.dbDropUsers[0].DBUsername != "alice_app" || agentGW.dbDropUsers[0].Engine != "postgres" {
 		t.Fatalf("expected host DropUserDBUser dispatch, got %+v", agentGW.dbDropUsers)
+	}
+}
+
+func TestDeleteUserDBUserRevokesExistingGrantsBeforeHostDrop(t *testing.T) {
+	svc, _, _, agentGW, _, alice, _ := setupResourceTestEnv(t, 5, 5, 5, nil)
+	ctx := context.Background()
+	aliceActor := Actor{UserID: alice.IdentityUserID, Persona: identity.PersonaEndUser, AccountID: alice.ID}
+
+	db1, err := svc.CreateUserDatabase(ctx, aliceActor, alice.ID, CreateUserDatabaseRequest{Engine: "postgres", Name: "wp"})
+	if err != nil {
+		t.Fatalf("CreateUserDatabase(wp): %v", err)
+	}
+	db2, err := svc.CreateUserDatabase(ctx, aliceActor, alice.ID, CreateUserDatabaseRequest{Engine: "postgres", Name: "shop"})
+	if err != nil {
+		t.Fatalf("CreateUserDatabase(shop): %v", err)
+	}
+	dbUser, err := svc.CreateUserDBUser(ctx, aliceActor, alice.ID, CreateUserDBUserRequest{
+		Engine:   "postgres",
+		Username: "app",
+		Password: "StrongPassword123!",
+	})
+	if err != nil {
+		t.Fatalf("CreateUserDBUser: %v", err)
+	}
+	for _, dbID := range []string{db1.ID, db2.ID} {
+		if _, err := svc.GrantUserDBPrivileges(ctx, aliceActor, alice.ID, GrantUserDBPrivilegesRequest{
+			DatabaseID: dbID,
+			DBUserID:   dbUser.ID,
+			Privileges: []string{"ALL"},
+		}); err != nil {
+			t.Fatalf("GrantUserDBPrivileges(%s): %v", dbID, err)
+		}
+	}
+
+	// Deleting an active DB user without manual prior revoke MUST revoke all grants BEFORE dropping the role.
+	if err := svc.DeleteUserDBUser(ctx, aliceActor, alice.ID, dbUser.ID); err != nil {
+		t.Fatalf("DeleteUserDBUser: %v", err)
+	}
+
+	agentGW.mu.Lock()
+	order := append([]string(nil), agentGW.dbOpOrder...)
+	agentGW.mu.Unlock()
+
+	if len(order) != 3 {
+		t.Fatalf("expected 2 revokes + 1 drop in order, got %v", order)
+	}
+	if order[2] != "drop:alice_app" {
+		t.Fatalf("expected drop:alice_app last after all revokes, got %v", order)
+	}
+	revoked := map[string]bool{order[0]: true, order[1]: true}
+	if !revoked["revoke:alice_wp:alice_app"] || !revoked["revoke:alice_shop:alice_app"] {
+		t.Fatalf("expected revokes for both alice_wp and alice_shop before drop, got %v", order)
 	}
 }

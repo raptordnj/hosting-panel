@@ -712,6 +712,35 @@ func (s *Service) DeleteUserDBUser(ctx context.Context, actor Actor, accountID, 
 		return err
 	}
 	if s.agentGW != nil {
+		// Revoke all existing DB grants held by this DB user on the host BEFORE dropping the role
+		// so PostgreSQL never rejects DROP ROLE due to dependent database/schema/table privileges.
+		privs, err := s.resRepo.ListDBPrivilegesByAccount(ctx, acct.ID)
+		if err != nil {
+			return err
+		}
+		for _, p := range privs {
+			if p.DBUserID != u.ID {
+				continue
+			}
+			dbRec, err := s.resRepo.GetDatabase(ctx, acct.ID, p.DatabaseID)
+			if err != nil {
+				if errors.Is(err, ErrNotFound) {
+					continue
+				}
+				return err
+			}
+			if err := s.agentGW.RevokeUserDBPrivileges(ctx, AgentRevokeUserDBPrivilegesInput{
+				NodeID:       acct.NodeID,
+				AccountID:    acct.ID,
+				Username:     acct.Username,
+				Engine:       dbRec.Engine,
+				DatabaseName: dbRec.DBName,
+				DBUsername:   u.DBUsername,
+			}); err != nil {
+				return err
+			}
+		}
+
 		if err := s.agentGW.DropUserDBUser(ctx, AgentDropUserDBUserInput{
 			NodeID:     acct.NodeID,
 			AccountID:  acct.ID,

@@ -267,16 +267,26 @@ func TestProvisionUserDatabasePrefixAndConfinement(t *testing.T) {
 			t.Fatalf("unexpected response: %+v", resp)
 		}
 		calls := runner.snapshot()
-		if len(calls) != 1 || calls[0].Binary != "mysql" {
-			t.Fatalf("expected 1 mysql call, got %+v", calls)
+		if len(calls) != 3 {
+			t.Fatalf("expected 3 mysql calls (user/db, revoke, grant+flush), got %d: %+v", len(calls), calls)
+		}
+		var allMySQL strings.Builder
+		for _, c := range calls {
+			if c.Binary != "mysql" {
+				t.Fatalf("expected mysql binary, got %q", c.Binary)
+			}
+			allMySQL.WriteString(c.Stdin)
+			allMySQL.WriteByte('\n')
 		}
 		for _, want := range []string{
 			"CREATE DATABASE IF NOT EXISTS `alice_shop`",
 			"WITH MAX_USER_CONNECTIONS 15",
+			"REVOKE ALL PRIVILEGES ON `alice_shop`.* FROM 'alice_shopuser'@'localhost'",
 			"GRANT SELECT, INSERT, UPDATE ON `alice_shop`.* TO 'alice_shopuser'@'localhost'",
+			"FLUSH PRIVILEGES;",
 		} {
-			if !strings.Contains(calls[0].Stdin, want) {
-				t.Errorf("expected mysql stdin to contain %q, got:\n%s", want, calls[0].Stdin)
+			if !strings.Contains(allMySQL.String(), want) {
+				t.Errorf("expected mysql stdin to contain %q, got:\n%s", want, allMySQL.String())
 			}
 		}
 	})
@@ -719,8 +729,19 @@ func TestProvisionUserDatabaseOwnershipAndRevokeOnRegrant(t *testing.T) {
 		}
 	})
 
-	t.Run("mysql revokes prior grants before applying updated privileges", func(t *testing.T) {
-		runner := &mockCommandRunner{}
+	t.Run("mysql revokes prior grants before applying updated privileges and tolerates ERROR 1141 on first-time grant/idempotent revoke", func(t *testing.T) {
+		runner := &mockCommandRunner{
+			handler: func(spec ops.CommandSpec, stdin string) (ops.CommandResult, error) {
+				if spec.Binary == "mysql" && strings.Contains(stdin, "REVOKE ALL PRIVILEGES") {
+					return ops.CommandResult{}, &ops.CommandError{
+						Binary:   "mysql",
+						ExitCode: 1,
+						Stderr:   "ERROR 1141 (42000) at line 1: There is no such grant defined for user 'alice_ro' on host 'localhost'",
+					}
+				}
+				return ops.CommandResult{}, nil
+			},
+		}
 		mgr, _ := newTestManager(t, runner)
 		if _, err := mgr.ProvisionUserDatabase(context.Background(), &agentv1.ProvisionUserDatabaseRequest{
 			AccountId:      "acct_alice",
@@ -732,22 +753,55 @@ func TestProvisionUserDatabaseOwnershipAndRevokeOnRegrant(t *testing.T) {
 			MaxConnections: 10,
 			Privileges:     []string{"SELECT"},
 		}); err != nil {
-			t.Fatalf("ProvisionUserDatabase(mysql): %v", err)
+			t.Fatalf("ProvisionUserDatabase(mysql) must tolerate ERROR 1141 on first-time REVOKE, got: %v", err)
 		}
 		calls := runner.snapshot()
-		if len(calls) != 1 {
-			t.Fatalf("expected 1 mysql call, got %d", len(calls))
+		if len(calls) != 3 {
+			t.Fatalf("expected 3 mysql calls (create user/db, revoke, grant+flush), got %d", len(calls))
 		}
-		sqlText := calls[0].Stdin
-		revokeIdx := strings.Index(sqlText, "REVOKE ALL PRIVILEGES ON `alice_shop`.* FROM 'alice_ro'@'localhost'")
-		grantIdx := strings.Index(sqlText, "GRANT SELECT ON `alice_shop`.* TO 'alice_ro'@'localhost'")
-		if revokeIdx < 0 || grantIdx < 0 || revokeIdx >= grantIdx {
-			t.Fatalf("expected REVOKE ALL before GRANT SELECT in mysql stdin:\n%s", sqlText)
+		if !strings.Contains(calls[0].Stdin, "CREATE DATABASE IF NOT EXISTS `alice_shop`") {
+			t.Fatalf("call 0 missing CREATE DATABASE: %s", calls[0].Stdin)
+		}
+		if !strings.Contains(calls[1].Stdin, "REVOKE ALL PRIVILEGES ON `alice_shop`.* FROM 'alice_ro'@'localhost'") {
+			t.Fatalf("call 1 missing standalone REVOKE ALL: %s", calls[1].Stdin)
+		}
+		if !strings.Contains(calls[2].Stdin, "GRANT SELECT ON `alice_shop`.* TO 'alice_ro'@'localhost'") || !strings.Contains(calls[2].Stdin, "FLUSH PRIVILEGES;") {
+			t.Fatalf("call 2 missing GRANT + FLUSH: %s", calls[2].Stdin)
+		}
+
+		// Idempotent standalone RevokeUserDatabasePrivileges tolerates ERROR 1141.
+		if err := mgr.RevokeUserDatabasePrivileges(context.Background(), ops.DBEngineMySQL, "alice", "alice_shop", "alice_ro"); err != nil {
+			t.Fatalf("RevokeUserDatabasePrivileges(mysql) must succeed idempotently on ERROR 1141, got: %v", err)
+		}
+
+		// Non-1141 MySQL errors must still fail.
+		failRunner := &mockCommandRunner{
+			handler: func(spec ops.CommandSpec, stdin string) (ops.CommandResult, error) {
+				if spec.Binary == "mysql" && strings.Contains(stdin, "REVOKE ALL PRIVILEGES") {
+					return ops.CommandResult{}, &ops.CommandError{
+						Binary:   "mysql",
+						ExitCode: 1,
+						Stderr:   "ERROR 1045 (28000): Access denied for user 'root'@'localhost'",
+					}
+				}
+				return ops.CommandResult{}, nil
+			},
+		}
+		failMgr, _ := newTestManager(t, failRunner)
+		if err := failMgr.RevokeUserDatabasePrivileges(context.Background(), ops.DBEngineMySQL, "alice", "alice_shop", "alice_ro"); err == nil {
+			t.Fatal("expected non-1141 MySQL error to fail RevokeUserDatabasePrivileges")
 		}
 	})
 
-	t.Run("DropUserDatabaseUser and RevokeUserDatabasePrivileges execute host SQL", func(t *testing.T) {
-		runner := &mockCommandRunner{}
+	t.Run("DropUserDatabaseUser reassigns/drops owned objects and revokes grants across <username>_* DBs before DROP ROLE", func(t *testing.T) {
+		runner := &mockCommandRunner{
+			handler: func(spec ops.CommandSpec, stdin string) (ops.CommandResult, error) {
+				if spec.Binary == "psql" && strings.Contains(stdin, "SELECT datname FROM pg_database") {
+					return ops.CommandResult{Stdout: "alice_shop\nalice_wp\n"}, nil
+				}
+				return ops.CommandResult{}, nil
+			},
+		}
 		mgr, _ := newTestManager(t, runner)
 
 		if err := mgr.RevokeUserDatabasePrivileges(context.Background(), ops.DBEnginePostgres, "alice", "alice_wp", "alice_app"); err != nil {
@@ -756,16 +810,40 @@ func TestProvisionUserDatabaseOwnershipAndRevokeOnRegrant(t *testing.T) {
 		if err := mgr.DropUserDatabaseUser(context.Background(), ops.DBEnginePostgres, "alice", "alice_app"); err != nil {
 			t.Fatalf("DropUserDatabaseUser(pg): %v", err)
 		}
+
+		calls := runner.snapshot()
 		var all strings.Builder
-		for _, c := range runner.snapshot() {
+		dropRoleCallIdx := -1
+		reassignShopIdx := -1
+		reassignWPIdx := -1
+		revokeWPIdx := -1
+		for idx, c := range calls {
 			all.WriteString(c.Stdin)
 			all.WriteByte('\n')
+			if strings.Contains(c.Stdin, `REASSIGN OWNED BY "alice_app" TO CURRENT_USER`) && strings.Contains(c.Stdin, `DROP OWNED BY "alice_app"`) {
+				if slices.Contains(c.Args, "alice_shop") {
+					reassignShopIdx = idx
+				}
+				if slices.Contains(c.Args, "alice_wp") {
+					reassignWPIdx = idx
+				}
+			}
+			if strings.Contains(c.Stdin, `REVOKE ALL PRIVILEGES ON DATABASE "alice_wp" FROM "alice_app"`) {
+				revokeWPIdx = idx
+			}
+			if strings.Contains(c.Stdin, `DROP ROLE IF EXISTS "alice_app"`) {
+				dropRoleCallIdx = idx
+			}
 		}
-		if !strings.Contains(all.String(), `REVOKE ALL ON DATABASE "alice_wp" FROM "alice_app"`) {
-			t.Fatalf("missing PG REVOKE ALL: %s", all.String())
+		if reassignShopIdx < 0 || reassignWPIdx < 0 || revokeWPIdx < 0 || dropRoleCallIdx < 0 {
+			t.Fatalf("expected REASSIGN/DROP OWNED across alice_shop & alice_wp, REVOKE DATABASE, and DROP ROLE:\n%s", all.String())
 		}
-		if !strings.Contains(all.String(), `DROP ROLE IF EXISTS "alice_app"`) {
-			t.Fatalf("missing PG DROP ROLE: %s", all.String())
+		if !(reassignShopIdx < dropRoleCallIdx && reassignWPIdx < dropRoleCallIdx && revokeWPIdx < dropRoleCallIdx) {
+			t.Fatalf("expected owned-object cleanup & revokes strictly before DROP ROLE (shop=%d wp=%d revoke=%d drop=%d)",
+				reassignShopIdx, reassignWPIdx, revokeWPIdx, dropRoleCallIdx)
+		}
+		if !strings.Contains(all.String(), `IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alice_app')`) {
+			t.Fatalf("expected pg_roles existence guard for idempotency:\n%s", all.String())
 		}
 	})
 }

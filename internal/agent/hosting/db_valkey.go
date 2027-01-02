@@ -2,6 +2,7 @@ package hosting
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"os"
@@ -357,22 +358,32 @@ func (m *Manager) provisionUserMySQLDB(ctx context.Context, host string, port in
 
 	pwLit := escapeSQLSingleQuote(password)
 	userSpec := fmt.Sprintf("'%s'@'%s'", dbUser, userHost)
-	sql := fmt.Sprintf(
+
+	// Step 1: Ensure database and user exist with updated password and MAX_USER_CONNECTIONS.
+	setupSQL := fmt.Sprintf(
 		"SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@sql_mode, ''), 'NO_BACKSLASH_ESCAPES');\n"+
 			"CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\n"+
 			"CREATE USER IF NOT EXISTS %s IDENTIFIED BY %s WITH MAX_USER_CONNECTIONS %d;\n"+
-			"ALTER USER %s IDENTIFIED BY %s WITH MAX_USER_CONNECTIONS %d;\n"+
-			"REVOKE ALL PRIVILEGES ON `%s`.* FROM %s;\n"+
-			"GRANT %s ON `%s`.* TO %s;\n"+
-			"FLUSH PRIVILEGES;\n",
+			"ALTER USER %s IDENTIFIED BY %s WITH MAX_USER_CONNECTIONS %d;\n",
 		dbName,
 		userSpec, pwLit, maxConns,
 		userSpec, pwLit, maxConns,
-		dbName, userSpec,
-		grantExpr, dbName, userSpec,
 	)
-	if err := m.runMySQL(ctx, host, port, "", sql); err != nil {
+	if err := m.runMySQL(ctx, host, port, "", setupSQL); err != nil {
 		return fmt.Errorf("mysql provision database %s: %w", dbName, err)
+	}
+
+	// Step 2: Revoke any prior database-level grants in an isolated call that explicitly tolerates
+	// MySQL/MariaDB ERROR 1141 (There is no such grant defined) on first-time provisioning.
+	revokeSQL := fmt.Sprintf("REVOKE ALL PRIVILEGES ON `%s`.* FROM %s;\n", dbName, userSpec)
+	if err := m.runMySQL(ctx, host, port, "", revokeSQL); err != nil && !isMySQLNoSuchGrantError(err) {
+		return fmt.Errorf("mysql revoke prior privileges on %s: %w", dbName, err)
+	}
+
+	// Step 3: Apply the requested privileges and flush privilege tables.
+	grantSQL := fmt.Sprintf("GRANT %s ON `%s`.* TO %s;\nFLUSH PRIVILEGES;\n", grantExpr, dbName, userSpec)
+	if err := m.runMySQL(ctx, host, port, "", grantSQL); err != nil {
+		return fmt.Errorf("mysql grant privileges on %s: %w", dbName, err)
 	}
 	return nil
 }
@@ -454,9 +465,15 @@ func (m *Manager) RevokeUserDatabasePrivileges(ctx context.Context, engine ops.D
 		if err := validateMySQLHost(userHost); err != nil {
 			return err
 		}
-		sql := fmt.Sprintf("REVOKE ALL PRIVILEGES ON `%s`.* FROM '%s'@'%s';\nFLUSH PRIVILEGES;\n", dbName, dbUser, userHost)
-		if err := m.runMySQL(ctx, host, port, "", sql); err != nil {
+		revokeSQL := fmt.Sprintf("REVOKE ALL PRIVILEGES ON `%s`.* FROM '%s'@'%s';\n", dbName, dbUser, userHost)
+		if err := m.runMySQL(ctx, host, port, "", revokeSQL); err != nil {
+			if isMySQLNoSuchGrantError(err) {
+				return nil
+			}
 			return sanitizeSecretError(fmt.Errorf("mysql revoke privileges: %w", err), m.DBConfig.MySQLPassword)
+		}
+		if err := m.runMySQL(ctx, host, port, "", "FLUSH PRIVILEGES;\n"); err != nil {
+			return sanitizeSecretError(fmt.Errorf("mysql flush privileges: %w", err), m.DBConfig.MySQLPassword)
 		}
 		return nil
 	default:
@@ -486,10 +503,72 @@ func (m *Manager) DropUserDatabaseUser(ctx context.Context, engine ops.DBEngine,
 		if port <= 0 {
 			port = DefaultPostgresPort
 		}
+
+		// Step 1: Discover all <username>_% databases so we can reassign/drop owned objects
+		// and revoke database grants before DROP ROLE (preventing PG dependency errors).
+		discoverSQL := fmt.Sprintf(
+			"SELECT datname FROM pg_database WHERE datistemplate = false AND datname LIKE '%s\\_%%' ESCAPE '\\' ORDER BY datname;\n",
+			username,
+		)
+		out, err := m.runPsqlQuery(ctx, host, port, "postgres", discoverSQL)
+		if err != nil {
+			return sanitizeSecretError(fmt.Errorf("postgres list databases for %s: %w", username, err), m.DBConfig.PostgresPassword)
+		}
+
+		var userDBs []string
+		for _, line := range strings.Split(out, "\n") {
+			dbName := strings.TrimSpace(line)
+			if dbName == "" {
+				continue
+			}
+			if ValidateUserDBIdentifier(username, dbName) == nil {
+				userDBs = append(userDBs, dbName)
+			}
+		}
+
+		// Step 2: Reassign & drop owned objects in every <username>_* database (plus postgres)
+		// and revoke database-level privileges, guarded by role existence for idempotency.
+		roleLit := escapeSQLSingleQuote(dbUser)
+		cleanupOwnedSQL := fmt.Sprintf(
+			"DO $$ BEGIN "+
+				"IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %s) THEN "+
+				"REASSIGN OWNED BY %q TO CURRENT_USER; "+
+				"DROP OWNED BY %q; "+
+				"END IF; "+
+				"END $$;\n",
+			roleLit, dbUser, dbUser,
+		)
+		targetDBs := make([]string, 0, len(userDBs)+1)
+		targetDBs = append(targetDBs, userDBs...)
+		targetDBs = append(targetDBs, "postgres")
+		for _, targetDB := range targetDBs {
+			if err := m.runPsql(ctx, host, port, targetDB, cleanupOwnedSQL); err != nil {
+				return sanitizeSecretError(fmt.Errorf("postgres cleanup owned objects for %s in %s: %w", dbUser, targetDB, err), m.DBConfig.PostgresPassword)
+			}
+		}
+
+		if len(userDBs) > 0 {
+			var revokeDBs strings.Builder
+			for _, dbName := range userDBs {
+				fmt.Fprintf(&revokeDBs,
+					"DO $$ BEGIN "+
+						"IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %s) THEN "+
+						"REVOKE ALL PRIVILEGES ON DATABASE %q FROM %q; "+
+						"END IF; "+
+						"END $$;\n",
+					roleLit, dbName, dbUser,
+				)
+			}
+			if err := m.runPsql(ctx, host, port, "postgres", revokeDBs.String()); err != nil {
+				return sanitizeSecretError(fmt.Errorf("postgres revoke database grants for %s: %w", dbUser, err), m.DBConfig.PostgresPassword)
+			}
+		}
+
+		// Step 3: Terminate active role sessions and drop the role.
 		sql := fmt.Sprintf(
 			"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = %s AND pid <> pg_backend_pid();\n"+
 				"DROP ROLE IF EXISTS %q;\n",
-			escapeSQLSingleQuote(dbUser), dbUser,
+			roleLit, dbUser,
 		)
 		if err := m.runPsql(ctx, host, port, "postgres", sql); err != nil {
 			return sanitizeSecretError(fmt.Errorf("postgres drop role %s: %w", dbUser, err), m.DBConfig.PostgresPassword)
@@ -770,6 +849,53 @@ func (m *Manager) runPsql(ctx context.Context, host string, port int32, dbName, 
 		Stdin:  strings.NewReader(sqlText),
 	})
 	return err
+}
+
+func (m *Manager) runPsqlQuery(ctx context.Context, host string, port int32, dbName, sqlText string) (string, error) {
+	args := []string{"-t", "-A", "-v", "ON_ERROR_STOP=1", "--no-psqlrc", "-X"}
+	if host != "" {
+		args = append(args, "-h", host)
+	}
+	if port > 0 {
+		args = append(args, "-p", strconv.Itoa(int(port)))
+	}
+	admin := m.DBConfig.PostgresAdmin
+	if admin == "" {
+		admin = "postgres"
+	}
+	args = append(args, "-U", admin)
+	if dbName != "" {
+		args = append(args, "-d", dbName)
+	}
+	var env []string
+	if m.DBConfig.PostgresPassword != "" {
+		env = []string{"PGPASSWORD=" + m.DBConfig.PostgresPassword}
+	}
+	res, err := m.runner().Run(ctx, ops.CommandSpec{
+		Binary: m.binaryOrDefault(m.DBConfig.PsqlBinary, "psql"),
+		Args:   args,
+		Env:    env,
+		Stdin:  strings.NewReader(sqlText),
+	})
+	if err != nil {
+		return "", err
+	}
+	return res.Stdout, nil
+}
+
+func isMySQLNoSuchGrantError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var cmdErr *ops.CommandError
+	if errors.As(err, &cmdErr) {
+		low := strings.ToLower(cmdErr.Stderr)
+		if strings.Contains(low, "error 1141") || strings.Contains(low, "there is no such grant defined") {
+			return true
+		}
+	}
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "error 1141") || strings.Contains(low, "there is no such grant defined")
 }
 
 func (m *Manager) runMySQL(ctx context.Context, host string, port int32, dbName, sqlText string) error {
