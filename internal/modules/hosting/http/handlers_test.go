@@ -650,6 +650,55 @@ func (r *memHostingRepo) ReleaseRootDomainIfUnused(_ context.Context, etld, acco
 	return false, nil
 }
 
+func (r *memHostingRepo) LockDomainTree(_ context.Context, _ string) error {
+	return nil
+}
+
+func (r *memHostingRepo) GetDomainByFQDN(_ context.Context, fqdn string) (hosting.Domain, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	norm := strings.ToLower(strings.TrimSpace(fqdn))
+	for _, d := range r.domains {
+		if d.Domain == norm {
+			return d.Clone(), nil
+		}
+	}
+	return hosting.Domain{}, hosting.ErrNotFound
+}
+
+func (r *memHostingRepo) ListClaimedDomainsUnderTree(_ context.Context, treeRoot string) ([]hosting.ClaimedRootDomain, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	root := strings.ToLower(strings.TrimSpace(treeRoot))
+	suffix := "." + root
+	var out []hosting.ClaimedRootDomain
+	for k, c := range r.claims {
+		if k == root || strings.HasSuffix(k, suffix) {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if len(out[i].ETLDPlusOne) != len(out[j].ETLDPlusOne) {
+			return len(out[i].ETLDPlusOne) > len(out[j].ETLDPlusOne)
+		}
+		return out[i].ETLDPlusOne < out[j].ETLDPlusOne
+	})
+	return out, nil
+}
+
+func (r *memHostingRepo) ListClaimedDomainsByAccount(_ context.Context, accountID string) ([]hosting.ClaimedRootDomain, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []hosting.ClaimedRootDomain
+	for _, c := range r.claims {
+		if c.AccountID == accountID {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ETLDPlusOne < out[j].ETLDPlusOne })
+	return out, nil
+}
+
 // Domain sub-resources
 func (r *memHostingRepo) UpsertDomainEnvVar(_ context.Context, accountID string, v hosting.DomainEnvVar) error {
 	r.mu.Lock()

@@ -348,6 +348,32 @@ func NormalizeAndExtractETLDPlusOne(domain string, reservedHosts []string) (fqdn
 	return lower, etld, nil
 }
 
+// ZoneChainToETLD returns the ordered DNS zone ancestry from most-specific (fqdn)
+// down to least-specific registrable root (etld). For example:
+//   - ("brand.com", "brand.com") -> ["brand.com"]
+//   - ("awit.envaysoft.com", "envaysoft.com") -> ["awit.envaysoft.com", "envaysoft.com"]
+//   - ("a.b.envaysoft.com", "envaysoft.com") -> ["a.b.envaysoft.com", "b.envaysoft.com", "envaysoft.com"]
+func ZoneChainToETLD(fqdn, etld string) []string {
+	cur := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(fqdn)), ".")
+	root := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(etld)), ".")
+	if cur == "" {
+		return nil
+	}
+	if root == "" || cur == root || !strings.HasSuffix(cur, "."+root) {
+		return []string{cur}
+	}
+	chain := []string{cur}
+	for cur != root {
+		dot := strings.IndexByte(cur, '.')
+		if dot < 0 || dot+1 >= len(cur) {
+			break
+		}
+		cur = cur[dot+1:]
+		chain = append(chain, cur)
+	}
+	return chain
+}
+
 func isValidDNSLabel(label string) bool {
 	if len(label) == 0 || len(label) > 63 {
 		return false

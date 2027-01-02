@@ -102,8 +102,14 @@ export function ResellerAccountsPage({
   }, [packagesQuery.data]);
 
   const allowedNodes = overviewQuery.data?.reseller.allowed_node_ids ?? [];
+  const availableNodes = useMemo(() => {
+    const fromOverview = overviewQuery.data?.available_nodes ?? [];
+    if (fromOverview.length > 0) return fromOverview;
+    return allowedNodes.map((id) => ({ id, name: id }));
+  }, [overviewQuery.data?.available_nodes, allowedNodes]);
+
   const defaultPkgId = packagesQuery.data?.[0]?.id ?? '';
-  const defaultNodeId = allowedNodes[0] ?? 'node-1';
+  const defaultNodeId = availableNodes[0]?.id ?? '';
 
   const createMutation = useApiMutation({
     mutationFn: (req: CreateAccountRequest) => hostingApi.reseller.createAccount(req),
@@ -461,7 +467,7 @@ export function ResellerAccountsPage({
                 required
                 value={primaryDomain}
                 onChange={(e) => setPrimaryDomain(e.target.value)}
-                placeholder="alicebrand.com"
+                placeholder="alicebrand.com or app.example.com"
                 className="mt-1 w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 text-sm"
               />
             </div>
@@ -502,31 +508,54 @@ export function ResellerAccountsPage({
                 onChange={(e) => setPackageId(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 text-sm"
               >
-                {(packagesQuery.data ?? []).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
+                {(packagesQuery.data ?? []).length === 0 ? (
+                  <option value="">No packages available</option>
+                ) : (
+                  (packagesQuery.data ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))
+                )}
               </select>
             </div>
             <div>
               <label htmlFor="res-acct-node" className="block text-xs font-medium text-[var(--hp-text)]">
                 Target Node
               </label>
-              <input
+              <select
                 id="res-acct-node"
-                type="text"
                 value={nodeId || defaultNodeId}
                 onChange={(e) => setNodeId(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 text-sm"
-              />
+              >
+                {availableNodes.length === 0 ? (
+                  <option value="">Auto (Default Server Node)</option>
+                ) : (
+                  availableNodes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.name && n.name !== n.id ? `${n.name} (${n.id})` : n.id}
+                    </option>
+                  ))
+                )}
+              </select>
             </div>
           </div>
+          {(packagesQuery.data ?? []).length === 0 && !packagesQuery.isPending && (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+              No hosting packages found yet. Create a package under <strong>Packages &amp; Features</strong> before provisioning a customer account.
+            </p>
+          )}
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" loading={createMutation.isPending}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!packageId && !defaultPkgId}
+              loading={createMutation.isPending}
+            >
               Create Account
             </Button>
           </div>

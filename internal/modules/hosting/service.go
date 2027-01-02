@@ -143,6 +143,12 @@ func WithIdentityGateway(gw IdentityGateway) ServiceOption {
 	return func(s *Service) { s.identity = gw }
 }
 
+// WithNodeDirectory attaches a read-only node directory so reseller portals can list
+// permitted nodes and CreateAccount/CreateReseller can resolve or validate target nodes.
+func WithNodeDirectory(nd NodeDirectory) ServiceOption {
+	return func(s *Service) { s.nodeDir = nd }
+}
+
 // WithReservedHosts configures panel/infrastructure hostnames blocked from customer domain claims.
 func WithReservedHosts(hosts []string) ServiceOption {
 	return func(s *Service) { s.reservedHosts = cloneStrings(hosts) }
@@ -174,6 +180,7 @@ type Service struct {
 	txRunner       TxRunner
 	cache          HostingCache
 	identity       IdentityGateway
+	nodeDir        NodeDirectory
 	agentGW        ResourceAgentGateway
 	backupStreamGW BackupStreamGateway
 	fileMgrGW      UserFileManagerGateway
@@ -235,15 +242,20 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 		}
 	}
 
-	var selfFQDN, selfETLD string
+	var selfFQDN, selfETLD, resolvedSelfNodeID string
 	if req.OwnsSelfAccount {
 		selfFQDN, selfETLD, err = NormalizeAndExtractETLDPlusOne(req.SelfPrimaryDomain, s.reservedHosts)
 		if err != nil {
 			return Reseller{}, err
 		}
-		if strings.TrimSpace(req.SelfPackageID) == "" || strings.TrimSpace(req.SelfNodeID) == "" || strings.TrimSpace(req.SelfContactEmail) == "" {
+		resolvedSelfNodeID, err = s.resolveTargetNodeID(ctx, nil, req.SelfNodeID)
+		if err != nil {
+			return Reseller{}, err
+		}
+		if strings.TrimSpace(req.SelfPackageID) == "" || resolvedSelfNodeID == "" || strings.TrimSpace(req.SelfContactEmail) == "" {
 			return Reseller{}, fmt.Errorf("%w: owns_self_account requires self_primary_domain, self_package_id, self_node_id, and self_contact_email", ErrInvalidInput)
 		}
+		req.SelfNodeID = resolvedSelfNodeID
 	}
 
 	identityUserID := strings.TrimSpace(req.IdentityUserID)
@@ -281,10 +293,8 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 			} else if !errors.Is(aerr, ErrNotFound) {
 				return aerr
 			}
-			if existingClaim, cerr := s.repo.GetClaimedRootDomain(txCtx, selfETLD); cerr == nil && existingClaim.AccountID != "" {
-				return ErrDomainConflict
-			} else if cerr != nil && !errors.Is(cerr, ErrNotFound) {
-				return cerr
+			if err := s.validatePrimaryDomainClaim(txCtx, actor, selfFQDN, selfETLD); err != nil {
+				return err
 			}
 		}
 
@@ -372,7 +382,7 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 				return err
 			}
 			if err := s.repo.ClaimRootDomain(txCtx, ClaimedRootDomain{
-				ETLDPlusOne: selfETLD,
+				ETLDPlusOne: selfFQDN,
 				AccountID:   selfAcct.ID,
 				ClaimedAt:   now,
 			}); err != nil {
@@ -398,8 +408,11 @@ func (s *Service) CreateReseller(ctx context.Context, actor Actor, req CreateRes
 			selfID := selfAcct.ID
 			reseller.SelfAccountID = &selfID
 
-			evictKeys = append(evictKeys, AccountGateCacheKey(selfAcct.ID), AccountIDByIdentityUserCacheKey(selfAcct.IdentityUserID), DomainOwnerCacheKey(selfETLD))
-			evictTags = append(evictTags, AccountTag(selfAcct.ID), DomainOwnerTag(selfETLD))
+			domKeys, domTags := domainOwnerEvictionTargets(selfFQDN, selfETLD)
+			evictKeys = append(evictKeys, AccountGateCacheKey(selfAcct.ID), AccountIDByIdentityUserCacheKey(selfAcct.IdentityUserID))
+			evictKeys = append(evictKeys, domKeys...)
+			evictTags = append(evictTags, AccountTag(selfAcct.ID))
+			evictTags = append(evictTags, domTags...)
 			tx.DeferEvent(AccountLifecycleEvent{
 				Name:       EventAccountProvisioned,
 				AccountID:  selfAcct.ID,
@@ -1028,7 +1041,10 @@ func (s *Service) CreateAccount(ctx context.Context, actor Actor, req CreateAcco
 	contactEmail := strings.TrimSpace(req.ContactEmail)
 	nodeID := strings.TrimSpace(req.NodeID)
 	packageID := strings.TrimSpace(req.PackageID)
-	if contactEmail == "" || nodeID == "" || packageID == "" {
+	if contactEmail == "" || packageID == "" {
+		return Account{}, fmt.Errorf("%w: contact_email and package_id are required", ErrInvalidInput)
+	}
+	if nodeID == "" && s.nodeDir == nil {
 		return Account{}, fmt.Errorf("%w: contact_email, node_id, and package_id are required", ErrInvalidInput)
 	}
 
@@ -1045,6 +1061,7 @@ func (s *Service) CreateAccount(ctx context.Context, actor Actor, req CreateAcco
 			}
 		}
 
+		var allowedNodeIDs []string
 		if ownerResellerID != nil {
 			res, err := s.repo.GetResellerForUpdate(txCtx, *ownerResellerID)
 			if err != nil {
@@ -1061,7 +1078,8 @@ func (s *Service) CreateAccount(ctx context.Context, actor Actor, req CreateAcco
 					return err
 				}
 			}
-			if len(res.AllowedNodeIDs) > 0 && !slices.Contains(res.AllowedNodeIDs, nodeID) {
+			allowedNodeIDs = res.AllowedNodeIDs
+			if nodeID != "" && len(res.AllowedNodeIDs) > 0 && !slices.Contains(res.AllowedNodeIDs, nodeID) {
 				return fmt.Errorf("%w: node %q is not permitted for reseller", ErrForbidden, nodeID)
 			}
 
@@ -1078,13 +1096,22 @@ func (s *Service) CreateAccount(ctx context.Context, actor Actor, req CreateAcco
 			}
 		}
 
-		// Pre-check global eTLD+1 claim before provisioning identity_users to avoid
-		// orphaned identity rows on obvious conflicts; ClaimRootDomain still enforces
-		// the atomic lock after CreateAccount.
-		if existingClaim, cerr := s.repo.GetClaimedRootDomain(txCtx, etld); cerr == nil && existingClaim.AccountID != "" {
-			return ErrDomainConflict
-		} else if cerr != nil && !errors.Is(cerr, ErrNotFound) {
-			return cerr
+		resolvedNodeID, err := s.resolveTargetNodeID(txCtx, allowedNodeIDs, nodeID)
+		if err != nil {
+			return err
+		}
+		if resolvedNodeID == "" {
+			return fmt.Errorf("%w: node_id is required", ErrInvalidInput)
+		}
+		if len(allowedNodeIDs) > 0 && !slices.Contains(allowedNodeIDs, resolvedNodeID) {
+			return fmt.Errorf("%w: node %q is not permitted for reseller", ErrForbidden, resolvedNodeID)
+		}
+		nodeID = resolvedNodeID
+
+		// Acquire domain-tree lock and validate hierarchical ownership before provisioning
+		// identity_users so conflicting claims fail fast with zero orphaned identity rows.
+		if err := s.validatePrimaryDomainClaim(txCtx, actor, fqdn, etld); err != nil {
+			return err
 		}
 
 		identityUserID := strings.TrimSpace(req.IdentityUserID)
@@ -1129,7 +1156,7 @@ func (s *Service) CreateAccount(ctx context.Context, actor Actor, req CreateAcco
 			return err
 		}
 		if err := s.repo.ClaimRootDomain(txCtx, ClaimedRootDomain{
-			ETLDPlusOne: etld,
+			ETLDPlusOne: fqdn,
 			AccountID:   acct.ID,
 			ClaimedAt:   now,
 		}); err != nil {
@@ -1163,10 +1190,10 @@ func (s *Service) CreateAccount(ctx context.Context, actor Actor, req CreateAcco
 			Status:          acct.Status,
 			OccurredAt:      now,
 		})
-		tx.DeferEvict(
-			[]string{AccountGateCacheKey(acct.ID), AccountIDByIdentityUserCacheKey(acct.IdentityUserID), DomainOwnerCacheKey(etld)},
-			[]string{AccountTag(acct.ID), DomainOwnerTag(etld)},
-		)
+		domKeys, domTags := domainOwnerEvictionTargets(fqdn, etld)
+		evictKeys := append([]string{AccountGateCacheKey(acct.ID), AccountIDByIdentityUserCacheKey(acct.IdentityUserID)}, domKeys...)
+		evictTags := append([]string{AccountTag(acct.ID)}, domTags...)
+		tx.DeferEvict(evictKeys, evictTags)
 		created = acct.Clone()
 		return nil
 	})
@@ -1568,6 +1595,16 @@ func (s *Service) TerminateAccount(ctx context.Context, actor Actor, accountID s
 		if err != nil {
 			return err
 		}
+		var claimedZones []string
+		if treeRepo, ok := s.repo.(DomainTreeRepository); ok {
+			claims, cerr := treeRepo.ListClaimedDomainsByAccount(txCtx, acct.ID)
+			if cerr != nil {
+				return cerr
+			}
+			for _, c := range claims {
+				claimedZones = append(claimedZones, c.ETLDPlusOne)
+			}
+		}
 		if err := s.repo.DeleteAccount(txCtx, acct.ID); err != nil {
 			return err
 		}
@@ -1575,9 +1612,11 @@ func (s *Service) TerminateAccount(ctx context.Context, actor Actor, accountID s
 		evictKeys := []string{AccountGateCacheKey(acct.ID), AccountIDByIdentityUserCacheKey(acct.IdentityUserID)}
 		evictTags := []string{AccountTag(acct.ID)}
 		for _, d := range domains {
-			evictKeys = append(evictKeys, DomainOwnerCacheKey(d.ETLDPlusOne))
-			evictTags = append(evictTags, DomainOwnerTag(d.ETLDPlusOne))
+			claimedZones = append(claimedZones, d.Domain, d.ETLDPlusOne)
 		}
+		domKeys, domTags := domainOwnerEvictionTargets(claimedZones...)
+		evictKeys = append(evictKeys, domKeys...)
+		evictTags = append(evictTags, domTags...)
 
 		tx.DeferEvent(AccountLifecycleEvent{
 			Name:            EventAccountTerminated,
@@ -1692,9 +1731,13 @@ func (s *Service) CreateDomain(ctx context.Context, actor Actor, accountID strin
 			parentID = &pid
 		}
 
-		// Atomically claim or confirm global eTLD+1 ownership.
+		// Atomically validate hierarchical domain ownership and claim or confirm the owning zone.
+		claimZone, err := s.resolveDomainClaimTarget(txCtx, acct.ID, fqdn, etld)
+		if err != nil {
+			return err
+		}
 		if err := s.repo.ClaimRootDomain(txCtx, ClaimedRootDomain{
-			ETLDPlusOne: etld,
+			ETLDPlusOne: claimZone,
 			AccountID:   acct.ID,
 			ClaimedAt:   now,
 		}); err != nil {
@@ -1730,10 +1773,8 @@ func (s *Service) CreateDomain(ctx context.Context, actor Actor, accountID strin
 			Kind:        dom.Kind,
 			OccurredAt:  now,
 		})
-		tx.DeferEvict(
-			[]string{DomainOwnerCacheKey(etld)},
-			[]string{DomainOwnerTag(etld)},
-		)
+		domKeys, domTags := domainOwnerEvictionTargets(claimZone, fqdn, etld)
+		tx.DeferEvict(domKeys, domTags)
 		created = dom.Clone()
 		return nil
 	})
@@ -1786,10 +1827,8 @@ func (s *Service) DeleteDomain(ctx context.Context, actor Actor, accountID, doma
 			Kind:        dom.Kind,
 			OccurredAt:  now,
 		})
-		tx.DeferEvict(
-			[]string{DomainOwnerCacheKey(dom.ETLDPlusOne)},
-			[]string{DomainOwnerTag(dom.ETLDPlusOne)},
-		)
+		domKeys, domTags := domainOwnerEvictionTargets(dom.Domain, dom.ETLDPlusOne)
+		tx.DeferEvict(domKeys, domTags)
 		return nil
 	})
 }
@@ -1901,15 +1940,32 @@ func (s *Service) loadResellerCached(ctx context.Context, resellerID string) (Re
 	return r, nil
 }
 
-// GetDomainOwner resolves the cached ClaimedRootDomain entry for etldPlusOne.
-func (s *Service) GetDomainOwner(ctx context.Context, etldPlusOne string) (ClaimedRootDomain, error) {
-	etld := strings.ToLower(strings.TrimSpace(etldPlusOne))
-	if etld == "" {
+// GetDomainOwner resolves the most-specific cached ClaimedRootDomain entry covering
+// domainOrETLD (walking from exact FQDN down to registrable eTLD+1).
+func (s *Service) GetDomainOwner(ctx context.Context, domainOrETLD string) (ClaimedRootDomain, error) {
+	raw := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(domainOrETLD)), ".")
+	if raw == "" {
 		return ClaimedRootDomain{}, ErrNotFound
 	}
+	zones := []string{raw}
+	if fqdn, etld, err := NormalizeAndExtractETLDPlusOne(raw, nil); err == nil {
+		zones = ZoneChainToETLD(fqdn, etld)
+	}
+	for _, z := range zones {
+		c, err := s.getExactDomainOwnerCached(ctx, z)
+		if err == nil {
+			return c, nil
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return ClaimedRootDomain{}, err
+		}
+	}
+	return ClaimedRootDomain{}, ErrNotFound
+}
 
+func (s *Service) getExactDomainOwnerCached(ctx context.Context, zone string) (ClaimedRootDomain, error) {
 	loader := func(loadCtx context.Context) (ClaimedRootDomain, bool, error) {
-		c, err := s.repo.GetClaimedRootDomain(loadCtx, etld)
+		c, err := s.repo.GetClaimedRootDomain(loadCtx, zone)
 		if err != nil {
 			if errors.Is(err, ErrNotFound) {
 				return ClaimedRootDomain{}, false, nil
@@ -1930,7 +1986,7 @@ func (s *Service) GetDomainOwner(ctx context.Context, etldPlusOne string) (Claim
 		return c, nil
 	}
 
-	c, found, err := s.cache.GetOrLoadDomainOwner(ctx, etld, loader)
+	c, found, err := s.cache.GetOrLoadDomainOwner(ctx, zone, loader)
 	if err != nil {
 		return ClaimedRootDomain{}, err
 	}
@@ -1938,6 +1994,176 @@ func (s *Service) GetDomainOwner(ctx context.Context, etldPlusOne string) (Claim
 		return ClaimedRootDomain{}, ErrNotFound
 	}
 	return c, nil
+}
+
+func domainOwnerEvictionTargets(zones ...string) (keys, tags []string) {
+	seen := make(map[string]struct{}, len(zones))
+	for _, raw := range zones {
+		z := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(raw)), ".")
+		if z == "" {
+			continue
+		}
+		if _, dup := seen[z]; dup {
+			continue
+		}
+		seen[z] = struct{}{}
+		keys = append(keys, DomainOwnerCacheKey(z))
+		tags = append(tags, DomainOwnerTag(z))
+	}
+	return keys, tags
+}
+
+// validatePrimaryDomainClaim enforces hierarchical zone ownership for account provisioning
+// (CreateAccount / CreateReseller OwnsSelfAccount):
+//   - Sibling subdomains under an unclaimed parent (e.g. awit.envaysoft.com & crm.envaysoft.com)
+//     are independent primary zones and always permitted.
+//   - Exact FQDN or exact claimed-zone collisions are always rejected with ErrDomainConflict.
+//   - Ancestor/descendant claims owned by a different reseller (or root) reject a reseller with
+//     ErrDomainConflict, whereas WHM Root or the same reseller may delegate a dedicated subdomain
+//     into an isolated hosting account.
+func (s *Service) validatePrimaryDomainClaim(txCtx context.Context, actor Actor, fqdn, etld string) error {
+	chain := ZoneChainToETLD(fqdn, etld)
+	claimsByZone := make(map[string]ClaimedRootDomain, len(chain))
+	var treeClaims []ClaimedRootDomain
+
+	if treeRepo, ok := s.repo.(DomainTreeRepository); ok {
+		if err := treeRepo.LockDomainTree(txCtx, etld); err != nil {
+			return err
+		}
+		if existingDom, err := treeRepo.GetDomainByFQDN(txCtx, fqdn); err == nil && existingDom.ID != "" {
+			return ErrDomainConflict
+		} else if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		var err error
+		treeClaims, err = treeRepo.ListClaimedDomainsUnderTree(txCtx, etld)
+		if err != nil {
+			return err
+		}
+		for _, c := range treeClaims {
+			claimsByZone[c.ETLDPlusOne] = c
+		}
+	} else {
+		for _, z := range chain {
+			c, err := s.repo.GetClaimedRootDomain(txCtx, z)
+			if err == nil && c.AccountID != "" {
+				claimsByZone[z] = c
+				treeClaims = append(treeClaims, c)
+			} else if err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
+		}
+	}
+
+	if existing, ok := claimsByZone[fqdn]; ok && existing.AccountID != "" {
+		return ErrDomainConflict
+	}
+
+	// Check the most-specific claimed strict ancestor zone.
+	for _, anc := range chain[1:] {
+		ancClaim, ok := claimsByZone[anc]
+		if !ok || ancClaim.AccountID == "" {
+			continue
+		}
+		if !actor.IsRootAdmin() {
+			ancAcct, err := s.repo.GetAccount(txCtx, ancClaim.AccountID)
+			if err != nil {
+				return err
+			}
+			if ancAcct.IsResellerSelf || ancAcct.OwnerResellerID == nil || *ancAcct.OwnerResellerID != actor.ResellerID {
+				return ErrDomainConflict
+			}
+		}
+		break
+	}
+
+	// Check existing descendant claims when creating a parent/apex account (e.g. envaysoft.com while awit.envaysoft.com exists).
+	if !actor.IsRootAdmin() {
+		childSuffix := "." + fqdn
+		for _, c := range treeClaims {
+			if !strings.HasSuffix(c.ETLDPlusOne, childSuffix) {
+				continue
+			}
+			descAcct, err := s.repo.GetAccount(txCtx, c.AccountID)
+			if err != nil {
+				return err
+			}
+			if descAcct.IsResellerSelf || descAcct.OwnerResellerID == nil || *descAcct.OwnerResellerID != actor.ResellerID {
+				return ErrDomainConflict
+			}
+		}
+	}
+
+	return nil
+}
+
+// resolveDomainClaimTarget validates hierarchical ownership for cPanel CreateDomain
+// (addon, subdomain, alias) and returns the zone key to lock/claim in hosting_claimed_root_domains.
+func (s *Service) resolveDomainClaimTarget(txCtx context.Context, accountID, fqdn, etld string) (string, error) {
+	chain := ZoneChainToETLD(fqdn, etld)
+	claimsByZone := make(map[string]ClaimedRootDomain, len(chain))
+	var treeClaims []ClaimedRootDomain
+
+	if treeRepo, ok := s.repo.(DomainTreeRepository); ok {
+		if err := treeRepo.LockDomainTree(txCtx, etld); err != nil {
+			return "", err
+		}
+		if existingDom, err := treeRepo.GetDomainByFQDN(txCtx, fqdn); err == nil && existingDom.ID != "" {
+			return "", ErrDomainConflict
+		} else if err != nil && !errors.Is(err, ErrNotFound) {
+			return "", err
+		}
+		var err error
+		treeClaims, err = treeRepo.ListClaimedDomainsUnderTree(txCtx, etld)
+		if err != nil {
+			return "", err
+		}
+		for _, c := range treeClaims {
+			claimsByZone[c.ETLDPlusOne] = c
+		}
+	} else {
+		for _, z := range chain {
+			c, err := s.repo.GetClaimedRootDomain(txCtx, z)
+			if err == nil && c.AccountID != "" {
+				claimsByZone[z] = c
+				treeClaims = append(treeClaims, c)
+			} else if err != nil && !errors.Is(err, ErrNotFound) {
+				return "", err
+			}
+		}
+	}
+
+	// Find the most-specific claimed zone covering fqdn.
+	var matched *ClaimedRootDomain
+	for _, z := range chain {
+		if c, ok := claimsByZone[z]; ok && c.AccountID != "" {
+			cp := c
+			matched = &cp
+			break
+		}
+	}
+
+	if matched != nil {
+		if matched.AccountID != accountID {
+			return "", ErrDomainConflict
+		}
+		childSuffix := "." + fqdn
+		for _, c := range treeClaims {
+			if strings.HasSuffix(c.ETLDPlusOne, childSuffix) && c.AccountID != accountID {
+				return "", ErrDomainConflict
+			}
+		}
+		// Reuse the account's existing enclosing zone (e.g. awit.envaysoft.com) without escalating to etld!
+		return matched.ETLDPlusOne, nil
+	}
+
+	// Unclaimed external domain tree: reject if any other account owns a delegated zone under etld.
+	for _, c := range treeClaims {
+		if c.AccountID != accountID {
+			return "", ErrDomainConflict
+		}
+	}
+	return etld, nil
 }
 
 // --- Internal Helpers ---

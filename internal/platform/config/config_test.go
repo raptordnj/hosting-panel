@@ -274,3 +274,39 @@ func TestLoadDBPoolAndOperationalValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadReservedHostsFromPanelDomainAndEnv(t *testing.T) {
+	t.Run("empty when unset", func(t *testing.T) {
+		setValidBaseEnv(t)
+		t.Setenv("PANEL_DOMAIN", "")
+		t.Setenv("PANEL_RESERVED_HOSTS", "")
+
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if len(cfg.ReservedHosts) != 0 {
+			t.Fatalf("expected empty ReservedHosts, got %v", cfg.ReservedHosts)
+		}
+	})
+
+	t.Run("normalizes and deduplicates PANEL_DOMAIN and PANEL_RESERVED_HOSTS", func(t *testing.T) {
+		setValidBaseEnv(t)
+		t.Setenv("PANEL_DOMAIN", " HPanel.EnvaySoft.com:8443. ")
+		t.Setenv("PANEL_RESERVED_HOSTS", "hoist.envaysoft.com., HPANEL.ENVAYSOFT.COM , https://admin.example.org:9443/path")
+
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		want := []string{"hpanel.envaysoft.com", "hoist.envaysoft.com", "admin.example.org"}
+		if len(cfg.ReservedHosts) != len(want) {
+			t.Fatalf("ReservedHosts = %v, want %v", cfg.ReservedHosts, want)
+		}
+		for i := range want {
+			if cfg.ReservedHosts[i] != want[i] {
+				t.Fatalf("ReservedHosts[%d] = %q, want %q (all=%v)", i, cfg.ReservedHosts[i], want[i], cfg.ReservedHosts)
+			}
+		}
+	})
+}

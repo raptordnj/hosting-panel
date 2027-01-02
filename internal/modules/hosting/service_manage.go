@@ -104,11 +104,12 @@ type UpdateResellerBrandingRequest struct {
 
 // ResellerOverview summarizes a Reseller's pool quotas, allocated vs measured usage, and account counts.
 type ResellerOverview struct {
-	Reseller          Reseller  `json:"reseller"`
-	Allocated         PoolUsage `json:"allocated"`
-	Measured          PoolUsage `json:"measured"`
-	ActiveAccounts    int       `json:"active_accounts"`
-	SuspendedAccounts int       `json:"suspended_accounts"`
+	Reseller          Reseller      `json:"reseller"`
+	Allocated         PoolUsage     `json:"allocated"`
+	Measured          PoolUsage     `json:"measured"`
+	ActiveAccounts    int           `json:"active_accounts"`
+	SuspendedAccounts int           `json:"suspended_accounts"`
+	AvailableNodes    []HostingNode `json:"available_nodes"`
 }
 
 // ResellerDetail embeds Reseller alongside live pool allocation and measured usage rollups.
@@ -481,13 +482,85 @@ func (s *Service) GetResellerOverview(ctx context.Context, actor Actor, reseller
 			suspCount++
 		}
 	}
+	availableNodes, err := s.listPermittedNodes(ctx, res.AllowedNodeIDs)
+	if err != nil {
+		return ResellerOverview{}, err
+	}
 	return ResellerOverview{
 		Reseller:          res,
 		Allocated:         alloc,
 		Measured:          measured,
 		ActiveAccounts:    activeCount,
 		SuspendedAccounts: suspCount,
+		AvailableNodes:    availableNodes,
 	}, nil
+}
+
+// listPermittedNodes resolves the ordered list of server nodes available to a reseller
+// (or to root when allowedNodeIDs is empty), placing online nodes before offline nodes.
+func (s *Service) listPermittedNodes(ctx context.Context, allowedNodeIDs []string) ([]HostingNode, error) {
+	if s.nodeDir == nil {
+		if len(allowedNodeIDs) == 0 {
+			return []HostingNode{}, nil
+		}
+		out := make([]HostingNode, 0, len(allowedNodeIDs))
+		for _, id := range allowedNodeIDs {
+			trimmed := strings.TrimSpace(id)
+			if trimmed != "" {
+				out = append(out, HostingNode{ID: trimmed, Name: trimmed})
+			}
+		}
+		return out, nil
+	}
+
+	allNodes, err := s.nodeDir.ListHostingNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var online, other []HostingNode
+	for _, n := range allNodes {
+		if strings.TrimSpace(n.ID) == "" {
+			continue
+		}
+		if len(allowedNodeIDs) > 0 && !slices.Contains(allowedNodeIDs, n.ID) {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(n.Status), "online") {
+			online = append(online, n)
+		} else {
+			other = append(other, n)
+		}
+	}
+	out := make([]HostingNode, 0, len(online)+len(other))
+	out = append(out, online...)
+	out = append(out, other...)
+	return out, nil
+}
+
+// resolveTargetNodeID defaults an empty nodeID to the first permitted online node (when
+// NodeDirectory is configured) and validates that an explicit nodeID exists in the directory
+// BEFORE provisioning any identity_users row.
+func (s *Service) resolveTargetNodeID(ctx context.Context, allowedNodeIDs []string, rawNodeID string) (string, error) {
+	nodeID := strings.TrimSpace(rawNodeID)
+	if s.nodeDir == nil {
+		return nodeID, nil
+	}
+	permitted, err := s.listPermittedNodes(ctx, allowedNodeIDs)
+	if err != nil {
+		return "", err
+	}
+	if nodeID == "" {
+		if len(permitted) == 0 {
+			return "", fmt.Errorf("%w: no target server nodes available", ErrInvalidInput)
+		}
+		return permitted[0].ID, nil
+	}
+	for _, n := range permitted {
+		if n.ID == nodeID {
+			return nodeID, nil
+		}
+	}
+	return "", fmt.Errorf("%w: unknown target node %q", ErrInvalidInput, nodeID)
 }
 
 // GetResellerDetail returns rich reseller details including pool allocation and measured usage.

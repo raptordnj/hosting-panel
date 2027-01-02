@@ -366,6 +366,8 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		hostingTxRunner,
 		hosting.WithHostingCache(hostingCache),
 		hosting.WithIdentityGateway(identitySvc),
+		hosting.WithNodeDirectory(newHostingNodeDirectoryAdapter(nodesSvc)),
+		hosting.WithReservedHosts(cfg.ReservedHosts),
 		hosting.WithResourceRepository(hostingRepo),
 		hosting.WithResourceAgentGateway(newHostingResourceAgentAdapter(nodesSvc, agentDialer)),
 		hosting.WithBackupStreamGateway(newHostingBackupStreamAdapter(nodesSvc, agentDialer)),

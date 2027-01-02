@@ -106,7 +106,7 @@ test.describe('cPanel / WHM Reseller Hierarchy, Audited SSO & Multi-Tenant Isola
         await modal.locator('#res-acct-domain').fill(input.domain);
         await modal.locator('#res-acct-email').fill(input.email);
         await modal.locator('#res-acct-pass').fill(input.password);
-        await modal.locator('#res-acct-node').fill(node.id);
+        await modal.locator('#res-acct-node').selectOption(node.id);
         await modal.getByRole('button', { name: 'Create Account' }).click();
         await expect(modal).toHaveCount(0);
         await expect(resAPage.locator('table')).toContainText(input.domain);

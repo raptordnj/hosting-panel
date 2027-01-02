@@ -192,6 +192,19 @@ func (a Actor) IsEndUser() bool {
 	return a.Persona == identity.PersonaEndUser && strings.TrimSpace(a.AccountID) != ""
 }
 
+// HostingNode summarizes an enrolled host node available for hosting account placement.
+type HostingNode struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status,omitempty"`
+}
+
+// NodeDirectory exposes read-only node discovery to the hosting module without
+// importing internal/modules/nodes/repo across Modular Monolith boundaries.
+type NodeDirectory interface {
+	ListHostingNodes(ctx context.Context) ([]HostingNode, error)
+}
+
 // ACLList is a reusable WHM Reseller ACL preset (hosting_acl_lists).
 type ACLList struct {
 	ID        string      `json:"id"`
@@ -637,6 +650,16 @@ type Repository interface {
 	ClaimRootDomain(ctx context.Context, claim ClaimedRootDomain) error
 	GetClaimedRootDomain(ctx context.Context, etldPlusOne string) (ClaimedRootDomain, error)
 	ReleaseRootDomainIfUnused(ctx context.Context, etldPlusOne, accountID string) (bool, error)
+}
+
+// DomainTreeRepository is an optional Repository extension implemented by PostgresRepository
+// and in-memory test repositories for transaction-scoped domain-tree locking and hierarchical
+// ancestor/descendant claim inspection.
+type DomainTreeRepository interface {
+	LockDomainTree(ctx context.Context, etldPlusOne string) error
+	GetDomainByFQDN(ctx context.Context, fqdn string) (Domain, error)
+	ListClaimedDomainsUnderTree(ctx context.Context, treeRoot string) ([]ClaimedRootDomain, error)
+	ListClaimedDomainsByAccount(ctx context.Context, accountID string) ([]ClaimedRootDomain, error)
 }
 
 func cloneStringPtr(s *string) *string {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/hosting-panel/hosting-panel/internal/modules/identity"
+	"github.com/hosting-panel/hosting-panel/internal/platform/db"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,6 +28,19 @@ var (
 // strictly over identity_users, identity_sessions, identity_api_tokens, and identity_audit_logs.
 type PostgresRepository struct {
 	pool *pgxpool.Pool
+}
+
+type dbQuerier interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (r *PostgresRepository) querier(ctx context.Context) dbQuerier {
+	if tx, ok := db.TxFromContext(ctx); ok {
+		return tx
+	}
+	return r.pool
 }
 
 // NewPostgresRepository constructs a PostgreSQL-backed identity repository.
@@ -110,7 +124,7 @@ func (r *PostgresRepository) CreateUser(ctx context.Context, user identity.User)
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 	`
-	_, err := r.pool.Exec(ctx, q,
+	_, err := r.querier(ctx).Exec(ctx, q,
 		user.ID,
 		email,
 		username,
@@ -162,7 +176,7 @@ func (r *PostgresRepository) GetUserByEmail(ctx context.Context, email string) (
 		FROM identity_users
 		WHERE email = $1
 	`
-	return scanUser(r.pool.QueryRow(ctx, q, normalizeEmailKey(email)))
+	return scanUser(r.querier(ctx).QueryRow(ctx, q, normalizeEmailKey(email)))
 }
 
 // GetUserByUsername fetches a user by case-insensitive username from identity_users.
@@ -178,7 +192,7 @@ func (r *PostgresRepository) GetUserByUsername(ctx context.Context, username str
 		  AND username IS NOT NULL
 		  AND length(trim(username)) > 0
 	`
-	return scanUser(r.pool.QueryRow(ctx, q, key))
+	return scanUser(r.querier(ctx).QueryRow(ctx, q, key))
 }
 
 // GetUserByID fetches a user by ID from identity_users.
@@ -188,7 +202,7 @@ func (r *PostgresRepository) GetUserByID(ctx context.Context, id string) (identi
 		FROM identity_users
 		WHERE id = $1
 	`
-	return scanUser(r.pool.QueryRow(ctx, q, id))
+	return scanUser(r.querier(ctx).QueryRow(ctx, q, id))
 }
 
 // UpdateUserPasswordHash updates a user's Argon2id password hash in identity_users.
@@ -203,7 +217,7 @@ func (r *PostgresRepository) UpdateUserPasswordHash(ctx context.Context, userID,
 		    updated_at = $3
 		WHERE id = $1
 	`
-	tag, err := r.pool.Exec(ctx, q, userID, passwordHash, ts)
+	tag, err := r.querier(ctx).Exec(ctx, q, userID, passwordHash, ts)
 	if err != nil {
 		return mapPGError(err)
 	}
@@ -233,7 +247,7 @@ func (r *PostgresRepository) CreateSession(ctx context.Context, session identity
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	`
-	_, err := r.pool.Exec(ctx, q,
+	_, err := r.querier(ctx).Exec(ctx, q,
 		session.ID,
 		session.UserID,
 		session.TokenHash,
@@ -260,7 +274,7 @@ func (r *PostgresRepository) GetSessionByHash(ctx context.Context, tokenHash str
 		WHERE token_hash = $1
 	`
 	var s identity.Session
-	err := r.pool.QueryRow(ctx, q, tokenHash).Scan(
+	err := r.querier(ctx).QueryRow(ctx, q, tokenHash).Scan(
 		&s.ID,
 		&s.UserID,
 		&s.TokenHash,
@@ -293,7 +307,7 @@ func (r *PostgresRepository) RevokeSession(ctx context.Context, sessionID string
 		SET revoked_at = COALESCE(revoked_at, $2)
 		WHERE id = $1
 	`
-	tag, err := r.pool.Exec(ctx, q, sessionID, revokedAt.UTC())
+	tag, err := r.querier(ctx).Exec(ctx, q, sessionID, revokedAt.UTC())
 	if err != nil {
 		return mapPGError(err)
 	}
@@ -310,7 +324,7 @@ func (r *PostgresRepository) RevokeUserSessions(ctx context.Context, userID stri
 		SET revoked_at = COALESCE(revoked_at, $2)
 		WHERE (user_id = $1 OR impersonator_user_id = $1) AND revoked_at IS NULL
 	`
-	_, err := r.pool.Exec(ctx, q, userID, revokedAt.UTC())
+	_, err := r.querier(ctx).Exec(ctx, q, userID, revokedAt.UTC())
 	return mapPGError(err)
 }
 
@@ -339,7 +353,7 @@ func (r *PostgresRepository) CreateAPIToken(ctx context.Context, token identity.
 		INSERT INTO identity_api_tokens (id, user_id, name, token_hash, scopes, expires_at, revoked_at, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 	`
-	_, err := r.pool.Exec(ctx, q,
+	_, err := r.querier(ctx).Exec(ctx, q,
 		token.ID,
 		token.UserID,
 		token.Name,
@@ -390,7 +404,7 @@ func (r *PostgresRepository) GetAPITokenByHash(ctx context.Context, tokenHash st
 		FROM identity_api_tokens
 		WHERE token_hash = $1
 	`
-	return scanAPIToken(r.pool.QueryRow(ctx, q, tokenHash))
+	return scanAPIToken(r.querier(ctx).QueryRow(ctx, q, tokenHash))
 }
 
 // GetAPITokenByID fetches an API token by ID from identity_api_tokens (implements APITokenStoreExt).
@@ -400,7 +414,7 @@ func (r *PostgresRepository) GetAPITokenByID(ctx context.Context, tokenID string
 		FROM identity_api_tokens
 		WHERE id = $1
 	`
-	return scanAPIToken(r.pool.QueryRow(ctx, q, tokenID))
+	return scanAPIToken(r.querier(ctx).QueryRow(ctx, q, tokenID))
 }
 
 // ListAPITokensByUser returns all API tokens belonging to userID from identity_api_tokens (implements APITokenStoreExt).
@@ -411,7 +425,7 @@ func (r *PostgresRepository) ListAPITokensByUser(ctx context.Context, userID str
 		WHERE user_id = $1
 		ORDER BY created_at DESC, id ASC
 	`
-	rows, err := r.pool.Query(ctx, q, userID)
+	rows, err := r.querier(ctx).Query(ctx, q, userID)
 	if err != nil {
 		return nil, mapPGError(err)
 	}
@@ -438,7 +452,7 @@ func (r *PostgresRepository) RevokeAPIToken(ctx context.Context, tokenID string,
 		SET revoked_at = COALESCE(revoked_at, $2)
 		WHERE id = $1
 	`
-	tag, err := r.pool.Exec(ctx, q, tokenID, revokedAt.UTC())
+	tag, err := r.querier(ctx).Exec(ctx, q, tokenID, revokedAt.UTC())
 	if err != nil {
 		return mapPGError(err)
 	}
@@ -480,7 +494,7 @@ func (r *PostgresRepository) InsertAuditLog(ctx context.Context, entry identity.
 		)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	`
-	_, err = r.pool.Exec(ctx, q,
+	_, err = r.querier(ctx).Exec(ctx, q,
 		entry.ID,
 		actorUserID,
 		entry.ActorEmail,
@@ -552,7 +566,7 @@ func (r *PostgresRepository) ListAuditLogs(ctx context.Context, filter identity.
 		args = append(args, filter.Offset)
 	}
 
-	rows, err := r.pool.Query(ctx, sb.String(), args...)
+	rows, err := r.querier(ctx).Query(ctx, sb.String(), args...)
 	if err != nil {
 		return nil, mapPGError(err)
 	}

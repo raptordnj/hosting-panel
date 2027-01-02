@@ -830,6 +830,9 @@ setup_certificates_and_env() {
     webhook_secret="$(openssl rand -hex 32)"
   fi
 
+  local panel_domain
+  panel_domain="${PANEL_DOMAIN:-$(read_existing_env_var "PANEL_DOMAIN")}"
+
   local is_fresh_install=0
   if [[ ! -f "${PANEL_ENV_FILE}" ]]; then
     is_fresh_install=1
@@ -852,6 +855,9 @@ PANEL_CA_KEY_FILE=${PANEL_PKI_DIR}/ca.key
 WEBHOOK_URL=${WEBHOOK_URL}
 WEBHOOK_SECRET=${webhook_secret}
 EOF
+    if [[ -n "${panel_domain}" ]]; then
+      printf 'PANEL_DOMAIN=%s\n' "${panel_domain}" >>"${PANEL_ENV_FILE}.tmp"
+    fi
     chown root:"${PANEL_GROUP}" "${PANEL_ENV_FILE}.tmp"
     chmod 0640 "${PANEL_ENV_FILE}.tmp"
     mv -f "${PANEL_ENV_FILE}.tmp" "${PANEL_ENV_FILE}"

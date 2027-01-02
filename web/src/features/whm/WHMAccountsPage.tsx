@@ -181,7 +181,7 @@ export function WHMAccountsPage({ onNavigatePath }: WHMAccountsPageProps) {
     setContactEmail('');
     setPassword('');
     setPackageId(packagesQuery.data?.[0]?.id ?? '');
-    setNodeId(nodesQuery.data?.[0]?.id ?? 'node-1');
+    setNodeId(nodesQuery.data?.[0]?.id ?? '');
     setOwnerResellerId('');
     setCreateOpen(true);
   };
@@ -194,7 +194,7 @@ export function WHMAccountsPage({ onNavigatePath }: WHMAccountsPageProps) {
       contact_email: contactEmail.trim(),
       password,
       package_id: packageId || (packagesQuery.data?.[0]?.id ?? ''),
-      node_id: nodeId || (nodesQuery.data?.[0]?.id ?? 'node-1'),
+      node_id: nodeId || (nodesQuery.data?.[0]?.id ?? ''),
       owner_reseller_id: ownerResellerId ? ownerResellerId : null,
     });
   };
@@ -448,7 +448,7 @@ export function WHMAccountsPage({ onNavigatePath }: WHMAccountsPageProps) {
                 required
                 value={primaryDomain}
                 onChange={(e) => setPrimaryDomain(e.target.value)}
-                placeholder="alicebrand.com"
+                placeholder="alicebrand.com or app.example.com"
                 className="mt-1 w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 text-sm"
               />
             </div>

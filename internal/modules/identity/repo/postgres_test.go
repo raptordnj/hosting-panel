@@ -603,6 +603,35 @@ func TestIdentityPostgresRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("CreateUserParticipatesInAmbientTransactionRollback", func(t *testing.T) {
+		txMgr := db.NewTxManager(pool, nil, nil)
+		rollbackSentinel := errors.New("simulated downstream FK failure")
+		now := time.Now().UTC().Truncate(time.Microsecond)
+
+		err := txMgr.RunInTx(ctx, func(txCtx context.Context, _ *db.UnitOfWork) error {
+			if err := repo.CreateUser(txCtx, identity.User{
+				ID:           "usr-tx-rollback",
+				Email:        "orphan-guard@example.com",
+				Username:     "orphanguard",
+				Persona:      identity.PersonaEndUser,
+				DisplayName:  "Orphan Guard",
+				PasswordHash: "$argon2id$v=19$m=65536,t=3,p=1$salt$hash",
+				Status:       identity.UserStatusActive,
+				CreatedAt:    now,
+				UpdatedAt:    now,
+			}); err != nil {
+				return err
+			}
+			return rollbackSentinel
+		})
+		if !errors.Is(err, rollbackSentinel) {
+			t.Fatalf("expected rollback sentinel error, got %v", err)
+		}
+		if _, err := repo.GetUserByEmail(ctx, "orphan-guard@example.com"); !errors.Is(err, identity.ErrNotFound) {
+			t.Fatalf("expected CreateUser to roll back with ambient transaction (identity.ErrNotFound), got %v", err)
+		}
+	})
+
 	t.Run("NoCrossModuleSQLReferences", func(t *testing.T) {
 		src, err := os.ReadFile("postgres.go")
 		if err != nil {

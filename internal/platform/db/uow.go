@@ -18,6 +18,29 @@ type TxBeginner interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
+type txCtxKey struct{}
+
+// ContextWithTx attaches an active PostgreSQL transaction to ctx so cross-module
+// repositories invoked inside RunInTx participate in the same atomic transaction.
+func ContextWithTx(ctx context.Context, tx pgx.Tx) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if tx == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, txCtxKey{}, tx)
+}
+
+// TxFromContext returns the ambient PostgreSQL transaction attached to ctx, if any.
+func TxFromContext(ctx context.Context) (pgx.Tx, bool) {
+	if ctx == nil {
+		return nil, false
+	}
+	tx, ok := ctx.Value(txCtxKey{}).(pgx.Tx)
+	return tx, ok && tx != nil
+}
+
 // EventPublisher publishes post-commit domain events (satisfied by *eventbus.Bus).
 type EventPublisher interface {
 	Publish(ctx context.Context, evt eventbus.Event) error
@@ -193,7 +216,8 @@ func (m *PgTxManager) RunInTx(ctx context.Context, fn func(ctx context.Context, 
 		}
 	}()
 
-	if err := fn(ctx, uow); err != nil {
+	txCtx := ContextWithTx(ctx, tx)
+	if err := fn(txCtx, uow); err != nil {
 		return err
 	}
 

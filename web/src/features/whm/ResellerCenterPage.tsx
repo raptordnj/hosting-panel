@@ -531,7 +531,7 @@ export function ResellerCenterPage({ onNavigatePath }: ResellerCenterPageProps) 
                     required
                     value={form.selfPrimaryDomain}
                     onChange={(e) => setForm({ ...form, selfPrimaryDomain: e.target.value })}
-                    placeholder="acmehosting.com"
+                    placeholder="acmehosting.com or host.example.com"
                     className="mt-1 w-full rounded-lg border border-[var(--hp-border-strong)] bg-[var(--hp-surface)] px-3 py-1.5 text-sm"
                   />
                 </div>

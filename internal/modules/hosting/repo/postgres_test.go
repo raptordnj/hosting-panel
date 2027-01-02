@@ -1340,6 +1340,147 @@ func TestResellerPoolRollupsExcludeSelfAccountAndMeasureUsage(t *testing.T) {
 	}
 }
 
+func TestSubdomainPrimaryDomainsAndConcurrentTreeLock(t *testing.T) {
+	pool := startEphemeralPostgres(t)
+	ctx := context.Background()
+	seedTestNode(t, ctx, pool, "node-1")
+
+	repo := hostingrepo.NewPostgresRepository(pool)
+	idGW := &pgTestIdentityGateway{pool: pool}
+	svc := hosting.NewService(repo, repo, hosting.WithIdentityGateway(idGW))
+
+	pkg, err := svc.CreatePackage(ctx, rootActor(), hosting.CreatePackageRequest{
+		Name:                "root_sub_pkg",
+		SharedWithResellers: true,
+		FeatureListID:       hosting.RootDefaultFeatureListID,
+		Limits:              standardPkgLimits(),
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage: %v", err)
+	}
+
+	aclID := hosting.DefaultACLListID
+	res1, err := svc.CreateReseller(ctx, rootActor(), hosting.CreateResellerRequest{
+		Username:         "resone",
+		Email:            "resone@envaysoft.com",
+		Password:         "ResOnePass!2027",
+		ACLListID:        &aclID,
+		MaxAccounts:      20,
+		DiskQuotaMB:      51200,
+		BandwidthQuotaMB: 512000,
+		MaxDatabases:     -1,
+	})
+	if err != nil {
+		t.Fatalf("CreateReseller res1: %v", err)
+	}
+	res2, err := svc.CreateReseller(ctx, rootActor(), hosting.CreateResellerRequest{
+		Username:         "restwo",
+		Email:            "restwo@envaysoft.com",
+		Password:         "ResTwoPass!2027",
+		ACLListID:        &aclID,
+		MaxAccounts:      20,
+		DiskQuotaMB:      51200,
+		BandwidthQuotaMB: 512000,
+		MaxDatabases:     -1,
+	})
+	if err != nil {
+		t.Fatalf("CreateReseller res2: %v", err)
+	}
+	actorRes1 := hosting.Actor{UserID: res1.IdentityUserID, Persona: identity.PersonaReseller, ResellerID: res1.ID}
+	actorRes2 := hosting.Actor{UserID: res2.IdentityUserID, Persona: identity.PersonaReseller, ResellerID: res2.ID}
+
+	// Concurrent creation of 5 sibling subdomain primary domains under envaysoft.com MUST all succeed.
+	const count = 5
+	start := make(chan struct{})
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		created  = make([]hosting.Account, 0, count)
+		failures []error
+	)
+	for i := 1; i <= count; i++ {
+		wg.Add(1)
+		idx := i
+		go func() {
+			defer wg.Done()
+			<-start
+			acct, err := svc.CreateAccount(ctx, actorRes1, hosting.CreateAccountRequest{
+				Username:      fmt.Sprintf("subacct%d", idx),
+				PrimaryDomain: fmt.Sprintf("s%d.envaysoft.com", idx),
+				ContactEmail:  fmt.Sprintf("s%d@envaysoft.com", idx),
+				Password:      "SubPass!2027",
+				PackageID:     pkg.ID,
+				NodeID:        "node-1",
+			})
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failures = append(failures, fmt.Errorf("s%d: %w", idx, err))
+			} else {
+				created = append(created, acct)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+
+	if len(failures) > 0 {
+		t.Fatalf("expected all %d sibling subdomain primary domains to succeed, got failures: %v", count, failures)
+	}
+	if len(created) != count {
+		t.Fatalf("expected %d accounts created, got %d", count, len(created))
+	}
+
+	// Duplicate exact subdomain primary domain MUST fail with ErrDomainConflict.
+	if _, err := svc.CreateAccount(ctx, actorRes1, hosting.CreateAccountRequest{
+		Username:      "dupsub1",
+		PrimaryDomain: "s1.envaysoft.com",
+		ContactEmail:  "dup@envaysoft.com",
+		Password:      "SubPass!2027",
+		PackageID:     pkg.ID,
+		NodeID:        "node-1",
+	}); !errors.Is(err, hosting.ErrDomainConflict) {
+		t.Fatalf("expected ErrDomainConflict on duplicate s1.envaysoft.com, got %v", err)
+	}
+
+	// Cross-reseller child under s1.envaysoft.com MUST fail with ErrDomainConflict.
+	if _, err := svc.CreateAccount(ctx, actorRes2, hosting.CreateAccountRequest{
+		Username:      "hijacks1",
+		PrimaryDomain: "x.s1.envaysoft.com",
+		ContactEmail:  "x@envaysoft.com",
+		Password:      "SubPass!2027",
+		PackageID:     pkg.ID,
+		NodeID:        "node-1",
+	}); !errors.Is(err, hosting.ErrDomainConflict) {
+		t.Fatalf("expected ErrDomainConflict when res2 creates x.s1.envaysoft.com, got %v", err)
+	}
+
+	// Terminating s1 account MUST release s1.envaysoft.com cleanly for re-provisioning.
+	var s1Acct hosting.Account
+	for _, a := range created {
+		if a.PrimaryDomain == "s1.envaysoft.com" {
+			s1Acct = a
+			break
+		}
+	}
+	if s1Acct.ID == "" {
+		t.Fatal("missing s1.envaysoft.com account")
+	}
+	if err := svc.TerminateAccount(ctx, actorRes1, s1Acct.ID); err != nil {
+		t.Fatalf("TerminateAccount(s1): %v", err)
+	}
+	if _, err := svc.CreateAccount(ctx, actorRes2, hosting.CreateAccountRequest{
+		Username:      "reclaims1",
+		PrimaryDomain: "s1.envaysoft.com",
+		ContactEmail:  "reclaim@envaysoft.com",
+		Password:      "SubPass!2027",
+		PackageID:     pkg.ID,
+		NodeID:        "node-1",
+	}); err != nil {
+		t.Fatalf("expected s1.envaysoft.com to be reclaimable after termination, got %v", err)
+	}
+}
+
 func TestNoCrossModuleSQLReferences(t *testing.T) {
 	files := []string{"postgres.go", "accounts.go", "domains.go", "resources.go"}
 	forbidden := regexp.MustCompile(`\b(identity_users|identity_sessions|identity_api_tokens|identity_audit_logs|tenancy_[a-z_]+|nodes_[a-z_]+|runtimes_[a-z_]+|apps_[a-z_]+|deployments_[a-z_]+|orchestrator_[a-z_]+|telemetry_[a-z_]+|backup_targets)\b`)

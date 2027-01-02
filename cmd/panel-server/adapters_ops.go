@@ -1170,3 +1170,30 @@ func (a *hostingFileManagerAdapter) DeleteEntry(ctx context.Context, nodeID, use
 	})
 	return err
 }
+
+type hostingNodeDirectoryAdapter struct {
+	nodesSvc *nodes.Service
+}
+
+func newHostingNodeDirectoryAdapter(nodesSvc *nodes.Service) *hostingNodeDirectoryAdapter {
+	return &hostingNodeDirectoryAdapter{nodesSvc: nodesSvc}
+}
+
+func (a *hostingNodeDirectoryAdapter) ListHostingNodes(ctx context.Context) ([]hosting.HostingNode, error) {
+	if a == nil || a.nodesSvc == nil {
+		return nil, nil
+	}
+	list, err := a.nodesSvc.ListNodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]hosting.HostingNode, 0, len(list))
+	for _, n := range list {
+		out = append(out, hosting.HostingNode{
+			ID:     n.ID,
+			Name:   n.Name,
+			Status: string(n.Status),
+		})
+	}
+	return out, nil
+}

@@ -277,6 +277,92 @@ func (r *PostgresRepository) ReleaseRootDomainIfUnused(ctx context.Context, etld
 	return tag.RowsAffected() > 0, nil
 }
 
+// LockDomainTree acquires a transaction-scoped advisory lock keyed by the registrable root
+// so concurrent account and domain claims under the same eTLD+1 serialize cleanly.
+func (r *PostgresRepository) LockDomainTree(ctx context.Context, etldPlusOne string) error {
+	root := strings.ToLower(strings.TrimSpace(etldPlusOne))
+	if root == "" {
+		return nil
+	}
+	const q = `SELECT pg_advisory_xact_lock(hashtext('hosting_domain_tree:' || $1))`
+	var ignored struct{}
+	_ = ignored
+	_, err := r.querier(ctx).Exec(ctx, q, root)
+	return mapHostingPGError(err)
+}
+
+// GetDomainByFQDN looks up any existing hosting_domains row by exact normalized FQDN.
+func (r *PostgresRepository) GetDomainByFQDN(ctx context.Context, fqdn string) (hosting.Domain, error) {
+	norm := strings.ToLower(strings.TrimSpace(fqdn))
+	const q = `SELECT ` + domainColumns + ` FROM hosting_domains WHERE domain = $1`
+	return scanDomain(r.querier(ctx).QueryRow(ctx, q, norm))
+}
+
+// ListClaimedDomainsUnderTree returns all claimed zones equal to treeRoot or beneath *.treeRoot,
+// ordered from most-specific (longest) to least-specific.
+func (r *PostgresRepository) ListClaimedDomainsUnderTree(ctx context.Context, treeRoot string) ([]hosting.ClaimedRootDomain, error) {
+	root := strings.ToLower(strings.TrimSpace(treeRoot))
+	if root == "" {
+		return nil, nil
+	}
+	suffix := "." + root
+	const q = `
+		SELECT etld_plus_one, account_id, claimed_at
+		FROM hosting_claimed_root_domains
+		WHERE etld_plus_one = $1
+		   OR RIGHT(etld_plus_one, CHAR_LENGTH($2)) = $2
+		ORDER BY CHAR_LENGTH(etld_plus_one) DESC, etld_plus_one ASC
+	`
+	rows, err := r.querier(ctx).Query(ctx, q, root, suffix)
+	if err != nil {
+		return nil, mapHostingPGError(err)
+	}
+	defer rows.Close()
+
+	out := make([]hosting.ClaimedRootDomain, 0)
+	for rows.Next() {
+		var c hosting.ClaimedRootDomain
+		if err := rows.Scan(&c.ETLDPlusOne, &c.AccountID, &c.ClaimedAt); err != nil {
+			return nil, mapHostingPGError(err)
+		}
+		c.ClaimedAt = c.ClaimedAt.UTC()
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapHostingPGError(err)
+	}
+	return out, nil
+}
+
+// ListClaimedDomainsByAccount returns all claimed domain zones owned by accountID.
+func (r *PostgresRepository) ListClaimedDomainsByAccount(ctx context.Context, accountID string) ([]hosting.ClaimedRootDomain, error) {
+	const q = `
+		SELECT etld_plus_one, account_id, claimed_at
+		FROM hosting_claimed_root_domains
+		WHERE account_id = $1
+		ORDER BY etld_plus_one ASC
+	`
+	rows, err := r.querier(ctx).Query(ctx, q, accountID)
+	if err != nil {
+		return nil, mapHostingPGError(err)
+	}
+	defer rows.Close()
+
+	out := make([]hosting.ClaimedRootDomain, 0)
+	for rows.Next() {
+		var c hosting.ClaimedRootDomain
+		if err := rows.Scan(&c.ETLDPlusOne, &c.AccountID, &c.ClaimedAt); err != nil {
+			return nil, mapHostingPGError(err)
+		}
+		c.ClaimedAt = c.ClaimedAt.UTC()
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapHostingPGError(err)
+	}
+	return out, nil
+}
+
 // --- Domain Sub-Resources (Env Vars, Redirects, Security Rules) ---
 
 // HostingDomainEnvVar represents an encrypted per-domain environment variable (hosting_domain_env_vars).

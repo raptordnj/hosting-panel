@@ -71,7 +71,7 @@ func (r *PostgresTxRunner) RunInTx(ctx context.Context, fn func(ctx context.Cont
 		return fmt.Errorf("%w: transaction callback is nil", hosting.ErrInvalidInput)
 	}
 	return r.txMgr.RunInTx(ctx, func(txCtx context.Context, uow *db.UnitOfWork) error {
-		wrappedCtx := context.WithValue(txCtx, pgTxCtxKey{}, uow.Tx())
+		wrappedCtx := db.ContextWithTx(context.WithValue(txCtx, pgTxCtxKey{}, uow.Tx()), uow.Tx())
 		return fn(wrappedCtx, uowTxAdapter{uow: uow})
 	})
 }
@@ -157,7 +157,7 @@ func (r *PostgresRepository) RunInTx(ctx context.Context, fn func(ctx context.Co
 		return fmt.Errorf("%w: transaction callback is nil", hosting.ErrInvalidInput)
 	}
 	return r.txMgr.RunInTx(ctx, func(txCtx context.Context, uow *db.UnitOfWork) error {
-		wrappedCtx := context.WithValue(txCtx, pgTxCtxKey{}, uow.Tx())
+		wrappedCtx := db.ContextWithTx(context.WithValue(txCtx, pgTxCtxKey{}, uow.Tx()), uow.Tx())
 		return fn(wrappedCtx, uowTxAdapter{uow: uow})
 	})
 }
@@ -183,7 +183,7 @@ func mapHostingPGError(err error) error {
 		switch pgErr.Code {
 		case "23505": // unique_violation
 			switch pgErr.ConstraintName {
-			case "hosting_claimed_root_domains_pkey", "hosting_accounts_primary_domain_key":
+			case "hosting_claimed_root_domains_pkey", "hosting_accounts_primary_domain_key", "hosting_domains_domain_key":
 				return fmt.Errorf("%w: %s", hosting.ErrDomainConflict, pgErr.ConstraintName)
 			}
 			return fmt.Errorf("%w: %s", hosting.ErrConflict, pgErr.ConstraintName)

@@ -53,6 +53,7 @@ type Config struct {
 	SafeMode       bool
 	MetricsEnabled bool
 	ServiceName    string
+	ReservedHosts  []string
 
 	// Optional Tier-2 external addon runtime configuration (empty = disabled).
 	AddonsDir            string
@@ -231,6 +232,8 @@ func LoadFromEnv(getenv func(string) string) (Config, error) {
 		serviceName = defaultServiceName
 	}
 
+	reservedHosts := parseReservedHosts(getenv("PANEL_DOMAIN"), getenv("PANEL_RESERVED_HOSTS"))
+
 	addonsDir := strings.TrimSpace(getenv("PANEL_ADDONS_DIR"))
 	addonTrustedKeys := strings.TrimSpace(getenv("PANEL_ADDON_TRUSTED_KEYS"))
 	addonRuntimeDir := strings.TrimSpace(getenv("PANEL_ADDON_RUNTIME_DIR"))
@@ -273,6 +276,7 @@ func LoadFromEnv(getenv func(string) string) (Config, error) {
 		SafeMode:                      safeMode,
 		MetricsEnabled:                metricsEnabled,
 		ServiceName:                   serviceName,
+		ReservedHosts:                 reservedHosts,
 		AddonsDir:                     addonsDir,
 		AddonTrustedKeys:              addonTrustedKeys,
 		AddonRuntimeDir:               addonRuntimeDir,
@@ -342,4 +346,52 @@ func normalizeRedisEndpoint(rawURL string) (string, error) {
 	default:
 		return "", fmt.Errorf("unsupported scheme %q", u.Scheme)
 	}
+}
+
+func parseReservedHosts(panelDomain, extraCSV string) []string {
+	var raw []string
+	if strings.TrimSpace(panelDomain) != "" {
+		raw = append(raw, panelDomain)
+	}
+	if strings.TrimSpace(extraCSV) != "" {
+		raw = append(raw, strings.Split(extraCSV, ",")...)
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		host := normalizeReservedHost(item)
+		if host == "" {
+			continue
+		}
+		if _, dup := seen[host]; dup {
+			continue
+		}
+		seen[host] = struct{}{}
+		out = append(out, host)
+	}
+	return out
+}
+
+func normalizeReservedHost(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if strings.Contains(s, "://") {
+		if u, err := url.Parse(s); err == nil && u.Hostname() != "" {
+			s = u.Hostname()
+		}
+	} else {
+		if idx := strings.IndexByte(s, '/'); idx >= 0 {
+			s = s[:idx]
+		}
+		if colon := strings.LastIndexByte(s, ':'); colon > 0 && !strings.Contains(s, "]") {
+			s = s[:colon]
+		}
+	}
+	s = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
+	return s
 }

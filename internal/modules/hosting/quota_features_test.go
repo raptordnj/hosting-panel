@@ -493,3 +493,27 @@ func TestEvaluateResellerPoolOversellingRejectsUnlimitedDatabasesUnderFiniteCap(
 		t.Fatalf("expected ErrQuotaExceeded when package has unlimited databases (-1) under finite reseller max_databases=5 in overselling mode, got %v", err)
 	}
 }
+
+func TestZoneChainToETLD(t *testing.T) {
+	cases := []struct {
+		fqdn string
+		etld string
+		want []string
+	}{
+		{"brand.com", "brand.com", []string{"brand.com"}},
+		{"awit.envaysoft.com", "envaysoft.com", []string{"awit.envaysoft.com", "envaysoft.com"}},
+		{"a.b.envaysoft.com", "envaysoft.com", []string{"a.b.envaysoft.com", "b.envaysoft.com", "envaysoft.com"}},
+		{"api.shop.co.uk", "shop.co.uk", []string{"api.shop.co.uk", "shop.co.uk"}},
+	}
+	for _, tc := range cases {
+		got := ZoneChainToETLD(tc.fqdn, tc.etld)
+		if len(got) != len(tc.want) {
+			t.Fatalf("ZoneChainToETLD(%q, %q) = %v, want %v", tc.fqdn, tc.etld, got, tc.want)
+		}
+		for i := range tc.want {
+			if got[i] != tc.want[i] {
+				t.Fatalf("ZoneChainToETLD(%q, %q)[%d] = %q, want %q (full=%v)", tc.fqdn, tc.etld, i, got[i], tc.want[i], got)
+			}
+		}
+	}
+}

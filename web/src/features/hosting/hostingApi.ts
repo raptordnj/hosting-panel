@@ -180,12 +180,19 @@ export interface PoolUsage {
   databases: number;
 }
 
+export interface HostingNodeSummary {
+  id: string;
+  name: string;
+  status?: string;
+}
+
 export interface ResellerOverview {
   reseller: Reseller;
   allocated: PoolUsage;
   measured: PoolUsage;
   active_accounts: number;
   suspended_accounts: number;
+  available_nodes?: HostingNodeSummary[];
 }
 
 export interface ResellerDetail extends Reseller {

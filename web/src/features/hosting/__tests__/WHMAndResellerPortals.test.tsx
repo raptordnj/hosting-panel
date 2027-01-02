@@ -1292,4 +1292,83 @@ describe('WHM Root & Reseller Portals + Sticky SSO Impersonation Flow', () => {
       },
     });
   });
+
+  it('ResellerAccountsPage selects available_nodes from reseller overview when allowed_node_ids is empty instead of hardcoded node-1', async () => {
+    const user = userEvent.setup();
+    let createdPayload: Record<string, unknown> | null = null;
+
+    const unrestrictedReseller: Reseller = {
+      ...acmeReseller,
+      allowed_node_ids: [],
+    };
+    const overviewWithNodes: ResellerOverview = {
+      reseller: unrestrictedReseller,
+      allocated: { accounts: 0, disk_mb: 0, bandwidth_mb: 0, databases: 0 },
+      measured: { accounts: 0, disk_mb: 0, bandwidth_mb: 0, databases: 0 },
+      active_accounts: 0,
+      suspended_accounts: 0,
+      available_nodes: [
+        { id: 'node_9de5e48c9979', name: 'vm-nano', status: 'online' },
+        { id: 'node_secondary', name: 'eu-west-2', status: 'online' },
+      ],
+    } as ResellerOverview;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = init?.method ?? 'GET';
+
+        if (url === '/api/v1/reseller/accounts' && method === 'GET') {
+          return jsonResponse({ items: [] });
+        }
+        if (url === '/api/v1/reseller/packages' && method === 'GET') {
+          return jsonResponse({ items: [starterPackage] });
+        }
+        if (url === '/api/v1/reseller/overview' && method === 'GET') {
+          return jsonResponse(overviewWithNodes);
+        }
+        if (url === '/api/v1/reseller/accounts' && method === 'POST') {
+          createdPayload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+          return jsonResponse(
+            {
+              ...aliceAccount,
+              username: String(createdPayload.username),
+              primary_domain: String(createdPayload.primary_domain),
+              node_id: String(createdPayload.node_id),
+            },
+            201,
+          );
+        }
+        return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+      }),
+    );
+
+    renderWithProviders(<ResellerAccountsPage />);
+
+    expect(await screen.findByRole('heading', { name: /hosting accounts/i })).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: /create account/i })[0]);
+    const dialog = await screen.findByRole('dialog', { name: /create hosting account/i });
+
+    // Target Node MUST be a <select> combobox pre-selected to the real server node (never 'node-1').
+    const nodeSelect = within(dialog).getByRole('combobox', { name: /target node/i });
+    expect(nodeSelect).toHaveValue('node_9de5e48c9979');
+    expect(nodeSelect).not.toHaveValue('node-1');
+
+    await user.type(within(dialog).getByLabelText(/^username$/i), 'waleed');
+    await user.type(within(dialog).getByLabelText(/primary domain/i), 'awit.envaysoft.com');
+    await user.type(within(dialog).getByLabelText(/contact email/i), 'waleed@awit.envaysoft.com');
+    await user.type(within(dialog).getByLabelText(/^password$/i), 'WaleedPass!2027');
+    await user.click(within(dialog).getByRole('button', { name: /^create account$/i }));
+
+    await waitFor(() => {
+      expect(createdPayload).not.toBeNull();
+    });
+    expect(createdPayload).toMatchObject({
+      username: 'waleed',
+      primary_domain: 'awit.envaysoft.com',
+      node_id: 'node_9de5e48c9979',
+      package_id: starterPackage.id,
+    });
+  });
 });

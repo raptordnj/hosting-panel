@@ -802,6 +802,60 @@ func (r *memRepo) ReleaseRootDomainIfUnused(ctx context.Context, etld, accountID
 	return released, err
 }
 
+func (r *memRepo) LockDomainTree(_ context.Context, _ string) error {
+	return nil
+}
+
+func (r *memRepo) GetDomainByFQDN(ctx context.Context, fqdn string) (Domain, error) {
+	norm := strings.ToLower(strings.TrimSpace(fqdn))
+	var out Domain
+	err := r.read(ctx, func(s *memSnapshot) error {
+		for _, d := range s.domains {
+			if d.Domain == norm {
+				out = d.Clone()
+				return nil
+			}
+		}
+		return ErrNotFound
+	})
+	return out, err
+}
+
+func (r *memRepo) ListClaimedDomainsUnderTree(ctx context.Context, treeRoot string) ([]ClaimedRootDomain, error) {
+	root := strings.ToLower(strings.TrimSpace(treeRoot))
+	suffix := "." + root
+	var out []ClaimedRootDomain
+	err := r.read(ctx, func(s *memSnapshot) error {
+		for k, c := range s.claimedDomains {
+			if k == root || strings.HasSuffix(k, suffix) {
+				out = append(out, c)
+			}
+		}
+		sort.Slice(out, func(i, j int) bool {
+			if len(out[i].ETLDPlusOne) != len(out[j].ETLDPlusOne) {
+				return len(out[i].ETLDPlusOne) > len(out[j].ETLDPlusOne)
+			}
+			return out[i].ETLDPlusOne < out[j].ETLDPlusOne
+		})
+		return nil
+	})
+	return out, err
+}
+
+func (r *memRepo) ListClaimedDomainsByAccount(ctx context.Context, accountID string) ([]ClaimedRootDomain, error) {
+	var out []ClaimedRootDomain
+	err := r.read(ctx, func(s *memSnapshot) error {
+		for _, c := range s.claimedDomains {
+			if c.AccountID == accountID {
+				out = append(out, c)
+			}
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].ETLDPlusOne < out[j].ETLDPlusOne })
+		return nil
+	})
+	return out, err
+}
+
 type fakeIdentityGateway struct {
 	mu             sync.Mutex
 	usersByEmail   map[string]identity.User
@@ -1881,6 +1935,321 @@ func TestLimitsIncreasedUnlimitedToFiniteDowngradeAndSelfAccountInvariants(t *te
 		MaxDatabases:      -1,
 	}); !errors.Is(err, ErrQuotaExceeded) {
 		t.Fatalf("expected ErrQuotaExceeded when NextLinuxUID exceeds MaxLinuxUID for self-account, got %v", err)
+	}
+}
+
+type fakeNodeDirectory struct {
+	nodes []HostingNode
+}
+
+func (f fakeNodeDirectory) ListHostingNodes(_ context.Context) ([]HostingNode, error) {
+	out := make([]HostingNode, len(f.nodes))
+	copy(out, f.nodes)
+	return out, nil
+}
+
+type countingIdentityGateway struct {
+	created []identity.CreateUserInput
+}
+
+func (g *countingIdentityGateway) CreateUser(_ context.Context, input identity.CreateUserInput) (identity.User, error) {
+	g.created = append(g.created, input)
+	return identity.User{
+		ID:       fmt.Sprintf("usr_%d", len(g.created)),
+		Email:    input.Email,
+		Username: input.Username,
+		Persona:  input.Persona,
+		Status:   identity.UserStatusActive,
+	}, nil
+}
+
+func (g *countingIdentityGateway) UpdateUserPassword(_ context.Context, _, _ string) error {
+	return nil
+}
+
+func (g *countingIdentityGateway) RevokeUserSessions(_ context.Context, _ string) error {
+	return nil
+}
+
+func TestResellerOverviewAvailableNodesAndCreateAccountAutoNodeResolution(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemRepo(nil)
+	idGW := &countingIdentityGateway{}
+	nodeDir := fakeNodeDirectory{
+		nodes: []HostingNode{
+			{ID: "node_offline", Name: "standby-1", Status: "offline"},
+			{ID: "node_9de5e48c9979", Name: "vm-nano", Status: "online"},
+		},
+	}
+	svc := NewService(repo, repo, WithIdentityGateway(idGW), WithNodeDirectory(nodeDir))
+	root := Actor{UserID: "usr_root", Persona: identity.PersonaRootAdmin, IsGlobalAdmin: true}
+
+	// Reseller with empty AllowedNodeIDs (= all server nodes permitted).
+	res, err := svc.CreateReseller(ctx, root, CreateResellerRequest{
+		Username:         "raptor",
+		Email:            "raptor@example.com",
+		Password:         "ResellerPass!2027",
+		ACLListID:        strPtr(DefaultACLListID),
+		MaxAccounts:      25,
+		DiskQuotaMB:      51200,
+		BandwidthQuotaMB: 512000,
+		MaxDatabases:     -1,
+	})
+	if err != nil {
+		t.Fatalf("CreateReseller: %v", err)
+	}
+	resActor := Actor{UserID: res.IdentityUserID, Persona: identity.PersonaReseller, ResellerID: res.ID}
+
+	pkg, err := svc.CreatePackage(ctx, resActor, CreatePackageRequest{
+		Name:          "raptor_2GB",
+		FeatureListID: RootDefaultFeatureListID,
+		Limits: PackageLimits{
+			DiskQuotaMB: 2048, BandwidthQuotaMB: 20480, MaxInodes: 250000,
+			CPUMillicores: 1000, MemoryMB: 1024, IOMbps: 50, MaxProcesses: 64,
+			MaxAddonDomains: 3, MaxSubdomains: 10, MaxParkedDomains: 2, MaxDatabases: 5,
+			MaxDBConnections: 25, MaxFTPAccounts: 5, MaxCronJobs: 10,
+			ShellAccess: ShellAccessDisabled, AllowedRuntimes: []string{RuntimeStatic, RuntimePHP},
+		},
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage: %v", err)
+	}
+
+	// 1. GetResellerOverview must expose all nodes when AllowedNodeIDs is empty (online nodes first).
+	ov, err := svc.GetResellerOverview(ctx, resActor, res.ID)
+	if err != nil {
+		t.Fatalf("GetResellerOverview: %v", err)
+	}
+	if len(ov.AvailableNodes) != 2 || ov.AvailableNodes[0].ID != "node_9de5e48c9979" {
+		t.Fatalf("expected AvailableNodes with online node_9de5e48c9979 first, got %+v", ov.AvailableNodes)
+	}
+
+	// 2. CreateAccount with unknown NodeID ("node-1") MUST fail fast with ErrInvalidInput BEFORE creating identity user!
+	createdBefore := len(idGW.created)
+	if _, err := svc.CreateAccount(ctx, resActor, CreateAccountRequest{
+		Username:      "waleed",
+		PrimaryDomain: "awit.envaysoft.com",
+		ContactEmail:  "waleed@awit.envaysoft.com",
+		Password:      "WaleedPass!2027",
+		PackageID:     pkg.ID,
+		NodeID:        "node-1",
+	}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for unknown node-1, got %v", err)
+	}
+	if len(idGW.created) != createdBefore {
+		t.Fatalf("expected 0 orphaned identity users created on unknown node_id, got %d", len(idGW.created)-createdBefore)
+	}
+
+	// 3. CreateAccount with empty NodeID ("") MUST auto-resolve to online node_9de5e48c9979.
+	acct, err := svc.CreateAccount(ctx, resActor, CreateAccountRequest{
+		Username:      "waleed",
+		PrimaryDomain: "awit.envaysoft.com",
+		ContactEmail:  "waleed@awit.envaysoft.com",
+		Password:      "WaleedPass!2027",
+		PackageID:     pkg.ID,
+		NodeID:        "",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount with auto node_id: %v", err)
+	}
+	if acct.NodeID != "node_9de5e48c9979" {
+		t.Fatalf("expected auto-resolved NodeID=node_9de5e48c9979, got %q", acct.NodeID)
+	}
+}
+
+func TestSubdomainAsPrimaryDomainAcrossAccountsAndResellers(t *testing.T) {
+	ctx := context.Background()
+	tc := cache.NewTwoTierCache(nil, cache.Options{MaxEntries: 1024})
+	hc := NewTwoTierHostingCache(tc)
+	repo := newMemRepo(tc)
+	idGW := &countingIdentityGateway{}
+	svc := NewService(
+		repo,
+		repo,
+		WithHostingCache(hc),
+		WithIdentityGateway(idGW),
+		WithReservedHosts([]string{"hpanel.envaysoft.com"}),
+	)
+	root := rootActor()
+
+	stdLimits := PackageLimits{
+		DiskQuotaMB: 2048, BandwidthQuotaMB: 20480, MaxInodes: 250000,
+		CPUMillicores: 1000, MemoryMB: 1024, IOMbps: 50, MaxProcesses: 64,
+		MaxAddonDomains: 3, MaxSubdomains: 10, MaxParkedDomains: 2, MaxDatabases: 5,
+		MaxDBConnections: 25, MaxFTPAccounts: 5, MaxCronJobs: 10,
+		ShellAccess: ShellAccessDisabled, AllowedRuntimes: []string{RuntimeStatic, RuntimePHP},
+	}
+
+	rootPkg, err := svc.CreatePackage(ctx, root, CreatePackageRequest{
+		Name:                "root_shared",
+		SharedWithResellers: true,
+		FeatureListID:       RootDefaultFeatureListID,
+		Limits:              stdLimits,
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage root_shared: %v", err)
+	}
+
+	res1, err := svc.CreateReseller(ctx, root, CreateResellerRequest{
+		Username:         "raptor",
+		Email:            "raptor@envaysoft.com",
+		Password:         "ResellerPass!2027",
+		ACLListID:        strPtr(DefaultACLListID),
+		MaxAccounts:      25,
+		DiskQuotaMB:      51200,
+		BandwidthQuotaMB: 512000,
+		MaxDatabases:     -1,
+	})
+	if err != nil {
+		t.Fatalf("CreateReseller res1: %v", err)
+	}
+	actorRes1 := Actor{UserID: res1.IdentityUserID, Persona: identity.PersonaReseller, ResellerID: res1.ID}
+
+	// Panel hostname itself and its children MUST be rejected as reserved.
+	for _, reservedDom := range []string{"hpanel.envaysoft.com", "sub.hpanel.envaysoft.com"} {
+		if _, err := svc.CreateAccount(ctx, actorRes1, CreateAccountRequest{
+			Username: "badhost", PrimaryDomain: reservedDom, ContactEmail: "a@b.test",
+			Password: "Password!2027", PackageID: rootPkg.ID, NodeID: "node_1",
+		}); !errors.Is(err, ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for reserved host %q, got %v", reservedDom, err)
+		}
+	}
+
+	// 1. Sibling subdomain primary domains under the same reseller MUST both succeed.
+	waleed, err := svc.CreateAccount(ctx, actorRes1, CreateAccountRequest{
+		Username: "waleed", PrimaryDomain: "awit.envaysoft.com", ContactEmail: "waleed@awit.envaysoft.com",
+		Password: "Password!2027", PackageID: rootPkg.ID, NodeID: "node_1",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount(waleed, awit.envaysoft.com): %v", err)
+	}
+	crmuser, err := svc.CreateAccount(ctx, actorRes1, CreateAccountRequest{
+		Username: "crmuser", PrimaryDomain: "crm.envaysoft.com", ContactEmail: "crm@crm.envaysoft.com",
+		Password: "Password!2027", PackageID: rootPkg.ID, NodeID: "node_1",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount(crmuser, crm.envaysoft.com): %v", err)
+	}
+
+	// 2. Reseller 2 with personal cPanel self-account on a sibling subdomain + customer on another sibling subdomain MUST succeed.
+	res2, err := svc.CreateReseller(ctx, root, CreateResellerRequest{
+		Username:          "partner",
+		Email:             "partner@envaysoft.com",
+		Password:          "PartnerPass!2027",
+		OwnsSelfAccount:   true,
+		SelfPrimaryDomain: "res2.envaysoft.com",
+		SelfPackageID:     rootPkg.ID,
+		SelfNodeID:        "node_1",
+		SelfContactEmail:  "partner@res2.envaysoft.com",
+		ACLListID:         strPtr(DefaultACLListID),
+		MaxAccounts:       25,
+		DiskQuotaMB:       51200,
+		BandwidthQuotaMB:  512000,
+		MaxDatabases:      -1,
+	})
+	if err != nil {
+		t.Fatalf("CreateReseller(res2 self res2.envaysoft.com): %v", err)
+	}
+	actorRes2 := Actor{UserID: res2.IdentityUserID, Persona: identity.PersonaReseller, ResellerID: res2.ID}
+	if _, err := svc.CreateAccount(ctx, actorRes2, CreateAccountRequest{
+		Username: "shopuser", PrimaryDomain: "shop.envaysoft.com", ContactEmail: "shop@shop.envaysoft.com",
+		Password: "Password!2027", PackageID: rootPkg.ID, NodeID: "node_1",
+	}); err != nil {
+		t.Fatalf("CreateAccount(shopuser, shop.envaysoft.com): %v", err)
+	}
+
+	// 3. Account 1 creates child subdomain blog.awit.envaysoft.com; Account 2 creates api.crm.envaysoft.com — both MUST succeed!
+	actorWaleed := Actor{UserID: waleed.IdentityUserID, Persona: identity.PersonaEndUser, AccountID: waleed.ID}
+	actorCRM := Actor{UserID: crmuser.IdentityUserID, Persona: identity.PersonaEndUser, AccountID: crmuser.ID}
+	waleedDoms, err := repo.ListDomainsByAccount(ctx, waleed.ID)
+	if err != nil || len(waleedDoms) != 1 {
+		t.Fatalf("expected 1 primary domain for waleed, got %+v err=%v", waleedDoms, err)
+	}
+	crmDoms, err := repo.ListDomainsByAccount(ctx, crmuser.ID)
+	if err != nil || len(crmDoms) != 1 {
+		t.Fatalf("expected 1 primary domain for crmuser, got %+v err=%v", crmDoms, err)
+	}
+
+	if _, err := svc.CreateDomain(ctx, actorWaleed, waleed.ID, CreateDomainRequest{
+		Domain: "blog.awit.envaysoft.com", Kind: DomainKindSubdomain,
+		ParentDomainID: &waleedDoms[0].ID, DocrootRelpath: "subdomains/blog", RuntimeType: RuntimePHP,
+	}); err != nil {
+		t.Fatalf("waleed CreateDomain(blog.awit.envaysoft.com): %v", err)
+	}
+	if _, err := svc.CreateDomain(ctx, actorCRM, crmuser.ID, CreateDomainRequest{
+		Domain: "api.crm.envaysoft.com", Kind: DomainKindSubdomain,
+		ParentDomainID: &crmDoms[0].ID, DocrootRelpath: "subdomains/api", RuntimeType: RuntimePHP,
+	}); err != nil {
+		t.Fatalf("crmuser CreateDomain(api.crm.envaysoft.com): %v", err)
+	}
+
+	// 4. Cross-account anti-hijack in cPanel CreateDomain: crmuser MUST NOT claim awit.envaysoft.com,
+	// sub.awit.envaysoft.com, envaysoft.com, or hijack.envaysoft.com.
+	for _, hijackDom := range []string{"awit.envaysoft.com", "sub.awit.envaysoft.com", "envaysoft.com", "hijack.envaysoft.com"} {
+		if _, err := svc.CreateDomain(ctx, actorCRM, crmuser.ID, CreateDomainRequest{
+			Domain: hijackDom, Kind: DomainKindAddon, DocrootRelpath: "domains/" + hijackDom, RuntimeType: RuntimeStatic,
+		}); !errors.Is(err, ErrDomainConflict) {
+			t.Fatalf("expected ErrDomainConflict when crmuser adds %q, got %v", hijackDom, err)
+		}
+	}
+
+	// 5. Cross-reseller apex anti-hijack vs same-owner subdomain delegation:
+	// Reseller 1 owns apex brandlock.com -> Reseller 2 MUST fail with ErrDomainConflict on sub.brandlock.com,
+	// whereas Reseller 1 (same owner) delegating sub.brandlock.com MUST succeed, and thereafter brandlock.com's
+	// cPanel user MUST be blocked from claiming sub.brandlock.com or api.sub.brandlock.com.
+	brandAcct, err := svc.CreateAccount(ctx, actorRes1, CreateAccountRequest{
+		Username: "brandowner", PrimaryDomain: "brandlock.com", ContactEmail: "owner@brandlock.com",
+		Password: "Password!2027", PackageID: rootPkg.ID, NodeID: "node_1",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount(brandowner, brandlock.com): %v", err)
+	}
+	if _, err := svc.CreateAccount(ctx, actorRes2, CreateAccountRequest{
+		Username: "hijackres2", PrimaryDomain: "sub.brandlock.com", ContactEmail: "bad@brandlock.com",
+		Password: "Password!2027", PackageID: rootPkg.ID, NodeID: "node_1",
+	}); !errors.Is(err, ErrDomainConflict) {
+		t.Fatalf("expected ErrDomainConflict when reseller 2 creates sub.brandlock.com under reseller 1 apex, got %v", err)
+	}
+	if _, err := svc.CreateAccount(ctx, actorRes1, CreateAccountRequest{
+		Username: "subbrand", PrimaryDomain: "sub.brandlock.com", ContactEmail: "sub@brandlock.com",
+		Password: "Password!2027", PackageID: rootPkg.ID, NodeID: "node_1",
+	}); err != nil {
+		t.Fatalf("expected same reseller 1 to delegate sub.brandlock.com into dedicated account, got %v", err)
+	}
+	actorBrand := Actor{UserID: brandAcct.IdentityUserID, Persona: identity.PersonaEndUser, AccountID: brandAcct.ID}
+	brandDoms, err := repo.ListDomainsByAccount(ctx, brandAcct.ID)
+	if err != nil || len(brandDoms) != 1 {
+		t.Fatalf("expected 1 primary domain for brandAcct, got %+v err=%v", brandDoms, err)
+	}
+	for _, blocked := range []string{"sub.brandlock.com", "api.sub.brandlock.com"} {
+		if _, err := svc.CreateDomain(ctx, actorBrand, brandAcct.ID, CreateDomainRequest{
+			Domain: blocked, Kind: DomainKindSubdomain,
+			ParentDomainID: &brandDoms[0].ID, DocrootRelpath: "subdomains/blocked", RuntimeType: RuntimeStatic,
+		}); !errors.Is(err, ErrDomainConflict) {
+			t.Fatalf("expected ErrDomainConflict when brandowner tries to shadow delegated %q, got %v", blocked, err)
+		}
+	}
+
+	// 6. GetDomainOwner resolves hierarchical subdomain owner with Two-Tier caching,
+	// and TerminateAccount evicts cache + releases awit.envaysoft.com for re-provisioning.
+	owner, err := svc.GetDomainOwner(ctx, "blog.awit.envaysoft.com")
+	if err != nil {
+		t.Fatalf("GetDomainOwner(blog.awit.envaysoft.com): %v", err)
+	}
+	if owner.AccountID != waleed.ID || owner.ETLDPlusOne != "awit.envaysoft.com" {
+		t.Fatalf("unexpected GetDomainOwner(blog.awit.envaysoft.com): %+v", owner)
+	}
+	if err := svc.TerminateAccount(ctx, actorRes1, waleed.ID); err != nil {
+		t.Fatalf("TerminateAccount(waleed): %v", err)
+	}
+	if _, err := svc.GetDomainOwner(ctx, "awit.envaysoft.com"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound after TerminateAccount(waleed), got %v", err)
+	}
+	if _, err := svc.CreateAccount(ctx, actorRes1, CreateAccountRequest{
+		Username: "waleed2", PrimaryDomain: "awit.envaysoft.com", ContactEmail: "waleed2@awit.envaysoft.com",
+		Password: "Password!2027", PackageID: rootPkg.ID, NodeID: "node_1",
+	}); err != nil {
+		t.Fatalf("expected re-provisioning awit.envaysoft.com after termination to succeed, got %v", err)
 	}
 }
 
