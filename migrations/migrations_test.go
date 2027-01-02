@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -38,7 +39,11 @@ func startEphemeralPostgres(t *testing.T) *pgxpool.Pool {
 	_ = ln.Close()
 
 	dataDir := filepath.Join(t.TempDir(), "pgdata")
-	sockDir := t.TempDir()
+	sockDir, err := os.MkdirTemp("/tmp", "hp-pg-*")
+	if err != nil {
+		t.Fatalf("create short socket dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
 	logFile := filepath.Join(t.TempDir(), "postgres.log")
 
 	initCmd := exec.Command(initdbPath, "-D", dataDir, "--no-sync", "-A", "trust", "-U", "postgres")
@@ -81,7 +86,12 @@ func TestEmbeddedMigrationsFilesPresent(t *testing.T) {
 	}
 	sort.Strings(sqlFiles)
 
-	want := []string{"0001_initial_schema.sql", "0002_panel_expansion.sql", "0003_enterprise_core.sql"}
+	want := []string{
+		"0001_initial_schema.sql",
+		"0002_panel_expansion.sql",
+		"0003_enterprise_core.sql",
+		"0004_cpanel_reseller_accounts.sql",
+	}
 	if len(sqlFiles) != len(want) {
 		t.Fatalf("embedded sql files = %v, want %v", sqlFiles, want)
 	}
@@ -123,7 +133,12 @@ func TestRealPostgresMigrationsIdempotencyTablesAndConstraints(t *testing.T) {
 	}
 
 	firstVersions := readVersions()
-	expectedVersions := []string{"0001_initial_schema.sql", "0002_panel_expansion.sql", "0003_enterprise_core.sql"}
+	expectedVersions := []string{
+		"0001_initial_schema.sql",
+		"0002_panel_expansion.sql",
+		"0003_enterprise_core.sql",
+		"0004_cpanel_reseller_accounts.sql",
+	}
 	if len(firstVersions) != len(expectedVersions) {
 		t.Fatalf("schema_migrations count = %d (%v), want %v", len(firstVersions), firstVersions, expectedVersions)
 	}
@@ -146,8 +161,12 @@ func TestRealPostgresMigrationsIdempotencyTablesAndConstraints(t *testing.T) {
 		}
 	}
 
-	// Also verify 0002_panel_expansion.sql and 0003_enterprise_core.sql are directly re-executable (CREATE TABLE/INDEX IF NOT EXISTS).
-	for _, idempotentSQL := range []string{"0002_panel_expansion.sql", "0003_enterprise_core.sql"} {
+	// Also verify 0002..0004 are directly re-executable (CREATE TABLE/INDEX IF NOT EXISTS).
+	for _, idempotentSQL := range []string{
+		"0002_panel_expansion.sql",
+		"0003_enterprise_core.sql",
+		"0004_cpanel_reseller_accounts.sql",
+	} {
 		sqlBytes, err := fs.ReadFile(migrations.FS, idempotentSQL)
 		if err != nil {
 			t.Fatalf("ReadFile %s: %v", idempotentSQL, err)
@@ -206,6 +225,26 @@ func TestRealPostgresMigrationsIdempotencyTablesAndConstraints(t *testing.T) {
 		"addon_schema_migrations",
 	}
 
+	hostingTables := []string{
+		"hosting_acl_lists",
+		"hosting_resellers",
+		"hosting_feature_lists",
+		"hosting_packages",
+		"hosting_accounts",
+		"hosting_domains",
+		"hosting_domain_env_vars",
+		"hosting_domain_redirects",
+		"hosting_domain_security_rules",
+		"hosting_claimed_root_domains",
+		"hosting_databases",
+		"hosting_db_users",
+		"hosting_db_privileges",
+		"hosting_ftp_accounts",
+		"hosting_cron_jobs",
+		"hosting_account_backups",
+		"hosting_account_usage",
+	}
+
 	assertTableExists := func(tbl string) {
 		t.Helper()
 		var exists bool
@@ -225,6 +264,9 @@ func TestRealPostgresMigrationsIdempotencyTablesAndConstraints(t *testing.T) {
 		assertTableExists(tbl)
 	}
 	for _, tbl := range enterpriseCoreTables {
+		assertTableExists(tbl)
+	}
+	for _, tbl := range hostingTables {
 		assertTableExists(tbl)
 	}
 	assertTableExists("schema_migrations")
@@ -500,4 +542,153 @@ func assertRowCount(t *testing.T, ctx context.Context, pool *pgxpool.Pool, query
 	if got != want {
 		t.Fatalf("query %q: got count=%d, want %d", query, got, want)
 	}
+}
+
+func TestMigration0004PersonaBackfillAndHostingConstraints(t *testing.T) {
+	pool := startEphemeralPostgres(t)
+	ctx := context.Background()
+
+	// Simulate an existing pre-0004 installation by applying 0001..0003 first.
+	mustExec(t, ctx, pool, `
+		CREATE TABLE IF NOT EXISTS schema_migrations (
+			version TEXT PRIMARY KEY,
+			applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		)
+	`)
+	for _, name := range []string{"0001_initial_schema.sql", "0002_panel_expansion.sql", "0003_enterprise_core.sql"} {
+		raw, err := fs.ReadFile(migrations.FS, name)
+		if err != nil {
+			t.Fatalf("ReadFile %s: %v", name, err)
+		}
+		if _, err := pool.Exec(ctx, string(raw)); err != nil {
+			t.Fatalf("apply %s: %v", name, err)
+		}
+		mustExec(t, ctx, pool, fmt.Sprintf(`INSERT INTO schema_migrations (version) VALUES ('%s')`, name))
+	}
+
+	// Pre-populate users and role bindings prior to 0004 backfill.
+	mustExec(t, ctx, pool, `INSERT INTO identity_users (id, email, password_hash) VALUES ('u_admin', 'root@example.com', 'hash')`)
+	mustExec(t, ctx, pool, `INSERT INTO identity_users (id, email, password_hash) VALUES ('u_subzone_owner', 'subowner@example.com', 'hash')`)
+	mustExec(t, ctx, pool, `INSERT INTO identity_users (id, email, password_hash) VALUES ('u_unbound', 'plain@example.com', 'hash')`)
+
+	mustExec(t, ctx, pool, `INSERT INTO tenancy_zones (id, slug, name) VALUES ('z_pre', 'pre-zone', 'Pre Zone')`)
+	mustExec(t, ctx, pool, `INSERT INTO tenancy_subzones (id, zone_id, slug, name) VALUES ('sz_pre', 'z_pre', 'pre-sub', 'Pre Sub')`)
+	mustExec(t, ctx, pool, `INSERT INTO tenancy_role_bindings (id, user_id, scope_type, role) VALUES ('rb_ga', 'u_admin', 'global', 'global_admin')`)
+	mustExec(t, ctx, pool, `INSERT INTO tenancy_role_bindings (id, user_id, scope_type, zone_id, subzone_id, role) VALUES ('rb_so', 'u_subzone_owner', 'subzone_only', 'z_pre', 'sz_pre', 'owner')`)
+
+	// Run db.RunMigrations (applies 0004).
+	if err := db.RunMigrations(ctx, pool); err != nil {
+		t.Fatalf("first db.RunMigrations applying 0004 failed: %v", err)
+	}
+
+	// 1. Verify persona backfill: global_admin -> root_admin; subzone_only owner -> zone_user (NEVER root_admin).
+	assertPersona := func(userID, want string) {
+		t.Helper()
+		var got string
+		if err := pool.QueryRow(ctx, `SELECT persona FROM identity_users WHERE id = $1`, userID).Scan(&got); err != nil {
+			t.Fatalf("query persona for %s: %v", userID, err)
+		}
+		if got != want {
+			t.Fatalf("user %s persona = %q, want %q", userID, got, want)
+		}
+	}
+	assertPersona("u_admin", "root_admin")
+	assertPersona("u_subzone_owner", "zone_user")
+	assertPersona("u_unbound", "zone_user")
+
+	// Verify seeded Root feature lists ('disabled' & 'default') and default ACL list ('standard_reseller').
+	var disabledDocker, disabledGit, disabledDomains, defaultDomains bool
+	if err := pool.QueryRow(ctx, `
+		SELECT
+			COALESCE((features_json->>'docker_apps')::boolean, TRUE),
+			COALESCE((features_json->>'git_deploy')::boolean, TRUE),
+			COALESCE((features_json->>'domains')::boolean, FALSE)
+		FROM hosting_feature_lists
+		WHERE id = 'fl_root_disabled' AND name = 'disabled' AND is_system = TRUE AND owner_reseller_id IS NULL
+	`).Scan(&disabledDocker, &disabledGit, &disabledDomains); err != nil {
+		t.Fatalf("expected seeded fl_root_disabled feature list: %v", err)
+	}
+	if disabledDocker || disabledGit || !disabledDomains {
+		t.Fatalf("unexpected fl_root_disabled flags: docker=%v git=%v domains=%v", disabledDocker, disabledGit, disabledDomains)
+	}
+	if err := pool.QueryRow(ctx, `
+		SELECT COALESCE((features_json->>'domains')::boolean, FALSE)
+		FROM hosting_feature_lists
+		WHERE id = 'fl_root_default' AND name = 'default' AND is_system = TRUE AND owner_reseller_id IS NULL
+	`).Scan(&defaultDomains); err != nil || !defaultDomains {
+		t.Fatalf("expected seeded fl_root_default feature list with domains=true (got %v, err=%v)", defaultDomains, err)
+	}
+	assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM hosting_acl_lists WHERE id = 'acl_standard_reseller' AND name = 'standard_reseller' AND is_default = TRUE`, 1)
+
+	// Setup prerequisite node, reseller, package, and end-user account for constraint checks.
+	mustExec(t, ctx, pool, `INSERT INTO nodes_hosts (id, name, address) VALUES ('node_h1', 'host-1', '127.0.0.1:9443')`)
+	mustExec(t, ctx, pool, `INSERT INTO identity_users (id, email, username, persona, password_hash) VALUES ('u_res1', 'res1@example.com', 'reseller1', 'reseller', 'hash')`)
+	mustExec(t, ctx, pool, `INSERT INTO hosting_resellers (id, username, identity_user_id, acl_list_id) VALUES ('res_1', 'reseller1', 'u_res1', 'acl_standard_reseller')`)
+	mustExec(t, ctx, pool, `INSERT INTO hosting_packages (id, owner_reseller_id, name, feature_list_id, disk_quota_mb, bandwidth_quota_mb) VALUES ('pkg_1', 'res_1', 'reseller1_starter', 'fl_root_default', 1024, 10240)`)
+	mustExec(t, ctx, pool, `INSERT INTO identity_users (id, email, username, persona, owner_reseller_id, password_hash) VALUES ('u_alice', 'alice@alice.test', 'alice', 'end_user', 'res_1', 'hash')`)
+
+	var aliceUID int
+	if err := pool.QueryRow(ctx, `SELECT nextval('hosting_linux_uid_seq')`).Scan(&aliceUID); err != nil {
+		t.Fatalf("nextval hosting_linux_uid_seq: %v", err)
+	}
+	if aliceUID < 2000 || aliceUID > 60000 {
+		t.Fatalf("expected UID in [2000,60000], got %d", aliceUID)
+	}
+
+	mustExec(t, ctx, pool, fmt.Sprintf(`
+		INSERT INTO hosting_accounts (
+			id, username, linux_uid, linux_gid, node_id, owner_reseller_id, identity_user_id,
+			package_id, primary_domain, home_dir, contact_email, is_reseller_self
+		) VALUES (
+			'acct_alice', 'alice', %d, %d, 'node_h1', 'res_1', 'u_alice',
+			'pkg_1', 'alice.test', '/home/alice', 'agency@example.com', FALSE
+		)
+	`, aliceUID, aliceUID))
+
+	// 2. hosting_databases must accept alice_wp and reject bob_wp (and alicexwp) for account_username='alice'.
+	mustExec(t, ctx, pool, `INSERT INTO hosting_databases (id, account_id, account_username, engine, db_name) VALUES ('db_ok', 'acct_alice', 'alice', 'postgres', 'alice_wp')`)
+	mustFail(t, ctx, pool, `INSERT INTO hosting_databases (id, account_id, account_username, engine, db_name) VALUES ('db_bad_bob', 'acct_alice', 'alice', 'postgres', 'bob_wp')`, "cross-account db_name prefix")
+	mustFail(t, ctx, pool, `INSERT INTO hosting_databases (id, account_id, account_username, engine, db_name) VALUES ('db_bad_under', 'acct_alice', 'alice', 'postgres', 'alicexwp')`, "underscore wildcard bypass")
+
+	// 3. hosting_accounts must reject is_reseller_self=true with non-null owner_reseller_id.
+	var selfUID int
+	if err := pool.QueryRow(ctx, `SELECT nextval('hosting_linux_uid_seq')`).Scan(&selfUID); err != nil {
+		t.Fatalf("nextval hosting_linux_uid_seq (self): %v", err)
+	}
+	mustFail(t, ctx, pool, fmt.Sprintf(`
+		INSERT INTO hosting_accounts (
+			id, username, linux_uid, linux_gid, node_id, owner_reseller_id, identity_user_id,
+			package_id, primary_domain, home_dir, contact_email, is_reseller_self
+		) VALUES (
+			'acct_self_bad', 'reseller1', %d, %d, 'node_h1', 'res_1', 'u_res1',
+			'pkg_1', 'reseller1.test', '/home/reseller1', 'res1@example.com', TRUE
+		)
+	`, selfUID, selfUID), "is_reseller_self=true with non-null owner_reseller_id")
+
+	// With owner_reseller_id IS NULL, is_reseller_self=true is allowed.
+	mustExec(t, ctx, pool, fmt.Sprintf(`
+		INSERT INTO hosting_accounts (
+			id, username, linux_uid, linux_gid, node_id, owner_reseller_id, identity_user_id,
+			package_id, primary_domain, home_dir, contact_email, is_reseller_self
+		) VALUES (
+			'acct_self_ok', 'reseller1', %d, %d, 'node_h1', NULL, 'u_res1',
+			'pkg_1', 'reseller1.test', '/home/reseller1', 'res1@example.com', TRUE
+		)
+	`, selfUID, selfUID))
+
+	// 4. Running db.RunMigrations twice (and direct SQL re-execution) is 100% idempotent.
+	if err := db.RunMigrations(ctx, pool); err != nil {
+		t.Fatalf("second db.RunMigrations failed: %v", err)
+	}
+	sqlBytes, err := fs.ReadFile(migrations.FS, "0004_cpanel_reseller_accounts.sql")
+	if err != nil {
+		t.Fatalf("ReadFile 0004: %v", err)
+	}
+	if _, err := pool.Exec(ctx, string(sqlBytes)); err != nil {
+		t.Fatalf("direct re-execution of 0004 failed: %v", err)
+	}
+	assertPersona("u_admin", "root_admin")
+	assertPersona("u_subzone_owner", "zone_user")
+	assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM hosting_feature_lists WHERE id IN ('fl_root_disabled', 'fl_root_default')`, 2)
+	assertRowCount(t, ctx, pool, `SELECT COUNT(*) FROM hosting_acl_lists WHERE id = 'acl_standard_reseller'`, 1)
 }

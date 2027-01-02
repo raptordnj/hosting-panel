@@ -93,9 +93,10 @@ type handlers struct {
 }
 
 type loginRequest struct {
-	Email    string `json:"email"`
-	Password string `json:"password"`
-	TOTPCode string `json:"totp_code,omitempty"`
+	Identifier string `json:"identifier"`
+	Email      string `json:"email"`
+	Password   string `json:"password"`
+	TOTPCode   string `json:"totp_code,omitempty"`
 }
 
 type createTokenRequest struct {
@@ -116,17 +117,22 @@ func (h *handlers) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user, err := h.svc.AuthenticatePassword(r.Context(), req.Email, req.Password)
+	identifier := strings.TrimSpace(req.Identifier)
+	if identifier == "" {
+		identifier = strings.TrimSpace(req.Email)
+	}
+
+	user, err := h.svc.AuthenticateIdentifier(r.Context(), identifier, req.Password)
 	if err != nil {
 		if errors.Is(err, identity.ErrInvalidCredentials) {
 			_, _ = h.svc.RecordAudit(r.Context(), identity.RecordAuditInput{
-				ActorEmail:   strings.ToLower(strings.TrimSpace(req.Email)),
+				ActorEmail:   strings.ToLower(identifier),
 				Action:       "auth.login_failed",
 				ResourceType: "session",
 				IPAddress:    clientIP(r),
 				UserAgent:    r.UserAgent(),
 			})
-			httpkit.WriteProblem(w, http.StatusUnauthorized, "Unauthorized", "invalid email or password")
+			httpkit.WriteProblem(w, http.StatusUnauthorized, "Unauthorized", "invalid credentials")
 			return
 		}
 		httpkit.WriteProblem(w, http.StatusInternalServerError, "Internal Server Error", "authentication failed")
@@ -190,10 +196,29 @@ func (h *handlers) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		"user":       user,
+		"username":   user.Username,
+		"persona":    user.Persona,
 		"session_id": created.Session.ID,
 		"csrf_token": created.Session.CSRFToken,
 		"expires_at": created.Session.ExpiresAt,
 	})
+}
+
+func auditImpersonationFields(ctx context.Context) (impersonatorID, resellerID, accountID string) {
+	sess, ok := SessionFromContext(ctx)
+	if !ok {
+		return "", "", ""
+	}
+	if sess.ImpersonatorUserID != nil {
+		impersonatorID = *sess.ImpersonatorUserID
+	}
+	if sess.ImpersonatedResellerID != nil {
+		resellerID = *sess.ImpersonatedResellerID
+	}
+	if sess.ImpersonatedAccountID != nil {
+		accountID = *sess.ImpersonatedAccountID
+	}
+	return impersonatorID, resellerID, accountID
 }
 
 func (h *handlers) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -208,14 +233,18 @@ func (h *handlers) handleLogout(w http.ResponseWriter, r *http.Request) {
 			httpkit.WriteProblem(w, http.StatusInternalServerError, "Internal Server Error", "failed to revoke session")
 			return
 		}
+		impID, resID, acctID := auditImpersonationFields(r.Context())
 		_, _ = h.svc.RecordAudit(r.Context(), identity.RecordAuditInput{
-			ActorUserID:  principal.UserID,
-			ActorEmail:   principal.Email,
-			Action:       "auth.logout",
-			ResourceType: "session",
-			ResourceID:   sess.ID,
-			IPAddress:    clientIP(r),
-			UserAgent:    r.UserAgent(),
+			ActorUserID:        principal.UserID,
+			ActorEmail:         principal.Email,
+			ImpersonatorUserID: impID,
+			ResellerID:         resID,
+			AccountID:          acctID,
+			Action:             "auth.logout",
+			ResourceType:       "session",
+			ResourceID:         sess.ID,
+			IPAddress:          clientIP(r),
+			UserAgent:          r.UserAgent(),
 		})
 	}
 
@@ -250,6 +279,17 @@ func (h *handlers) handleSession(w http.ResponseWriter, r *http.Request) {
 		"email":       principal.Email,
 		"auth_method": string(method),
 	}
+	if user, hasUser := UserFromContext(r.Context()); hasUser {
+		if user.Username != "" {
+			resp["username"] = user.Username
+		}
+		if user.Persona != "" {
+			resp["persona"] = user.Persona
+		}
+		if user.OwnerResellerID != nil && *user.OwnerResellerID != "" {
+			resp["owner_reseller_id"] = *user.OwnerResellerID
+		}
+	}
 	if len(principal.TokenScopes) > 0 {
 		resp["token_scopes"] = principal.TokenScopes
 	}
@@ -257,6 +297,15 @@ func (h *handlers) handleSession(w http.ResponseWriter, r *http.Request) {
 		resp["session_id"] = sess.ID
 		resp["csrf_token"] = sess.CSRFToken
 		resp["expires_at"] = sess.ExpiresAt
+		if sess.ImpersonatorUserID != nil && *sess.ImpersonatorUserID != "" {
+			resp["impersonator_user_id"] = *sess.ImpersonatorUserID
+		}
+		if sess.ImpersonatedResellerID != nil && *sess.ImpersonatedResellerID != "" {
+			resp["impersonated_reseller_id"] = *sess.ImpersonatedResellerID
+		}
+		if sess.ImpersonatedAccountID != nil && *sess.ImpersonatedAccountID != "" {
+			resp["impersonated_account_id"] = *sess.ImpersonatedAccountID
+		}
 	}
 
 	httpkit.WriteJSON(w, http.StatusOK, resp)
@@ -328,14 +377,18 @@ func (h *handlers) handleTokens(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		impID, resID, acctID := auditImpersonationFields(r.Context())
 		_, _ = h.svc.RecordAudit(r.Context(), identity.RecordAuditInput{
-			ActorUserID:  principal.UserID,
-			ActorEmail:   principal.Email,
-			Action:       "auth.api_token.created",
-			ResourceType: "api_token",
-			ResourceID:   created.Token.ID,
-			IPAddress:    clientIP(r),
-			UserAgent:    r.UserAgent(),
+			ActorUserID:        principal.UserID,
+			ActorEmail:         principal.Email,
+			ImpersonatorUserID: impID,
+			ResellerID:         resID,
+			AccountID:          acctID,
+			Action:             "auth.api_token.created",
+			ResourceType:       "api_token",
+			ResourceID:         created.Token.ID,
+			IPAddress:          clientIP(r),
+			UserAgent:          r.UserAgent(),
 			Metadata: map[string]string{
 				"token_name": created.Token.Name,
 			},
@@ -390,14 +443,18 @@ func (h *handlers) handleTokenByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	impID, resID, acctID := auditImpersonationFields(r.Context())
 	_, _ = h.svc.RecordAudit(r.Context(), identity.RecordAuditInput{
-		ActorUserID:  principal.UserID,
-		ActorEmail:   principal.Email,
-		Action:       "auth.api_token.revoked",
-		ResourceType: "api_token",
-		ResourceID:   tokenID,
-		IPAddress:    clientIP(r),
-		UserAgent:    r.UserAgent(),
+		ActorUserID:        principal.UserID,
+		ActorEmail:         principal.Email,
+		ImpersonatorUserID: impID,
+		ResellerID:         resID,
+		AccountID:          acctID,
+		Action:             "auth.api_token.revoked",
+		ResourceType:       "api_token",
+		ResourceID:         tokenID,
+		IPAddress:          clientIP(r),
+		UserAgent:          r.UserAgent(),
 	})
 	w.WriteHeader(http.StatusNoContent)
 }

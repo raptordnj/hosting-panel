@@ -393,6 +393,9 @@ func (b baseOnlyRepository) CreateUser(ctx context.Context, user identity.User) 
 func (b baseOnlyRepository) GetUserByEmail(ctx context.Context, email string) (identity.User, error) {
 	return b.inner.GetUserByEmail(ctx, email)
 }
+func (b baseOnlyRepository) GetUserByUsername(ctx context.Context, username string) (identity.User, error) {
+	return b.inner.GetUserByUsername(ctx, username)
+}
 func (b baseOnlyRepository) GetUserByID(ctx context.Context, id string) (identity.User, error) {
 	return b.inner.GetUserByID(ctx, id)
 }
@@ -404,6 +407,9 @@ func (b baseOnlyRepository) GetSessionByHash(ctx context.Context, tokenHash stri
 }
 func (b baseOnlyRepository) RevokeSession(ctx context.Context, sessionID string, revokedAt time.Time) error {
 	return b.inner.RevokeSession(ctx, sessionID, revokedAt)
+}
+func (b baseOnlyRepository) RevokeUserSessions(ctx context.Context, userID string, revokedAt time.Time) error {
+	return b.inner.RevokeUserSessions(ctx, userID, revokedAt)
 }
 func (b baseOnlyRepository) CreateAPIToken(ctx context.Context, token identity.APIToken) error {
 	return b.inner.CreateAPIToken(ctx, token)
@@ -455,5 +461,174 @@ func TestRevokeUserAPITokenFailsClosedWithoutOwnershipStore(t *testing.T) {
 	// Token must remain active (fail closed).
 	if _, err := svc.ValidateAPIToken(ctx, tokA.RawToken); err != nil {
 		t.Fatalf("expected token A to remain valid after failed revocation, got %v", err)
+	}
+}
+
+func TestEndUserAuthenticatesByUsernameOnlyAndNestedImpersonationRejected(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2027, 1, 2, 12, 0, 0, 0, time.UTC)
+	repo := identity.NewMemoryRepository()
+	svc := identity.NewService(repo, identity.WithClock(func() time.Time { return now }))
+
+	rootUser, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:       "root@example.com",
+		Username:    "rootadm",
+		Persona:     identity.PersonaRootAdmin,
+		DisplayName: "Root Admin",
+		Password:    "root-secret-password",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(root): %v", err)
+	}
+
+	resellerUser, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:       "reseller@example.com",
+		Username:    "reseller1",
+		Persona:     identity.PersonaReseller,
+		DisplayName: "Reseller One",
+		Password:    "reseller-secret-password",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(reseller): %v", err)
+	}
+
+	resellerID := "res_1"
+	aliceUser, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:           "alice@alice.test",
+		Username:        "alice",
+		Persona:         identity.PersonaEndUser,
+		OwnerResellerID: &resellerID,
+		DisplayName:     "Alice Hosting",
+		Password:        "alice-secret-password",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(alice): %v", err)
+	}
+	if aliceUser.Username != "alice" || aliceUser.Persona != identity.PersonaEndUser || aliceUser.OwnerResellerID == nil || *aliceUser.OwnerResellerID != resellerID {
+		t.Fatalf("unexpected alice user fields: %+v", aliceUser)
+	}
+
+	// End user authenticates strictly by username (case-insensitive).
+	authedAlice, err := svc.AuthenticateIdentifier(ctx, "ALICE", "alice-secret-password")
+	if err != nil {
+		t.Fatalf("AuthenticateIdentifier(end_user by username): %v", err)
+	}
+	if authedAlice.ID != aliceUser.ID {
+		t.Fatalf("expected alice ID %s, got %s", aliceUser.ID, authedAlice.ID)
+	}
+
+	// End user login by internal email or duplicate contact_email MUST fail.
+	for _, rejectedID := range []string{"alice@alice.test", "shared-contact@agency.test"} {
+		if _, err := svc.AuthenticateIdentifier(ctx, rejectedID, "alice-secret-password"); !errors.Is(err, identity.ErrInvalidCredentials) {
+			t.Fatalf("expected ErrInvalidCredentials for end_user email %q, got %v", rejectedID, err)
+		}
+	}
+	if _, err := svc.AuthenticatePassword(ctx, "alice@alice.test", "alice-secret-password"); !errors.Is(err, identity.ErrInvalidCredentials) {
+		t.Fatalf("expected ErrInvalidCredentials for end_user AuthenticatePassword by email, got %v", err)
+	}
+
+	// Reseller authenticates by both email and username.
+	if u, err := svc.AuthenticateIdentifier(ctx, "reseller@example.com", "reseller-secret-password"); err != nil || u.ID != resellerUser.ID {
+		t.Fatalf("reseller auth by email failed: user=%+v err=%v", u, err)
+	}
+	if u, err := svc.AuthenticateIdentifier(ctx, "reseller1", "reseller-secret-password"); err != nil || u.ID != resellerUser.ID {
+		t.Fatalf("reseller auth by username failed: user=%+v err=%v", u, err)
+	}
+
+	// Root creates normal session, then impersonates alice.
+	rootSess, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: rootUser.ID})
+	if err != nil {
+		t.Fatalf("CreateSession(root): %v", err)
+	}
+
+	acctID := "acct_alice"
+	impSess, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+		CallerSession:          rootSess.Session,
+		ImpersonatorUserID:     rootUser.ID,
+		TargetUserID:           aliceUser.ID,
+		ImpersonatedResellerID: &resellerID,
+		ImpersonatedAccountID:  &acctID,
+		TTL:                    2 * time.Hour, // must be capped to 30m max
+		IPAddress:              "127.0.0.1",
+		UserAgent:              "whm-sso-test",
+	})
+	if err != nil {
+		t.Fatalf("CreateImpersonationSession(root -> alice): %v", err)
+	}
+	if gotTTL := impSess.Session.ExpiresAt.Sub(impSess.Session.CreatedAt); gotTTL > 30*time.Minute {
+		t.Fatalf("expected impersonation TTL <= 30m, got %v", gotTTL)
+	}
+
+	validated, err := svc.ValidateSession(ctx, impSess.RawToken)
+	if err != nil {
+		t.Fatalf("ValidateSession(impersonation): %v", err)
+	}
+	if validated.ImpersonatorUserID == nil || *validated.ImpersonatorUserID != rootUser.ID {
+		t.Fatalf("expected ImpersonatorUserID=%s, got %v", rootUser.ID, validated.ImpersonatorUserID)
+	}
+	if validated.ImpersonatedResellerID == nil || *validated.ImpersonatedResellerID != resellerID {
+		t.Fatalf("expected ImpersonatedResellerID=%s, got %v", resellerID, validated.ImpersonatedResellerID)
+	}
+	if validated.ImpersonatedAccountID == nil || *validated.ImpersonatedAccountID != acctID {
+		t.Fatalf("expected ImpersonatedAccountID=%s, got %v", acctID, validated.ImpersonatedAccountID)
+	}
+
+	// Nested impersonation from an already-impersonated session MUST fail with ErrForbidden.
+	if _, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+		CallerSession:      impSess.Session,
+		ImpersonatorUserID: aliceUser.ID,
+		TargetUserID:       resellerUser.ID,
+	}); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for nested impersonation, got %v", err)
+	}
+
+	// Impersonating a root_admin target MUST fail with ErrForbidden.
+	resSess, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: resellerUser.ID})
+	if err != nil {
+		t.Fatalf("CreateSession(reseller): %v", err)
+	}
+	if _, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+		CallerSession:      resSess.Session,
+		ImpersonatorUserID: resellerUser.ID,
+		TargetUserID:       rootUser.ID,
+	}); !errors.Is(err, identity.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden when targeting root_admin, got %v", err)
+	}
+
+	// RevokeUserSessions revokes all active sessions for alice while keeping root's session active.
+	aliceSess2, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: aliceUser.ID})
+	if err != nil {
+		t.Fatalf("CreateSession(alice 2): %v", err)
+	}
+	if err := svc.RevokeUserSessions(ctx, aliceUser.ID); err != nil {
+		t.Fatalf("RevokeUserSessions(alice): %v", err)
+	}
+	if _, err := svc.ValidateSession(ctx, impSess.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("expected alice impersonation session invalidated, got %v", err)
+	}
+	if _, err := svc.ValidateSession(ctx, aliceSess2.RawToken); !errors.Is(err, identity.ErrSessionInvalid) {
+		t.Fatalf("expected alice session 2 invalidated, got %v", err)
+	}
+	if _, err := svc.ValidateSession(ctx, rootSess.RawToken); err != nil {
+		t.Fatalf("expected root session to remain valid, got %v", err)
+	}
+
+	// Username validation rejects reserved OS/panel names, bad syntax, and missing end_user username.
+	for _, badUsername := range []string{"root", "admin", "www-data", "hoist", "1bad", "ab", "bad_name"} {
+		if _, err := svc.CreateUser(ctx, identity.CreateUserInput{
+			Email:    badUsername + "@bad.test",
+			Username: badUsername,
+			Persona:  identity.PersonaEndUser,
+			Password: "valid-password-123",
+		}); !errors.Is(err, identity.ErrInvalidInput) {
+			t.Fatalf("expected ErrInvalidInput for username %q, got %v", badUsername, err)
+		}
+	}
+	if _, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:    "nousername@bad.test",
+		Persona:  identity.PersonaEndUser,
+		Password: "valid-password-123",
+	}); !errors.Is(err, identity.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for end_user without username, got %v", err)
 	}
 }

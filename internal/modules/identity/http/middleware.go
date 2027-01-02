@@ -28,7 +28,24 @@ type ctxKey int
 const (
 	sessionCtxKey ctxKey = iota
 	authMethodCtxKey
+	userCtxKey
 )
+
+func withUser(ctx context.Context, user identity.User) context.Context {
+	return context.WithValue(ctx, userCtxKey, user.Clone())
+}
+
+// UserFromContext returns a defensive copy of the authenticated User attached by AuthMiddleware.
+func UserFromContext(ctx context.Context) (identity.User, bool) {
+	if ctx == nil {
+		return identity.User{}, false
+	}
+	user, ok := ctx.Value(userCtxKey).(identity.User)
+	if !ok {
+		return identity.User{}, false
+	}
+	return user.Clone(), true
+}
 
 func withSession(ctx context.Context, sess identity.Session) context.Context {
 	return context.WithValue(ctx, sessionCtxKey, sess.Clone())
@@ -91,6 +108,7 @@ func AuthMiddleware(svc identity.Service) func(http.Handler) http.Handler {
 					Email:       validated.User.Email,
 					TokenScopes: validated.Token.Scopes,
 				})
+				ctx = withUser(ctx, validated.User)
 				ctx = withAuthMethod(ctx, AuthMethodBearer)
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
@@ -120,6 +138,7 @@ func AuthMiddleware(svc identity.Service) func(http.Handler) http.Handler {
 				UserID: validated.User.ID,
 				Email:  validated.User.Email,
 			})
+			ctx = withUser(ctx, validated.User)
 			ctx = withSession(ctx, validated.Session)
 			ctx = withAuthMethod(ctx, AuthMethodSession)
 			next.ServeHTTP(w, r.WithContext(ctx))

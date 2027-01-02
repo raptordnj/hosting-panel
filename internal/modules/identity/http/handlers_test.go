@@ -587,3 +587,115 @@ func TestLoginEnforcesTwoFactorChallenge(t *testing.T) {
 		t.Fatalf("valid 2FA login expected 200, got %d body=%s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestLoginIdentifierAndSessionExposesPersonaAndImpersonation(t *testing.T) {
+	repo := identity.NewMemoryRepository()
+	svc := identity.NewService(repo)
+	ctx := context.Background()
+
+	rootUser, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:       "root@example.com",
+		Username:    "rootadm",
+		Persona:     identity.PersonaRootAdmin,
+		DisplayName: "Root",
+		Password:    "root-password-123",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(root): %v", err)
+	}
+	resID := "res_http_1"
+	acctID := "acct_http_1"
+	endUser, err := svc.CreateUser(ctx, identity.CreateUserInput{
+		Email:           "alice@alice.test",
+		Username:        "alice",
+		Persona:         identity.PersonaEndUser,
+		OwnerResellerID: &resID,
+		DisplayName:     "Alice",
+		Password:        "alice-password-123",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(alice): %v", err)
+	}
+
+	mux := http.NewServeMux()
+	identityhttp.RegisterRoutes(mux, svc)
+
+	// End user cannot log in via email.
+	emailBody, _ := json.Marshal(map[string]string{
+		"email":    "alice@alice.test",
+		"password": "alice-password-123",
+	})
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(emailBody))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	assertNoStoreHeaders(t, "POST /api/v1/auth/login end_user email rejected", rec.Result())
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for end_user email login, got %d", rec.Code)
+	}
+
+	// End user logs in via identifier (username).
+	idBody, _ := json.Marshal(map[string]string{
+		"identifier": "alice",
+		"password":   "alice-password-123",
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", bytes.NewReader(idBody))
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	assertNoStoreHeaders(t, "POST /api/v1/auth/login end_user identifier", rec.Result())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 for end_user identifier login, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var loginResp struct {
+		User struct {
+			ID       string `json:"id"`
+			Username string `json:"username"`
+			Persona  string `json:"persona"`
+		} `json:"user"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &loginResp); err != nil {
+		t.Fatalf("decode login response: %v", err)
+	}
+	if loginResp.User.ID != endUser.ID || loginResp.User.Username != "alice" || loginResp.User.Persona != "end_user" {
+		t.Fatalf("unexpected login user payload: %+v", loginResp.User)
+	}
+
+	// Impersonated session exposes username, persona, impersonator_user_id, impersonated_reseller_id, impersonated_account_id.
+	rootSess, err := svc.CreateSession(ctx, identity.CreateSessionInput{UserID: rootUser.ID})
+	if err != nil {
+		t.Fatalf("CreateSession(root): %v", err)
+	}
+	impSess, err := svc.CreateImpersonationSession(ctx, identity.CreateImpersonationSessionInput{
+		CallerSession:          rootSess.Session,
+		ImpersonatorUserID:     rootUser.ID,
+		TargetUserID:           endUser.ID,
+		ImpersonatedResellerID: &resID,
+		ImpersonatedAccountID:  &acctID,
+	})
+	if err != nil {
+		t.Fatalf("CreateImpersonationSession: %v", err)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", nil)
+	req.AddCookie(&http.Cookie{Name: identityhttp.SessionCookieName, Value: impSess.RawToken})
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	assertNoStoreHeaders(t, "GET /api/v1/auth/session impersonated", rec.Result())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on impersonated session, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var sessResp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &sessResp); err != nil {
+		t.Fatalf("decode session response: %v", err)
+	}
+	for k, want := range map[string]string{
+		"username":                 "alice",
+		"persona":                  "end_user",
+		"impersonator_user_id":     rootUser.ID,
+		"impersonated_reseller_id": resID,
+		"impersonated_account_id":  acctID,
+	} {
+		if got, _ := sessResp[k].(string); got != want {
+			t.Fatalf("session response[%q] = %q, want %q (full=%v)", k, got, want, sessResp)
+		}
+	}
+}

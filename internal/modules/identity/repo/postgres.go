@@ -40,6 +40,25 @@ func normalizeEmailKey(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
+func normalizeUsernameKey(username string) string {
+	return strings.ToLower(strings.TrimSpace(username))
+}
+
+func nullableString(s string) *string {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
+func nullableStringPtr(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	return nullableString(*s)
+}
+
 func mapPGError(err error) error {
 	if err == nil {
 		return nil
@@ -64,6 +83,12 @@ func mapPGError(err error) error {
 // CreateUser persists a new user into identity_users.
 func (r *PostgresRepository) CreateUser(ctx context.Context, user identity.User) error {
 	email := normalizeEmailKey(user.Email)
+	username := nullableString(normalizeUsernameKey(user.Username))
+	persona := user.Persona
+	if persona == "" {
+		persona = identity.PersonaZoneUser
+	}
+	ownerResellerID := nullableStringPtr(user.OwnerResellerID)
 	status := user.Status
 	if status == "" {
 		status = identity.UserStatusActive
@@ -78,12 +103,18 @@ func (r *PostgresRepository) CreateUser(ctx context.Context, user identity.User)
 	}
 
 	const q = `
-		INSERT INTO identity_users (id, email, password_hash, display_name, status, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO identity_users (
+			id, email, username, persona, owner_reseller_id,
+			password_hash, display_name, status, created_at, updated_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 	`
 	_, err := r.pool.Exec(ctx, q,
 		user.ID,
 		email,
+		username,
+		string(persona),
+		ownerResellerID,
 		user.PasswordHash,
 		user.DisplayName,
 		status,
@@ -93,17 +124,18 @@ func (r *PostgresRepository) CreateUser(ctx context.Context, user identity.User)
 	return mapPGError(err)
 }
 
-// GetUserByEmail fetches a user by case-insensitive normalized email from identity_users.
-func (r *PostgresRepository) GetUserByEmail(ctx context.Context, email string) (identity.User, error) {
-	const q = `
-		SELECT id, email, password_hash, display_name, status, created_at, updated_at
-		FROM identity_users
-		WHERE email = $1
-	`
-	var u identity.User
-	err := r.pool.QueryRow(ctx, q, normalizeEmailKey(email)).Scan(
+func scanUser(row pgx.Row) (identity.User, error) {
+	var (
+		u        identity.User
+		username *string
+		persona  string
+	)
+	err := row.Scan(
 		&u.ID,
 		&u.Email,
+		&username,
+		&persona,
+		&u.OwnerResellerID,
 		&u.PasswordHash,
 		&u.DisplayName,
 		&u.Status,
@@ -113,34 +145,47 @@ func (r *PostgresRepository) GetUserByEmail(ctx context.Context, email string) (
 	if err != nil {
 		return identity.User{}, mapPGError(err)
 	}
+	if username != nil {
+		u.Username = *username
+	}
+	u.Persona = identity.Persona(persona)
 	u.CreatedAt = u.CreatedAt.UTC()
 	u.UpdatedAt = u.UpdatedAt.UTC()
 	return u, nil
 }
 
+// GetUserByEmail fetches a user by case-insensitive normalized email from identity_users.
+func (r *PostgresRepository) GetUserByEmail(ctx context.Context, email string) (identity.User, error) {
+	const q = `
+		SELECT id, email, username, persona, owner_reseller_id, password_hash, display_name, status, created_at, updated_at
+		FROM identity_users
+		WHERE email = $1
+	`
+	return scanUser(r.pool.QueryRow(ctx, q, normalizeEmailKey(email)))
+}
+
+// GetUserByUsername fetches a user by case-insensitive username from identity_users.
+func (r *PostgresRepository) GetUserByUsername(ctx context.Context, username string) (identity.User, error) {
+	key := normalizeUsernameKey(username)
+	if key == "" {
+		return identity.User{}, identity.ErrNotFound
+	}
+	const q = `
+		SELECT id, email, username, persona, owner_reseller_id, password_hash, display_name, status, created_at, updated_at
+		FROM identity_users
+		WHERE LOWER(username) = $1
+	`
+	return scanUser(r.pool.QueryRow(ctx, q, key))
+}
+
 // GetUserByID fetches a user by ID from identity_users.
 func (r *PostgresRepository) GetUserByID(ctx context.Context, id string) (identity.User, error) {
 	const q = `
-		SELECT id, email, password_hash, display_name, status, created_at, updated_at
+		SELECT id, email, username, persona, owner_reseller_id, password_hash, display_name, status, created_at, updated_at
 		FROM identity_users
 		WHERE id = $1
 	`
-	var u identity.User
-	err := r.pool.QueryRow(ctx, q, id).Scan(
-		&u.ID,
-		&u.Email,
-		&u.PasswordHash,
-		&u.DisplayName,
-		&u.Status,
-		&u.CreatedAt,
-		&u.UpdatedAt,
-	)
-	if err != nil {
-		return identity.User{}, mapPGError(err)
-	}
-	u.CreatedAt = u.CreatedAt.UTC()
-	u.UpdatedAt = u.UpdatedAt.UTC()
-	return u, nil
+	return scanUser(r.pool.QueryRow(ctx, q, id))
 }
 
 // CreateSession persists a server-side session into identity_sessions.
@@ -156,8 +201,12 @@ func (r *PostgresRepository) CreateSession(ctx context.Context, session identity
 	}
 
 	const q = `
-		INSERT INTO identity_sessions (id, user_id, token_hash, csrf_token, ip_address, user_agent, expires_at, revoked_at, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO identity_sessions (
+			id, user_id, token_hash, csrf_token, ip_address, user_agent,
+			impersonator_user_id, impersonated_reseller_id, impersonated_account_id,
+			expires_at, revoked_at, created_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	`
 	_, err := r.pool.Exec(ctx, q,
 		session.ID,
@@ -166,6 +215,9 @@ func (r *PostgresRepository) CreateSession(ctx context.Context, session identity
 		session.CSRFToken,
 		session.IPAddress,
 		session.UserAgent,
+		nullableStringPtr(session.ImpersonatorUserID),
+		nullableStringPtr(session.ImpersonatedResellerID),
+		nullableStringPtr(session.ImpersonatedAccountID),
 		session.ExpiresAt.UTC(),
 		revokedAt,
 		createdAt,
@@ -176,7 +228,9 @@ func (r *PostgresRepository) CreateSession(ctx context.Context, session identity
 // GetSessionByHash looks up a session by its SHA-256 token hash in identity_sessions.
 func (r *PostgresRepository) GetSessionByHash(ctx context.Context, tokenHash string) (identity.Session, error) {
 	const q = `
-		SELECT id, user_id, token_hash, csrf_token, ip_address, user_agent, expires_at, revoked_at, created_at
+		SELECT id, user_id, token_hash, csrf_token, ip_address, user_agent,
+			impersonator_user_id, impersonated_reseller_id, impersonated_account_id,
+			expires_at, revoked_at, created_at
 		FROM identity_sessions
 		WHERE token_hash = $1
 	`
@@ -188,6 +242,9 @@ func (r *PostgresRepository) GetSessionByHash(ctx context.Context, tokenHash str
 		&s.CSRFToken,
 		&s.IPAddress,
 		&s.UserAgent,
+		&s.ImpersonatorUserID,
+		&s.ImpersonatedResellerID,
+		&s.ImpersonatedAccountID,
 		&s.ExpiresAt,
 		&s.RevokedAt,
 		&s.CreatedAt,
@@ -219,6 +276,17 @@ func (r *PostgresRepository) RevokeSession(ctx context.Context, sessionID string
 		return identity.ErrNotFound
 	}
 	return nil
+}
+
+// RevokeUserSessions revokes all active sessions belonging to userID.
+func (r *PostgresRepository) RevokeUserSessions(ctx context.Context, userID string, revokedAt time.Time) error {
+	const q = `
+		UPDATE identity_sessions
+		SET revoked_at = COALESCE(revoked_at, $2)
+		WHERE user_id = $1 AND revoked_at IS NULL
+	`
+	_, err := r.pool.Exec(ctx, q, userID, revokedAt.UTC())
+	return mapPGError(err)
 }
 
 // CreateAPIToken persists a scoped API token into identity_api_tokens.
@@ -381,13 +449,19 @@ func (r *PostgresRepository) InsertAuditLog(ctx context.Context, entry identity.
 	}
 
 	const q = `
-		INSERT INTO identity_audit_logs (id, actor_user_id, actor_email, action, resource_type, resource_id, metadata_json, ip_address, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO identity_audit_logs (
+			id, actor_user_id, actor_email, impersonator_user_id, reseller_id, account_id,
+			action, resource_type, resource_id, metadata_json, ip_address, created_at
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	`
 	_, err = r.pool.Exec(ctx, q,
 		entry.ID,
 		actorUserID,
 		entry.ActorEmail,
+		nullableString(entry.ImpersonatorUserID),
+		nullableString(entry.ResellerID),
+		nullableString(entry.AccountID),
 		entry.Action,
 		entry.ResourceType,
 		entry.ResourceID,
@@ -410,6 +484,21 @@ func (r *PostgresRepository) ListAuditLogs(ctx context.Context, filter identity.
 		args = append(args, filter.ActorUserID)
 		argN++
 	}
+	if filter.ImpersonatorUserID != "" {
+		where = append(where, fmt.Sprintf("impersonator_user_id = $%d", argN))
+		args = append(args, filter.ImpersonatorUserID)
+		argN++
+	}
+	if filter.ResellerID != "" {
+		where = append(where, fmt.Sprintf("reseller_id = $%d", argN))
+		args = append(args, filter.ResellerID)
+		argN++
+	}
+	if filter.AccountID != "" {
+		where = append(where, fmt.Sprintf("account_id = $%d", argN))
+		args = append(args, filter.AccountID)
+		argN++
+	}
 	if filter.Action != "" {
 		where = append(where, fmt.Sprintf("action = $%d", argN))
 		args = append(args, filter.Action)
@@ -422,7 +511,7 @@ func (r *PostgresRepository) ListAuditLogs(ctx context.Context, filter identity.
 	}
 
 	var sb strings.Builder
-	sb.WriteString(`SELECT id, actor_user_id, actor_email, action, resource_type, resource_id, metadata_json, ip_address, created_at FROM identity_audit_logs`)
+	sb.WriteString(`SELECT id, actor_user_id, actor_email, impersonator_user_id, reseller_id, account_id, action, resource_type, resource_id, metadata_json, ip_address, created_at FROM identity_audit_logs`)
 	if len(where) > 0 {
 		sb.WriteString(" WHERE ")
 		sb.WriteString(strings.Join(where, " AND "))
@@ -447,14 +536,20 @@ func (r *PostgresRepository) ListAuditLogs(ctx context.Context, filter identity.
 	out := make([]identity.AuditLog, 0)
 	for rows.Next() {
 		var (
-			entry       identity.AuditLog
-			actorUserID *string
-			metaBytes   []byte
+			entry              identity.AuditLog
+			actorUserID        *string
+			impersonatorUserID *string
+			resellerID         *string
+			accountID          *string
+			metaBytes          []byte
 		)
 		if err := rows.Scan(
 			&entry.ID,
 			&actorUserID,
 			&entry.ActorEmail,
+			&impersonatorUserID,
+			&resellerID,
+			&accountID,
 			&entry.Action,
 			&entry.ResourceType,
 			&entry.ResourceID,
@@ -466,6 +561,15 @@ func (r *PostgresRepository) ListAuditLogs(ctx context.Context, filter identity.
 		}
 		if actorUserID != nil {
 			entry.ActorUserID = *actorUserID
+		}
+		if impersonatorUserID != nil {
+			entry.ImpersonatorUserID = *impersonatorUserID
+		}
+		if resellerID != nil {
+			entry.ResellerID = *resellerID
+		}
+		if accountID != nil {
+			entry.AccountID = *accountID
 		}
 		entry.CreatedAt = entry.CreatedAt.UTC()
 		if len(metaBytes) > 0 {

@@ -11,11 +11,13 @@ import (
 type Repository interface {
 	CreateUser(ctx context.Context, user User) error
 	GetUserByEmail(ctx context.Context, email string) (User, error)
+	GetUserByUsername(ctx context.Context, username string) (User, error)
 	GetUserByID(ctx context.Context, id string) (User, error)
 
 	CreateSession(ctx context.Context, session Session) error
 	GetSessionByHash(ctx context.Context, tokenHash string) (Session, error)
 	RevokeSession(ctx context.Context, sessionID string, revokedAt time.Time) error
+	RevokeUserSessions(ctx context.Context, userID string, revokedAt time.Time) error
 
 	CreateAPIToken(ctx context.Context, token APIToken) error
 	GetAPITokenByHash(ctx context.Context, tokenHash string) (APIToken, error)
@@ -35,25 +37,27 @@ type APITokenStoreExt interface {
 // MemoryRepository is a thread-safe, defensive-copying in-memory Repository
 // implementation intended for unit and HTTP tests.
 type MemoryRepository struct {
-	mu            sync.RWMutex
-	usersByID     map[string]User
-	userIDByEmail map[string]string
-	sessionsByID  map[string]Session
-	sessionByHash map[string]string
-	tokensByID    map[string]APIToken
-	tokenByHash   map[string]string
-	auditLogs     []AuditLog
+	mu               sync.RWMutex
+	usersByID        map[string]User
+	userIDByEmail    map[string]string
+	userIDByUsername map[string]string
+	sessionsByID     map[string]Session
+	sessionByHash    map[string]string
+	tokensByID       map[string]APIToken
+	tokenByHash      map[string]string
+	auditLogs        []AuditLog
 }
 
 // NewMemoryRepository creates an initialized, empty MemoryRepository.
 func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
-		usersByID:     make(map[string]User),
-		userIDByEmail: make(map[string]string),
-		sessionsByID:  make(map[string]Session),
-		sessionByHash: make(map[string]string),
-		tokensByID:    make(map[string]APIToken),
-		tokenByHash:   make(map[string]string),
+		usersByID:        make(map[string]User),
+		userIDByEmail:    make(map[string]string),
+		userIDByUsername: make(map[string]string),
+		sessionsByID:     make(map[string]Session),
+		sessionByHash:    make(map[string]string),
+		tokensByID:       make(map[string]APIToken),
+		tokenByHash:      make(map[string]string),
 	}
 }
 
@@ -61,22 +65,39 @@ func normalizeEmailKey(email string) string {
 	return strings.ToLower(strings.TrimSpace(email))
 }
 
+func normalizeUsernameKey(username string) string {
+	return strings.ToLower(strings.TrimSpace(username))
+}
+
 func (m *MemoryRepository) CreateUser(_ context.Context, user User) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	emailKey := normalizeEmailKey(user.Email)
+	usernameKey := normalizeUsernameKey(user.Username)
 	if _, exists := m.usersByID[user.ID]; exists {
 		return ErrAlreadyExists
 	}
 	if _, exists := m.userIDByEmail[emailKey]; exists {
 		return ErrAlreadyExists
 	}
+	if usernameKey != "" {
+		if _, exists := m.userIDByUsername[usernameKey]; exists {
+			return ErrAlreadyExists
+		}
+	}
 
 	stored := user.Clone()
 	stored.Email = emailKey
+	stored.Username = usernameKey
+	if stored.Persona == "" {
+		stored.Persona = PersonaZoneUser
+	}
 	m.usersByID[stored.ID] = stored
 	m.userIDByEmail[emailKey] = stored.ID
+	if usernameKey != "" {
+		m.userIDByUsername[usernameKey] = stored.ID
+	}
 	return nil
 }
 
@@ -85,6 +106,25 @@ func (m *MemoryRepository) GetUserByEmail(_ context.Context, email string) (User
 	defer m.mu.RUnlock()
 
 	id, ok := m.userIDByEmail[normalizeEmailKey(email)]
+	if !ok {
+		return User{}, ErrNotFound
+	}
+	user, ok := m.usersByID[id]
+	if !ok {
+		return User{}, ErrNotFound
+	}
+	return user.Clone(), nil
+}
+
+func (m *MemoryRepository) GetUserByUsername(_ context.Context, username string) (User, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	key := normalizeUsernameKey(username)
+	if key == "" {
+		return User{}, ErrNotFound
+	}
+	id, ok := m.userIDByUsername[key]
 	if !ok {
 		return User{}, ErrNotFound
 	}
@@ -150,6 +190,21 @@ func (m *MemoryRepository) RevokeSession(_ context.Context, sessionID string, re
 		ts := revokedAt.UTC()
 		sess.RevokedAt = &ts
 		m.sessionsByID[sessionID] = sess
+	}
+	return nil
+}
+
+func (m *MemoryRepository) RevokeUserSessions(_ context.Context, userID string, revokedAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	ts := revokedAt.UTC()
+	for id, sess := range m.sessionsByID {
+		if sess.UserID == userID && sess.RevokedAt == nil {
+			t := ts
+			sess.RevokedAt = &t
+			m.sessionsByID[id] = sess
+		}
 	}
 	return nil
 }
@@ -243,6 +298,15 @@ func (m *MemoryRepository) ListAuditLogs(_ context.Context, filter AuditLogFilte
 	for i := len(m.auditLogs) - 1; i >= 0; i-- {
 		entry := m.auditLogs[i]
 		if filter.ActorUserID != "" && entry.ActorUserID != filter.ActorUserID {
+			continue
+		}
+		if filter.ImpersonatorUserID != "" && entry.ImpersonatorUserID != filter.ImpersonatorUserID {
+			continue
+		}
+		if filter.ResellerID != "" && entry.ResellerID != filter.ResellerID {
+			continue
+		}
+		if filter.AccountID != "" && entry.AccountID != filter.AccountID {
 			continue
 		}
 		if filter.Action != "" && entry.Action != filter.Action {

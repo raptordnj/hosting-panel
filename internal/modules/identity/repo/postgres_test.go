@@ -37,7 +37,11 @@ func startEphemeralPostgres(t *testing.T) *pgxpool.Pool {
 	_ = ln.Close()
 
 	dataDir := filepath.Join(t.TempDir(), "pgdata")
-	sockDir := t.TempDir()
+	sockDir, err := os.MkdirTemp("/tmp", "hp-pg-*")
+	if err != nil {
+		t.Fatalf("create short socket dir: %v", err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
 	logFile := filepath.Join(t.TempDir(), "postgres.log")
 
 	initCmd := exec.Command("initdb", "-D", dataDir, "--no-sync", "-A", "trust", "-U", "postgres")
@@ -380,6 +384,112 @@ func TestIdentityPostgresRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("PersonaUsernameImpersonationAndAuditColumns", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		resID := "res_pg_1"
+		acctID := "acct_pg_1"
+
+		eu := identity.User{
+			ID:              "usr-eu-1",
+			Email:           "charlie@charlie.test",
+			Username:        "charlie",
+			Persona:         identity.PersonaEndUser,
+			OwnerResellerID: &resID,
+			DisplayName:     "Charlie",
+			PasswordHash:    "$argon2id$v=19$m=65536,t=3,p=1$salt$hash",
+			Status:          identity.UserStatusActive,
+			CreatedAt:       now,
+			UpdatedAt:       now,
+		}
+		if err := repo.CreateUser(ctx, eu); err != nil {
+			t.Fatalf("CreateUser(eu): %v", err)
+		}
+
+		// Case-insensitive username lookup.
+		got, err := repo.GetUserByUsername(ctx, "CHARLIE")
+		if err != nil {
+			t.Fatalf("GetUserByUsername: %v", err)
+		}
+		if got.ID != eu.ID || got.Username != "charlie" || got.Persona != identity.PersonaEndUser || got.OwnerResellerID == nil || *got.OwnerResellerID != resID {
+			t.Fatalf("unexpected GetUserByUsername result: %+v", got)
+		}
+
+		// Duplicate username (case-insensitive) -> ErrAlreadyExists.
+		dupUser := eu
+		dupUser.ID = "usr-eu-dup"
+		dupUser.Email = "charlie2@charlie.test"
+		dupUser.Username = "ChArLiE"
+		if err := repo.CreateUser(ctx, dupUser); !errors.Is(err, identity.ErrAlreadyExists) {
+			t.Fatalf("expected ErrAlreadyExists on duplicate username, got %v", err)
+		}
+
+		// Impersonation session columns round-trip and RevokeUserSessions works.
+		impBy := "usr-1"
+		impSess := identity.Session{
+			ID:                     "sess-imp-1",
+			UserID:                 eu.ID,
+			TokenHash:              "sha256-imp-hash-1",
+			CSRFToken:              "csrf-imp-1",
+			ImpersonatorUserID:     &impBy,
+			ImpersonatedResellerID: &resID,
+			ImpersonatedAccountID:  &acctID,
+			ExpiresAt:              now.Add(30 * time.Minute),
+			CreatedAt:              now,
+		}
+		if err := repo.CreateSession(ctx, impSess); err != nil {
+			t.Fatalf("CreateSession(impersonated): %v", err)
+		}
+		gotSess, err := repo.GetSessionByHash(ctx, impSess.TokenHash)
+		if err != nil {
+			t.Fatalf("GetSessionByHash(impersonated): %v", err)
+		}
+		if gotSess.ImpersonatorUserID == nil || *gotSess.ImpersonatorUserID != impBy ||
+			gotSess.ImpersonatedResellerID == nil || *gotSess.ImpersonatedResellerID != resID ||
+			gotSess.ImpersonatedAccountID == nil || *gotSess.ImpersonatedAccountID != acctID {
+			t.Fatalf("unexpected impersonated session round-trip: %+v", gotSess)
+		}
+
+		if err := repo.RevokeUserSessions(ctx, eu.ID, now.Add(5*time.Minute)); err != nil {
+			t.Fatalf("RevokeUserSessions: %v", err)
+		}
+		gotSessAfter, err := repo.GetSessionByHash(ctx, impSess.TokenHash)
+		if err != nil {
+			t.Fatalf("GetSessionByHash after RevokeUserSessions: %v", err)
+		}
+		if gotSessAfter.RevokedAt == nil {
+			t.Fatal("expected RevokedAt to be set by RevokeUserSessions")
+		}
+
+		// Audit columns impersonator_user_id, reseller_id, account_id round-trip and filter.
+		impAudit := identity.AuditLog{
+			ID:                 "aud-imp-1",
+			ActorUserID:        eu.ID,
+			ActorEmail:         eu.Email,
+			ImpersonatorUserID: impBy,
+			ResellerID:         resID,
+			AccountID:          acctID,
+			Action:             "hosting.domain.created",
+			ResourceType:       "hosting_domain",
+			ResourceID:         "dom-1",
+			CreatedAt:          now.Add(10 * time.Second),
+		}
+		if err := repo.InsertAuditLog(ctx, impAudit); err != nil {
+			t.Fatalf("InsertAuditLog(imp): %v", err)
+		}
+		listed, err := repo.ListAuditLogs(ctx, identity.AuditLogFilter{
+			ImpersonatorUserID: impBy,
+			ResellerID:         resID,
+			AccountID:          acctID,
+			Limit:              5,
+		})
+		if err != nil {
+			t.Fatalf("ListAuditLogs(imp filter): %v", err)
+		}
+		if len(listed) != 1 || listed[0].ID != impAudit.ID || listed[0].ImpersonatorUserID != impBy || listed[0].ResellerID != resID || listed[0].AccountID != acctID {
+			t.Fatalf("unexpected impersonated audit logs: %+v", listed)
+		}
+	})
+
 	t.Run("NoCrossModuleSQLReferences", func(t *testing.T) {
 		src, err := os.ReadFile("postgres.go")
 		if err != nil {
@@ -388,7 +498,7 @@ func TestIdentityPostgresRepository(t *testing.T) {
 		text := string(src)
 		forbidden := []string{
 			"tenancy_", "nodes_", "runtimes_", "apps_",
-			"deployments_", "orchestrator_", "telemetry_", " JOIN ",
+			"deployments_", "orchestrator_", "telemetry_", "hosting_", " JOIN ",
 		}
 		for _, tok := range forbidden {
 			if strings.Contains(text, tok) {

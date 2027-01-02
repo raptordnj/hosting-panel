@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -24,14 +25,59 @@ const (
 	apiTokenPrefixString = "hp_"
 )
 
+var (
+	usernamePattern   = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+	reservedUsernames = map[string]struct{}{
+		"root":          {},
+		"admin":         {},
+		"daemon":        {},
+		"bin":           {},
+		"sys":           {},
+		"sync":          {},
+		"www-data":      {},
+		"nginx":         {},
+		"postgres":      {},
+		"mysql":         {},
+		"mariadb":       {},
+		"valkey":        {},
+		"redis":         {},
+		"docker":        {},
+		"ubuntu":        {},
+		"debian":        {},
+		"hosting-panel": {},
+		"hoist":         {},
+		"nobody":        {},
+		"sshd":          {},
+		"mail":          {},
+		"ftp":           {},
+		"test":          {},
+	}
+)
+
+// ValidateUsername normalizes and validates a hosting/identity username against
+// POSIX-safe format and reserved OS/panel account names.
+func ValidateUsername(raw string) (string, error) {
+	u := strings.ToLower(strings.TrimSpace(raw))
+	if !usernamePattern.MatchString(u) {
+		return "", fmt.Errorf("%w: invalid username %q", ErrInvalidInput, raw)
+	}
+	if _, reserved := reservedUsernames[u]; reserved {
+		return "", fmt.Errorf("%w: username %q is reserved", ErrInvalidInput, u)
+	}
+	return u, nil
+}
+
 // Service defines the public contract of the identity module.
 type Service interface {
 	CreateUser(ctx context.Context, input CreateUserInput) (User, error)
 	AuthenticatePassword(ctx context.Context, email, password string) (User, error)
+	AuthenticateIdentifier(ctx context.Context, identifier, password string) (User, error)
 
 	CreateSession(ctx context.Context, input CreateSessionInput) (CreatedSession, error)
+	CreateImpersonationSession(ctx context.Context, input CreateImpersonationSessionInput) (CreatedSession, error)
 	ValidateSession(ctx context.Context, rawToken string) (ValidatedSession, error)
 	RevokeSession(ctx context.Context, sessionID string) error
+	RevokeUserSessions(ctx context.Context, userID string) error
 
 	CreateAPIToken(ctx context.Context, input CreateAPITokenInput) (CreatedAPIToken, error)
 	ValidateAPIToken(ctx context.Context, rawToken string) (ValidatedAPIToken, error)
@@ -103,6 +149,32 @@ func (s *service) CreateUser(ctx context.Context, input CreateUserInput) (User, 
 		return User{}, fmt.Errorf("%w: password is required", ErrInvalidInput)
 	}
 
+	persona := input.Persona
+	if persona == "" {
+		persona = PersonaZoneUser
+	}
+	if !persona.IsValid() {
+		return User{}, fmt.Errorf("%w: invalid persona %q", ErrInvalidInput, persona)
+	}
+
+	var username string
+	if strings.TrimSpace(input.Username) != "" {
+		username, err = ValidateUsername(input.Username)
+		if err != nil {
+			return User{}, err
+		}
+	} else if persona == PersonaEndUser || persona == PersonaReseller {
+		return User{}, fmt.Errorf("%w: username is required for persona %s", ErrInvalidInput, persona)
+	}
+
+	var ownerResellerID *string
+	if input.OwnerResellerID != nil {
+		trimmed := strings.TrimSpace(*input.OwnerResellerID)
+		if trimmed != "" {
+			ownerResellerID = &trimmed
+		}
+	}
+
 	hash, err := platformcrypto.HashPassword(input.Password)
 	if err != nil {
 		return User{}, fmt.Errorf("identity: hash password: %w", err)
@@ -115,13 +187,16 @@ func (s *service) CreateUser(ctx context.Context, input CreateUserInput) (User, 
 
 	now := s.now().UTC()
 	user := User{
-		ID:           id,
-		Email:        email,
-		DisplayName:  strings.TrimSpace(input.DisplayName),
-		PasswordHash: hash,
-		Status:       UserStatusActive,
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		ID:              id,
+		Email:           email,
+		Username:        username,
+		Persona:         persona,
+		OwnerResellerID: ownerResellerID,
+		DisplayName:     strings.TrimSpace(input.DisplayName),
+		PasswordHash:    hash,
+		Status:          UserStatusActive,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 	if err := s.repo.CreateUser(ctx, user); err != nil {
 		return User{}, err
@@ -134,14 +209,45 @@ func (s *service) AuthenticatePassword(ctx context.Context, email, password stri
 	if err != nil || password == "" {
 		return User{}, ErrInvalidCredentials
 	}
+	return s.AuthenticateIdentifier(ctx, normalized, password)
+}
 
-	user, err := s.repo.GetUserByEmail(ctx, normalized)
-	if err != nil {
-		if errors.Is(err, ErrNotFound) {
+func (s *service) AuthenticateIdentifier(ctx context.Context, identifier, password string) (User, error) {
+	id := strings.ToLower(strings.TrimSpace(identifier))
+	if id == "" || password == "" {
+		return User{}, ErrInvalidCredentials
+	}
+
+	var (
+		user User
+		err  error
+	)
+	if strings.Contains(id, "@") {
+		normalizedEmail, verr := validateEmail(id)
+		if verr != nil {
 			return User{}, ErrInvalidCredentials
 		}
-		return User{}, err
+		user, err = s.repo.GetUserByEmail(ctx, normalizedEmail)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return User{}, ErrInvalidCredentials
+			}
+			return User{}, err
+		}
+		// End users MUST authenticate strictly by username (cPanel login semantics).
+		if user.Persona == PersonaEndUser {
+			return User{}, ErrInvalidCredentials
+		}
+	} else {
+		user, err = s.repo.GetUserByUsername(ctx, id)
+		if err != nil {
+			if errors.Is(err, ErrNotFound) {
+				return User{}, ErrInvalidCredentials
+			}
+			return User{}, err
+		}
 	}
+
 	if !user.IsActive() {
 		return User{}, ErrInvalidCredentials
 	}
@@ -207,6 +313,106 @@ func (s *service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	}, nil
 }
 
+// CreateImpersonationSession creates a short-lived (capped at 30m), non-chainable,
+// audited SSO impersonation session. Rejects nested impersonation and root_admin targets
+// with ErrForbidden.
+func (s *service) CreateImpersonationSession(ctx context.Context, input CreateImpersonationSessionInput) (CreatedSession, error) {
+	if input.CallerSession.ImpersonatorUserID != nil && strings.TrimSpace(*input.CallerSession.ImpersonatorUserID) != "" {
+		return CreatedSession{}, fmt.Errorf("%w: nested impersonation is forbidden", ErrForbidden)
+	}
+
+	impersonatorID := strings.TrimSpace(input.ImpersonatorUserID)
+	if impersonatorID == "" {
+		impersonatorID = strings.TrimSpace(input.CallerSession.UserID)
+	}
+	if impersonatorID == "" {
+		return CreatedSession{}, fmt.Errorf("%w: impersonator_user_id is required", ErrInvalidInput)
+	}
+	if input.CallerSession.UserID != "" && input.CallerSession.UserID != impersonatorID {
+		return CreatedSession{}, fmt.Errorf("%w: caller session does not match impersonator", ErrForbidden)
+	}
+
+	targetUserID := strings.TrimSpace(input.TargetUserID)
+	if targetUserID == "" {
+		return CreatedSession{}, fmt.Errorf("%w: target_user_id is required", ErrInvalidInput)
+	}
+	if input.TTL < 0 {
+		return CreatedSession{}, fmt.Errorf("%w: ttl must not be negative", ErrInvalidInput)
+	}
+
+	impersonator, err := s.repo.GetUserByID(ctx, impersonatorID)
+	if err != nil {
+		return CreatedSession{}, err
+	}
+	if !impersonator.IsActive() {
+		return CreatedSession{}, ErrForbidden
+	}
+
+	target, err := s.repo.GetUserByID(ctx, targetUserID)
+	if err != nil {
+		return CreatedSession{}, err
+	}
+	if !target.IsActive() {
+		return CreatedSession{}, ErrForbidden
+	}
+	if target.Persona == PersonaRootAdmin {
+		return CreatedSession{}, fmt.Errorf("%w: root_admin accounts cannot be impersonated", ErrForbidden)
+	}
+
+	ttl := input.TTL
+	if ttl == 0 || ttl > MaxImpersonationTTL {
+		ttl = MaxImpersonationTTL
+	}
+
+	id, err := newUUID()
+	if err != nil {
+		return CreatedSession{}, fmt.Errorf("identity: generate session id: %w", err)
+	}
+	rawToken, err := generateRandomToken(randomTokenBytes)
+	if err != nil {
+		return CreatedSession{}, fmt.Errorf("identity: generate session token: %w", err)
+	}
+	csrfToken, err := generateRandomToken(randomTokenBytes)
+	if err != nil {
+		return CreatedSession{}, fmt.Errorf("identity: generate csrf token: %w", err)
+	}
+
+	var resID, acctID *string
+	if input.ImpersonatedResellerID != nil {
+		if v := strings.TrimSpace(*input.ImpersonatedResellerID); v != "" {
+			resID = &v
+		}
+	}
+	if input.ImpersonatedAccountID != nil {
+		if v := strings.TrimSpace(*input.ImpersonatedAccountID); v != "" {
+			acctID = &v
+		}
+	}
+
+	now := s.now().UTC()
+	impIDCopy := impersonator.ID
+	sess := Session{
+		ID:                     id,
+		UserID:                 target.ID,
+		TokenHash:              HashToken(rawToken),
+		CSRFToken:              csrfToken,
+		UserAgent:              strings.TrimSpace(input.UserAgent),
+		IPAddress:              strings.TrimSpace(input.IPAddress),
+		ImpersonatorUserID:     &impIDCopy,
+		ImpersonatedResellerID: resID,
+		ImpersonatedAccountID:  acctID,
+		ExpiresAt:              now.Add(ttl),
+		CreatedAt:              now,
+	}
+	if err := s.repo.CreateSession(ctx, sess); err != nil {
+		return CreatedSession{}, err
+	}
+	return CreatedSession{
+		Session:  sess.Clone(),
+		RawToken: rawToken,
+	}, nil
+}
+
 func (s *service) ValidateSession(ctx context.Context, rawToken string) (ValidatedSession, error) {
 	if rawToken == "" {
 		return ValidatedSession{}, ErrSessionInvalid
@@ -234,9 +440,13 @@ func (s *service) ValidateSession(ctx context.Context, rawToken string) (Validat
 		return ValidatedSession{}, ErrSessionInvalid
 	}
 
+	clonedSess := sess.Clone()
 	return ValidatedSession{
-		Session: sess.Clone(),
-		User:    user.Clone(),
+		Session:                clonedSess,
+		User:                   user.Clone(),
+		ImpersonatorUserID:     cloneStringPtr(clonedSess.ImpersonatorUserID),
+		ImpersonatedResellerID: cloneStringPtr(clonedSess.ImpersonatedResellerID),
+		ImpersonatedAccountID:  cloneStringPtr(clonedSess.ImpersonatedAccountID),
 	}, nil
 }
 
@@ -245,6 +455,13 @@ func (s *service) RevokeSession(ctx context.Context, sessionID string) error {
 		return fmt.Errorf("%w: session_id is required", ErrInvalidInput)
 	}
 	return s.repo.RevokeSession(ctx, sessionID, s.now().UTC())
+}
+
+func (s *service) RevokeUserSessions(ctx context.Context, userID string) error {
+	if strings.TrimSpace(userID) == "" {
+		return fmt.Errorf("%w: user_id is required", ErrInvalidInput)
+	}
+	return s.repo.RevokeUserSessions(ctx, userID, s.now().UTC())
 }
 
 func (s *service) CreateAPIToken(ctx context.Context, input CreateAPITokenInput) (CreatedAPIToken, error) {
@@ -403,16 +620,19 @@ func (s *service) RecordAudit(ctx context.Context, input RecordAuditInput) (Audi
 	}
 
 	entry := AuditLog{
-		ID:           id,
-		ActorUserID:  strings.TrimSpace(input.ActorUserID),
-		ActorEmail:   strings.TrimSpace(input.ActorEmail),
-		Action:       action,
-		ResourceType: strings.TrimSpace(input.ResourceType),
-		ResourceID:   strings.TrimSpace(input.ResourceID),
-		IPAddress:    strings.TrimSpace(input.IPAddress),
-		UserAgent:    strings.TrimSpace(input.UserAgent),
-		Metadata:     cloneStringMap(input.Metadata),
-		CreatedAt:    s.now().UTC(),
+		ID:                 id,
+		ActorUserID:        strings.TrimSpace(input.ActorUserID),
+		ActorEmail:         strings.TrimSpace(input.ActorEmail),
+		ImpersonatorUserID: strings.TrimSpace(input.ImpersonatorUserID),
+		ResellerID:         strings.TrimSpace(input.ResellerID),
+		AccountID:          strings.TrimSpace(input.AccountID),
+		Action:             action,
+		ResourceType:       strings.TrimSpace(input.ResourceType),
+		ResourceID:         strings.TrimSpace(input.ResourceID),
+		IPAddress:          strings.TrimSpace(input.IPAddress),
+		UserAgent:          strings.TrimSpace(input.UserAgent),
+		Metadata:           cloneStringMap(input.Metadata),
+		CreatedAt:          s.now().UTC(),
 	}
 	if err := s.repo.InsertAuditLog(ctx, entry); err != nil {
 		return AuditLog{}, err
