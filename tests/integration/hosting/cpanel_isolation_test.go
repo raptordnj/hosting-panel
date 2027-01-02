@@ -925,8 +925,13 @@ func TestCPanelResellerMultiReplicaAdversarialIsolation(t *testing.T) {
 		ValkeyHost:    "127.0.0.1",
 		ValkeyPort:    tenantValkeyPort,
 	}
-	mgr.ValkeyAdminUser = tenantValkeyAdmin
-	mgr.ValkeyAdminPassword = tenantValkeyPass
+	// Write the tenant Valkey admin password to a 0600 file and leave mgr.ValkeyAdminUser at
+	// NewManager's production default ("hoist_admin") to verify end-to-end default ACL auth.
+	valkeyAdminPassFile := filepath.Join(agentTmp, "valkey-tenant-admin.pass")
+	if err := os.WriteFile(valkeyAdminPassFile, []byte(tenantValkeyPass+"\n"), 0o600); err != nil {
+		t.Fatalf("write valkey admin pass file: %v", err)
+	}
+	mgr.ValkeyAdminPasswordFile = valkeyAdminPassFile
 
 	var (
 		bwMu        sync.Mutex

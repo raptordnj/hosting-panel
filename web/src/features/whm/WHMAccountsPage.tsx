@@ -23,6 +23,7 @@ import {
   useToast,
 } from '../../components/ui';
 import {
+  completeSSOTransition,
   hostingApi,
   hostingQueryKeys,
   type Account,
@@ -170,16 +171,7 @@ export function WHMAccountsPage({ onNavigatePath }: WHMAccountsPageProps) {
     mutationFn: (id: string) => hostingApi.whm.ssoIntoAccount(id),
     invalidateKeys: [],
     onSuccess: async (res) => {
-      await queryClient.cancelQueries({ queryKey: hostingQueryKeys.all });
-      const target = res.redirect_url || '/cpanel';
-      if (onNavigatePath) {
-        onNavigatePath(target);
-      } else {
-        window.history.pushState(null, '', target);
-        window.dispatchEvent(new PopStateEvent('popstate'));
-      }
-      await queryClient.refetchQueries({ queryKey: queryKeys.auth.session });
-      queryClient.removeQueries({ queryKey: hostingQueryKeys.all, type: 'inactive' });
+      await completeSSOTransition(queryClient, res.redirect_url || '/cpanel', onNavigatePath);
     },
   });
 

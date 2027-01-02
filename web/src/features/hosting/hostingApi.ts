@@ -1,4 +1,6 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { apiRequest, clearCsrfToken, setCsrfToken } from '../../lib/api';
+import { queryKeys } from '../../lib/queryClient';
 import type { ItemsResponse, Persona, User } from '../../lib/types';
 
 // ============================================================================
@@ -1220,3 +1222,28 @@ export const hostingApi = {
     },
   },
 };
+
+/**
+ * Transitions the UI across a persona/SSO boundary without triggering stale-cookie 403s
+ * on still-mounted components OR serving pre-SSO cached portal data within staleTime:
+ *  1. Cancels in-flight hosting queries and purges inactive cached hosting queries BEFORE navigating
+ *     so returning to a previously visited portal always fetches fresh server state.
+ *  2. Navigates to the new persona's target path (unmounting the old persona component).
+ *  3. Refetches `/api/v1/auth/session` and purges the newly-inactive old persona queries.
+ */
+export async function completeSSOTransition(
+  queryClient: QueryClient,
+  targetPath: string,
+  onNavigatePath?: (path: string) => void,
+): Promise<void> {
+  await queryClient.cancelQueries({ queryKey: hostingQueryKeys.all });
+  queryClient.removeQueries({ queryKey: hostingQueryKeys.all, type: 'inactive' });
+  if (onNavigatePath) {
+    onNavigatePath(targetPath);
+  } else {
+    window.history.pushState(null, '', targetPath);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  }
+  await queryClient.refetchQueries({ queryKey: queryKeys.auth.session });
+  queryClient.removeQueries({ queryKey: hostingQueryKeys.all, type: 'inactive' });
+}

@@ -1,12 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeftCircle, ShieldAlert } from 'lucide-react';
-import { queryKeys, useApiMutation } from '../../lib/queryClient';
+import { useApiMutation } from '../../lib/queryClient';
 import type { SessionResponse } from '../../lib/types';
 import { Button } from '../../components/ui';
 import {
+  completeSSOTransition,
   getSSOReturnTarget,
   hostingApi,
-  hostingQueryKeys,
 } from './hostingApi';
 
 export interface ImpersonationBannerProps {
@@ -21,16 +21,7 @@ export function ImpersonationBanner({ session, onNavigatePath }: ImpersonationBa
     mutationFn: () => hostingApi.sso.exit(),
     invalidateKeys: [],
     onSuccess: async (res) => {
-      await queryClient.cancelQueries({ queryKey: hostingQueryKeys.all });
-      const target = res.redirect_url || '/whm';
-      if (onNavigatePath) {
-        onNavigatePath(target);
-      } else {
-        window.history.pushState(null, '', target);
-        window.dispatchEvent(new PopStateEvent('popstate'));
-      }
-      await queryClient.refetchQueries({ queryKey: queryKeys.auth.session });
-      queryClient.removeQueries({ queryKey: hostingQueryKeys.all, type: 'inactive' });
+      await completeSSOTransition(queryClient, res.redirect_url || '/whm', onNavigatePath);
     },
   });
 

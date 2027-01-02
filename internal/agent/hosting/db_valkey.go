@@ -19,6 +19,9 @@ const (
 	DefaultTenantValkeyHost = "127.0.0.1"
 	// DefaultTenantValkeyPort is the dedicated tenant Valkey port (strictly separate from 16379/16380).
 	DefaultTenantValkeyPort int32 = 6379
+	// DefaultValkeyAdminUser is the dedicated admin ACL user provisioned by install.sh
+	// on tenant Valkey (:6379) after disabling the anonymous `default` user.
+	DefaultValkeyAdminUser = "hoist_admin"
 	// DefaultValkeyAdminPasswordFile is the root-only credential file for the tenant Valkey admin ACL user.
 	DefaultValkeyAdminPasswordFile = "/etc/hosting-panel/valkey-tenant-admin.pass"
 
@@ -985,9 +988,9 @@ func (m *Manager) valkeyCLIArgsAndEnv(host string, port int32, adminPass string)
 	if adminPass != "" {
 		args = append(args, "--no-auth-warning")
 		env = append(env, "REDISCLI_AUTH="+adminPass)
-	}
-	if strings.TrimSpace(m.ValkeyAdminUser) != "" {
-		args = append(args, "--user", strings.TrimSpace(m.ValkeyAdminUser))
+		if user := strings.TrimSpace(m.ValkeyAdminUser); user != "" {
+			args = append(args, "--user", user)
+		}
 	}
 	args = append(args, "-h", host, "-p", strconv.Itoa(int(port)))
 	return args, env

@@ -57,7 +57,7 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   echo "  Stop/disable & remove units: ${UNITS[*]}"
   echo "  Remove hosting cgroup slices: hoist-hosting.slice, hoist-reseller-*.slice, hoist-user-*.slice"
   echo "  Remove nftables isolation table & rules: inet hoist_user_isolation (/etc/nftables.d/hoist-user-isolation.nft)"
-  echo "  Remove tenant Valkey admin credential: /etc/hosting-panel/valkey-tenant-admin.pass"
+  echo "  Remove tenant Valkey admin credential & managed aclfile: /etc/hosting-panel/valkey-tenant-admin.pass, /var/lib/*/hoist-tenant.acl"
   echo "  Remove binaries: ${BINARIES[*]}"
   echo "  Remove Nginx panel vhost: /etc/nginx/conf.d/hosting-panel.conf"
   echo "  Remove tmpfiles rule: /etc/tmpfiles.d/hosting-panel.conf"
@@ -83,7 +83,14 @@ systemctl daemon-reload
 if command -v nft >/dev/null 2>&1; then
   nft delete table inet hoist_user_isolation >/dev/null 2>&1 || true
 fi
-rm -f /etc/nftables.d/hoist-user-isolation.nft /etc/hosting-panel/valkey-tenant-admin.pass
+rm -f /etc/nftables.d/hoist-user-isolation.nft /etc/hosting-panel/valkey-tenant-admin.pass \
+  /var/lib/valkey/hoist-tenant.acl /var/lib/redis/hoist-tenant.acl /var/lib/root/hoist-tenant.acl
+
+for kv_conf in /etc/valkey/valkey.conf /etc/redis/redis.conf /etc/redis.conf; do
+  if [[ -f "${kv_conf}" ]]; then
+    sed -i -E '/^# Managed by Hoist Panel — tenant Valkey ACL persistence$/d; /^aclfile[[:space:]]+.*(hoist-tenant\.acl|valkey-tenant\.acl)$/d' "${kv_conf}"
+  fi
+done
 
 rm -f "${BINARIES[@]}" /etc/tmpfiles.d/hosting-panel.conf /etc/nginx/conf.d/hosting-panel.conf
 

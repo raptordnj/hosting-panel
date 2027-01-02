@@ -1041,4 +1041,190 @@ describe('WHM Root & Reseller Portals + Sticky SSO Impersonation Flow', () => {
     );
     expect(forbiddenEnterpriseCalls).toEqual([]);
   });
+
+  it('refetches fresh Reseller accounts when exiting cPanel SSO within 15s staleTime without firing stale-persona 403s', async () => {
+    const user = userEvent.setup();
+    const resellerSession: SessionResponse = {
+      user_id: 'usr-acme',
+      email: 'acme@example.com',
+      username: 'acme',
+      persona: 'reseller',
+      auth_method: 'session',
+      session_id: 'sess-acme',
+      csrf_token: 'csrf-acme',
+      expires_at: '2027-01-02T00:00:00Z',
+    };
+    const impersonatedAliceSession: SessionResponse = {
+      user_id: 'usr-alice',
+      email: 'alice@alicebrand.com',
+      username: 'alice',
+      persona: 'end_user',
+      auth_method: 'session',
+      session_id: 'sess-sso-1',
+      csrf_token: 'csrf-sso-1',
+      expires_at: '2027-01-01T01:00:00Z',
+      impersonator_user_id: 'usr-acme',
+      impersonated_reseller_id: 'res-acme',
+      impersonated_account_id: 'acct-alice',
+    };
+
+    let currentSession: SessionResponse = resellerSession;
+    let resellerAccountsListCalls = 0;
+    let postSSOCookiePersona: 'reseller' | 'end_user' = 'reseller';
+    const forbiddenCalls: string[] = [];
+
+    const aliceAfterSSO: Account = {
+      ...aliceAccount,
+      contact_email: 'updated-during-sso@alicebrand.com',
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const method = (init?.method ?? 'GET').toUpperCase();
+
+        if (url === '/api/v1/auth/session') return jsonResponse(currentSession);
+        if (url === '/api/v1/ui/manifest') return jsonResponse({ addons: [] });
+
+        if (url.startsWith('/api/v1/reseller/')) {
+          if (postSSOCookiePersona !== 'reseller') {
+            forbiddenCalls.push(`${method} ${url} (cookie=${postSSOCookiePersona})`);
+            return jsonResponse({ title: 'Forbidden', status: 403 }, 403);
+          }
+          if (url === '/api/v1/reseller/overview') {
+            return jsonResponse({
+              reseller: acmeReseller,
+              allocated: { accounts: 1, disk_mb: 5120, bandwidth_mb: 51200, databases: 5 },
+              measured: { accounts: 1, disk_mb: 100, bandwidth_mb: 200, databases: 1 },
+              active_accounts: 1,
+              suspended_accounts: 0,
+            } satisfies ResellerOverview);
+          }
+          if (url === '/api/v1/reseller/packages') return jsonResponse({ items: [starterPackage] });
+          if (url === '/api/v1/reseller/accounts') {
+            resellerAccountsListCalls += 1;
+            // First fetch returns pre-SSO email; second fetch (after returning from SSO) returns updated email!
+            return jsonResponse({
+              items: [resellerAccountsListCalls === 1 ? aliceAccount : aliceAfterSSO],
+            });
+          }
+          if (url === '/api/v1/reseller/accounts/acct-alice/sso' && method === 'POST') {
+            postSSOCookiePersona = 'end_user';
+            currentSession = impersonatedAliceSession;
+            return jsonResponse({
+              session_id: 'sess-sso-1',
+              csrf_token: 'csrf-sso-1',
+              expires_at: '2027-01-01T01:00:00Z',
+              impersonator_user_id: 'usr-acme',
+              impersonated_reseller_id: 'res-acme',
+              impersonated_account_id: 'acct-alice',
+              target_user_id: 'usr-alice',
+              target_username: 'alice',
+              persona: 'end_user',
+              redirect_url: '/cpanel',
+            });
+          }
+        }
+
+        if (url.startsWith('/api/v1/cpanel/')) {
+          if (postSSOCookiePersona !== 'end_user') {
+            forbiddenCalls.push(`${method} ${url} (cookie=${postSSOCookiePersona})`);
+            return jsonResponse({ title: 'Forbidden', status: 403 }, 403);
+          }
+          if (url === '/api/v1/cpanel/account') {
+            return jsonResponse({
+              ...aliceAccount,
+              package: starterPackage,
+              domains: [],
+              gate: {
+                account_id: aliceAccount.id,
+                username: aliceAccount.username,
+                linux_uid: aliceAccount.linux_uid,
+                node_id: aliceAccount.node_id,
+                is_reseller_self: false,
+                package_id: starterPackage.id,
+                status: 'active',
+                suspended_by: '',
+                features: defaultFeatureList.features,
+                limits: starterPackage,
+              },
+              usage: {
+                account_id: aliceAccount.id,
+                fs_disk_bytes: 0,
+                db_disk_bytes: 0,
+                backup_disk_bytes: 0,
+                inodes_used: 0,
+                bandwidth_month: '2027-01',
+                bandwidth_bytes: 0,
+                over_disk_quota: false,
+                measured_at: '2027-01-01T00:00:00Z',
+              },
+            } satisfies AccountDetail);
+          }
+          if (url === '/api/v1/cpanel/usage') {
+            return jsonResponse({
+              account_id: aliceAccount.id,
+              username: aliceAccount.username,
+              status: 'active',
+              suspended_by: '',
+              usage: {
+                account_id: aliceAccount.id,
+                fs_disk_bytes: 0,
+                db_disk_bytes: 0,
+                backup_disk_bytes: 0,
+                inodes_used: 0,
+                bandwidth_month: '2027-01',
+                bandwidth_bytes: 0,
+                over_disk_quota: false,
+                measured_at: '2027-01-01T00:00:00Z',
+              },
+              limits: starterPackage,
+              addon_domains_used: 0,
+              subdomains_used: 0,
+              aliases_used: 0,
+              databases_used: 0,
+              ftp_accounts_used: 0,
+              cron_jobs_used: 0,
+            } satisfies AccountUsageSummary);
+          }
+          if (url === '/api/v1/cpanel/domains') return jsonResponse({ items: [] });
+        }
+
+        if (url === '/api/v1/auth/sso/exit' && method === 'POST') {
+          postSSOCookiePersona = 'reseller';
+          currentSession = resellerSession;
+          return jsonResponse({
+            restored: true,
+            csrf_token: 'csrf-reseller-2',
+            persona: 'reseller',
+            redirect_url: '/reseller/accounts',
+          });
+        }
+
+        return jsonResponse({ title: 'Not Found', status: 404 }, 404);
+      }),
+    );
+
+    const qc = createQueryClient();
+    const view = render(<App queryClient={qc} initialPath="/reseller/accounts" />);
+
+    // 1. Pre-SSO Reseller Accounts view renders initial contact_email
+    expect(await screen.findByText('alice@example.com')).toBeInTheDocument();
+    expect(resellerAccountsListCalls).toBe(1);
+
+    // 2. Click Log in to cPanel -> switches to alice's cPanel with sticky ImpersonationBanner
+    await user.click(screen.getByRole('button', { name: /log in to cpanel/i }));
+    expect(await screen.findByRole('heading', { name: /cpanel workspace — alicebrand\.com/i })).toBeInTheDocument();
+    expect(screen.getByTestId('impersonation-banner')).toBeInTheDocument();
+
+    // 3. Exit SSO immediately (well within 15s staleTime!) -> returns to /reseller/accounts and MUST refetch fresh server state!
+    await user.click(screen.getByRole('button', { name: /return to reseller portal/i }));
+    expect(await screen.findByText('updated-during-sso@alicebrand.com')).toBeInTheDocument();
+    expect(resellerAccountsListCalls).toBe(2);
+
+    // Zero stale-cookie 403 cross-persona requests were ever issued!
+    expect(forbiddenCalls).toEqual([]);
+    view.unmount();
+  });
 });

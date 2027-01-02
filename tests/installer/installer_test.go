@@ -175,8 +175,10 @@ func TestInstallerHostingIsolationAndUninstallCleanup(t *testing.T) {
 	uninstallSrc := string(uninstallRaw)
 
 	// 1. install.sh must install kernel cage / quota / loopback firewall packages and configure
-	//    /proc hidepid, tenant Valkey :6379 ACL lockout (while keeping :16379/:16380 isolated),
-	//    root-only account backup dir, cages dir, hosting secrets dir, and hoist-hosting.slice.
+	//    /proc hidepid (remount BEFORE /etc/fstab), tenant Valkey :6379 ACL lockout with a
+	//    valkey/redis-writable aclfile + restart + verified ACL SAVE (while keeping :16379/:16380 isolated),
+	//    traverse-only 0751 /var/lib/hosting-panel parent dir, root-only account-backups, cages, hosting-secrets,
+	//    and hoist-hosting.slice.
 	requiredInstall := []string{
 		"bubblewrap",
 		"quota",
@@ -184,6 +186,11 @@ func TestInstallerHostingIsolationAndUninstallCleanup(t *testing.T) {
 		"hidepid=invisible,subset=pid,gid=${PANEL_GROUP}",
 		"user default off",
 		"/etc/hosting-panel/valkey-tenant-admin.pass",
+		`TENANT_VALKEY_ADMIN_USER="hoist_admin"`,
+		`TENANT_VALKEY_ACL_BASENAME="hoist-tenant.acl"`,
+		`local kv_data_dir="/var/lib/${kv_user}"`,
+		`chmod 0600 "${tenant_acl_file}.tmp"`,
+		`chown "${kv_user}:${kv_user}" "${tenant_acl_file}.tmp"`,
 		"/var/lib/hosting-panel/account-backups",
 		"/var/lib/hosting-panel/cages",
 		"/etc/platform/hosting-secrets",
@@ -192,16 +199,35 @@ func TestInstallerHostingIsolationAndUninstallCleanup(t *testing.T) {
 		"MemoryAccounting=true",
 		"IOAccounting=true",
 		"TasksAccounting=true",
-		"chmod 0600 \"${TENANT_VALKEY_ADMIN_PASS_FILE}\"",
+		`chmod 0600 "${TENANT_VALKEY_ADMIN_PASS_FILE}"`,
+		`install -d -m 0751 -o "${PANEL_USER}" -g "${PANEL_GROUP}" "${PANEL_VAR_DIR}"`,
 		"install -d -m 0700 -o root -g root",
 		"install -d -m 0711 -o root -g root",
 		"install -d -m 0750 -o root -g root /etc/platform/hosting-secrets",
 		"d /run/hoist-users 0711 root root -",
+		`ACL SAVE >/dev/null \`,
 	}
 	for _, needle := range requiredInstall {
 		if !strings.Contains(installSrc, needle) {
 			t.Errorf("install.sh missing hosting isolation directive: %q", needle)
 		}
+	}
+
+	// Ensure tenant ACL file is NOT placed under root-only /etc/hosting-panel (which blocks valkey/redis EACCES & ACL SAVE).
+	if strings.Contains(installSrc, "/etc/hosting-panel/valkey-tenant.acl") {
+		t.Errorf("install.sh must not place tenant Valkey aclfile under /etc/hosting-panel (unreadable/unwritable by valkey/redis user)")
+	}
+
+	// Ensure aclfile config is wired BEFORE restarting the tenant Valkey unit, and live /proc remount runs BEFORE /etc/fstab append.
+	aclConfIdx := strings.Index(installSrc, "aclfile %s")
+	tenantRestartIdx := strings.Index(installSrc, `systemctl restart "${unit}" || die "Failed to restart standalone tenant KV unit`)
+	if aclConfIdx < 0 || tenantRestartIdx < 0 || aclConfIdx >= tenantRestartIdx {
+		t.Errorf("install.sh must write aclfile to kv_conf BEFORE restarting tenant Valkey unit (aclConfIdx=%d, tenantRestartIdx=%d)", aclConfIdx, tenantRestartIdx)
+	}
+	remountIdx := strings.Index(installSrc, `if mount -o "remount,hidepid=invisible,subset=pid,gid=${PANEL_GROUP}" /proc`)
+	fstabAppendIdx := strings.Index(installSrc, `proc /proc proc %s 0 0`)
+	if remountIdx < 0 || fstabAppendIdx < 0 || remountIdx >= fstabAppendIdx {
+		t.Errorf("install.sh must test live /proc hidepid remount BEFORE appending to /etc/fstab (remountIdx=%d, fstabAppendIdx=%d)", remountIdx, fstabAppendIdx)
 	}
 
 	// Ensure both apt and dnf package installation lines include bubblewrap, quota, and nftables.
@@ -225,12 +251,18 @@ func TestInstallerHostingIsolationAndUninstallCleanup(t *testing.T) {
 		}
 	}
 
-	// 2. uninstall.sh must remove hoist-hosting.slice, nftables isolation table/rules, and valkey admin pass.
+	// 2. uninstall.sh must remove hoist-hosting.slice, nftables isolation table/rules,
+	//    valkey admin pass, managed hoist-tenant.acl files, and stale aclfile lines in distro confs.
 	requiredUninstall := []string{
 		"hoist-hosting.slice",
 		"nft delete table inet hoist_user_isolation",
 		"/etc/nftables.d/hoist-user-isolation.nft",
 		"/etc/hosting-panel/valkey-tenant-admin.pass",
+		"/var/lib/valkey/hoist-tenant.acl",
+		"/var/lib/redis/hoist-tenant.acl",
+		"/etc/valkey/valkey.conf",
+		"/etc/redis/redis.conf",
+		"hoist-tenant\\.acl",
 	}
 	for _, needle := range requiredUninstall {
 		if !strings.Contains(uninstallSrc, needle) {

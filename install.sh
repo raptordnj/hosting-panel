@@ -31,7 +31,7 @@ readonly PANEL_CAGES_DIR="/var/lib/hosting-panel/cages"
 readonly PANEL_HOSTING_SECRETS_DIR="/etc/platform/hosting-secrets"
 readonly TENANT_VALKEY_ADMIN_USER="hoist_admin"
 readonly TENANT_VALKEY_ADMIN_PASS_FILE="/etc/hosting-panel/valkey-tenant-admin.pass"
-readonly TENANT_VALKEY_ACL_FILE="/etc/hosting-panel/valkey-tenant.acl"
+readonly TENANT_VALKEY_ACL_BASENAME="hoist-tenant.acl"
 readonly PANEL_BIN_DIR="/usr/local/bin"
 readonly PANEL_SOCKET="/run/hosting-panel/agent.sock"
 readonly NGINX_PANEL_CONF="/etc/nginx/conf.d/hosting-panel.conf"
@@ -370,8 +370,9 @@ setup_users_and_dirs() {
   install -d -m 0750 -o root -g root /etc/platform/hosting-secrets
   install -d -m 0750 -o root -g root /etc/nftables.d
   install -d -m 0755 -o root -g root /srv/apps /opt/runtimes "${NGINX_MANAGED_DIR}"
+  install -d -m 0751 -o "${PANEL_USER}" -g "${PANEL_GROUP}" "${PANEL_VAR_DIR}"
   install -d -m 0750 -o "${PANEL_USER}" -g "${PANEL_GROUP}" \
-    "${PANEL_VAR_DIR}" "${PANEL_VAR_DIR}/blobs" "${PANEL_VAR_DIR}/nginx-staging" "${PANEL_VAR_DIR}/queue-data"
+    "${PANEL_VAR_DIR}/blobs" "${PANEL_VAR_DIR}/nginx-staging" "${PANEL_VAR_DIR}/queue-data"
   install -d -m 0700 -o root -g root "${PANEL_ACCOUNT_BACKUPS_DIR}"
   install -d -m 0711 -o root -g root "${PANEL_CAGES_DIR}"
 
@@ -518,26 +519,8 @@ EOF
   [[ "${cache_pol}" == "allkeys-lru" ]] || die "Cache instance policy mismatch: got '${cache_pol}', want 'allkeys-lru'"
   [[ "${queue_pol}" == "noeviction" ]]  || die "Queue instance policy mismatch: got '${queue_pol}', want 'noeviction'"
 
-  # Now that internal control-plane cache/queue are isolated on 16379/16380, enable the standalone
-  # distro Valkey/Redis daemon on 127.0.0.1:6379 for hosted tenant workloads.
-  for unit in valkey-server.service valkey.service redis-server.service redis.service; do
-    if systemctl list-unit-files "${unit}" 2>/dev/null | grep -q "^${unit}"; then
-      mkdir -p "/etc/systemd/system/${unit}.d"
-      cat >"/etc/systemd/system/${unit}.d/10-hoist-resilience.conf" <<'EOF'
-[Unit]
-StartLimitIntervalSec=0
-
-[Service]
-Restart=always
-RestartSec=1s
-EOF
-      systemctl daemon-reload
-      systemctl reset-failed "${unit}" >/dev/null 2>&1 || true
-      systemctl enable --now "${unit}" >/dev/null 2>&1 || log_warn "Standalone tenant KV unit ${unit} did not start automatically."
-      break
-    fi
-  done
-
+  # Now that internal control-plane cache/queue are isolated on 16379/16380, harden and start the
+  # standalone distro Valkey/Redis daemon on 127.0.0.1:6379 for hosted tenant workloads.
   configure_tenant_valkey_acls
 
   log_ok "KV isolation verified (cache :16379 = allkeys-lru; queue :16380 = noeviction + AOF; tenant KV :6379 ACL locked)."
@@ -560,7 +543,9 @@ configure_tenant_valkey_acls() {
   chmod 0600 "${TENANT_VALKEY_ADMIN_PASS_FILE}"
   chown root:root "${TENANT_VALKEY_ADMIN_PASS_FILE}"
 
-  # Persist baseline ACL file (`user default off` + admin user) and apply live to :6379.
+  # Place the tenant ACL file in the distro Valkey/Redis writable data directory so the
+  # valkey/redis service user can both read it on startup and write to it via `ACL SAVE`
+  # within systemd ReadWritePaths (never under root-only /etc/hosting-panel).
   local kv_user="root"
   for candidate in valkey redis; do
     if id -u "${candidate}" >/dev/null 2>&1; then
@@ -569,18 +554,25 @@ configure_tenant_valkey_acls() {
     fi
   done
 
-  if [[ ! -f "${TENANT_VALKEY_ACL_FILE}" ]]; then
-    umask 0027
-    cat >"${TENANT_VALKEY_ACL_FILE}.tmp" <<EOF
+  local kv_data_dir="/var/lib/${kv_user}"
+  local tenant_acl_file="${kv_data_dir}/${TENANT_VALKEY_ACL_BASENAME}"
+  install -d -m 0750 -o "${kv_user}" -g "${kv_user}" "${kv_data_dir}"
+
+  if [[ ! -f "${tenant_acl_file}" ]]; then
+    umask 0077
+    cat >"${tenant_acl_file}.tmp" <<EOF
 user default off
 user ${TENANT_VALKEY_ADMIN_USER} on >${admin_pass} ~* &* +@all
 EOF
-    chown "root:${kv_user}" "${TENANT_VALKEY_ACL_FILE}.tmp" 2>/dev/null || chown root:root "${TENANT_VALKEY_ACL_FILE}.tmp"
-    chmod 0640 "${TENANT_VALKEY_ACL_FILE}.tmp"
-    mv -f "${TENANT_VALKEY_ACL_FILE}.tmp" "${TENANT_VALKEY_ACL_FILE}"
+    chown "${kv_user}:${kv_user}" "${tenant_acl_file}.tmp"
+    chmod 0600 "${tenant_acl_file}.tmp"
+    mv -f "${tenant_acl_file}.tmp" "${tenant_acl_file}"
+  else
+    chown "${kv_user}:${kv_user}" "${tenant_acl_file}"
+    chmod 0600 "${tenant_acl_file}"
   fi
 
-  # Wire aclfile into the distro tenant Valkey/Redis config idempotently.
+  # Wire aclfile into the distro tenant Valkey/Redis config BEFORE restarting the unit.
   local kv_conf=""
   for cfg in /etc/valkey/valkey.conf /etc/redis/redis.conf /etc/redis.conf; do
     if [[ -f "${cfg}" ]]; then
@@ -589,39 +581,66 @@ EOF
     fi
   done
   if [[ -n "${kv_conf}" ]]; then
-    if ! grep -Eq "^aclfile[[:space:]]+${TENANT_VALKEY_ACL_FILE}$" "${kv_conf}"; then
+    if ! grep -Eq "^aclfile[[:space:]]+${tenant_acl_file}$" "${kv_conf}"; then
       sed -i -E '/^aclfile[[:space:]]+/d' "${kv_conf}"
-      printf '\n# Managed by Hoist Panel — tenant Valkey ACL persistence\naclfile %s\n' "${TENANT_VALKEY_ACL_FILE}" >>"${kv_conf}"
+      printf '\n# Managed by Hoist Panel — tenant Valkey ACL persistence\naclfile %s\n' "${tenant_acl_file}" >>"${kv_conf}"
     fi
   fi
 
-  # Apply ACLs dynamically (works on both fresh boot where default is on and re-runs via hoist_admin).
+  local tenant_unit=""
+  for unit in valkey-server.service valkey.service redis-server.service redis.service; do
+    if systemctl list-unit-files "${unit}" 2>/dev/null | grep -q "^${unit}"; then
+      tenant_unit="${unit}"
+      mkdir -p "/etc/systemd/system/${unit}.d"
+      cat >"/etc/systemd/system/${unit}.d/10-hoist-resilience.conf" <<'EOF'
+[Unit]
+StartLimitIntervalSec=0
+
+[Service]
+Restart=always
+RestartSec=1s
+EOF
+      systemctl daemon-reload
+      systemctl reset-failed "${unit}" >/dev/null 2>&1 || true
+      systemctl enable "${unit}" >/dev/null 2>&1 || true
+      systemctl restart "${unit}" || die "Failed to restart standalone tenant KV unit ${unit} with ACL file ${tenant_acl_file}."
+      break
+    fi
+  done
+  [[ -n "${tenant_unit}" ]] || die "No standalone tenant Valkey/Redis systemd unit found for :6379."
+
+  # Verify tenant Valkey (:6379) accepts hoist_admin, persists ACL SAVE, and rejects anonymous default.
+  local kv_tries=20
+  while (( kv_tries > 0 )); do
+    if REDISCLI_AUTH="${admin_pass}" "${KV_CLI}" --no-auth-warning --user "${TENANT_VALKEY_ADMIN_USER}" -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -qx "PONG"; then
+      break
+    fi
+    sleep 0.5
+    kv_tries=$((kv_tries - 1))
+  done
+  (( kv_tries > 0 )) || die "Tenant Valkey (:6379) failed authenticated PING as '${TENANT_VALKEY_ADMIN_USER}'."
+
+  REDISCLI_AUTH="${admin_pass}" "${KV_CLI}" --no-auth-warning --user "${TENANT_VALKEY_ADMIN_USER}" -h 127.0.0.1 -p 6379 ACL SAVE >/dev/null \
+    || die "Tenant Valkey (:6379) ACL SAVE failed for ${tenant_acl_file}."
+
   if "${KV_CLI}" -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -qx "PONG"; then
-    "${KV_CLI}" -h 127.0.0.1 -p 6379 ACL SETUSER "${TENANT_VALKEY_ADMIN_USER}" on ">${admin_pass}" "~*" "&*" "+@all" >/dev/null 2>&1 || true
-    "${KV_CLI}" -h 127.0.0.1 -p 6379 ACL SETUSER default off >/dev/null 2>&1 || true
-    REDISCLI_AUTH="${admin_pass}" "${KV_CLI}" --no-auth-warning --user "${TENANT_VALKEY_ADMIN_USER}" -h 127.0.0.1 -p 6379 ACL SAVE >/dev/null 2>&1 || true
-  elif REDISCLI_AUTH="${admin_pass}" "${KV_CLI}" --no-auth-warning --user "${TENANT_VALKEY_ADMIN_USER}" -h 127.0.0.1 -p 6379 ping 2>/dev/null | grep -qx "PONG"; then
-    REDISCLI_AUTH="${admin_pass}" "${KV_CLI}" --no-auth-warning --user "${TENANT_VALKEY_ADMIN_USER}" -h 127.0.0.1 -p 6379 ACL SETUSER default off >/dev/null 2>&1 || true
-    REDISCLI_AUTH="${admin_pass}" "${KV_CLI}" --no-auth-warning --user "${TENANT_VALKEY_ADMIN_USER}" -h 127.0.0.1 -p 6379 ACL SAVE >/dev/null 2>&1 || true
-  else
-    log_warn "Standalone tenant Valkey (:6379) is not reachable yet; ${TENANT_VALKEY_ACL_FILE} written for next start."
+    die "Tenant Valkey (:6379) still permits anonymous default PING after ACL lockout!"
   fi
 
-  log_ok "Tenant Valkey (:6379) hardened (user default off; admin pass at ${TENANT_VALKEY_ADMIN_PASS_FILE})."
+  log_ok "Tenant Valkey (:6379) hardened (user default off; aclfile=${tenant_acl_file}; admin pass at ${TENANT_VALKEY_ADMIN_PASS_FILE})."
 }
 
 setup_hosting_isolation() {
   log_info "Configuring kernel /proc hidepid isolation, hoist-hosting.slice, and nftables foundation..."
 
-  # 1. Idempotent /proc hidepid=invisible,subset=pid,gid=hosting-panel in /etc/fstab + safe live remount.
+  # 1. Test live /proc hidepid remount FIRST; only persist to /etc/fstab if the kernel/container supports it.
   local proc_opts="defaults,hidepid=invisible,subset=pid,gid=${PANEL_GROUP}"
-  if [[ -f /etc/fstab ]]; then
-    if ! grep -Eq '^[[:space:]]*proc[[:space:]]+/proc[[:space:]]+proc[[:space:]].*hidepid=invisible' /etc/fstab; then
+  if mount -o "remount,hidepid=invisible,subset=pid,gid=${PANEL_GROUP}" /proc 2>/dev/null; then
+    if [[ -f /etc/fstab ]] && ! grep -Eq '^[[:space:]]*proc[[:space:]]+/proc[[:space:]]+proc[[:space:]].*hidepid=invisible' /etc/fstab; then
       printf '\n# Managed by Hoist Panel — hide sibling user processes in /proc\nproc /proc proc %s 0 0\n' "${proc_opts}" >>/etc/fstab
     fi
-  fi
-  if ! mount -o "remount,hidepid=invisible,subset=pid,gid=${PANEL_GROUP}" /proc 2>/dev/null; then
-    log_warn "Could not remount /proc with hidepid=invisible,subset=pid,gid=${PANEL_GROUP} (kernel or container restriction); continuing safely."
+  else
+    log_warn "Could not remount /proc with hidepid=invisible,subset=pid,gid=${PANEL_GROUP} (kernel or container restriction); skipping /etc/fstab entry."
   fi
 
   # 2. Root 2-tier LVE cgroup v2 parent slice: /etc/systemd/system/hoist-hosting.slice.

@@ -86,6 +86,50 @@ func TestValkeyACLCommandConfinement(t *testing.T) {
 		}
 	})
 
+	t.Run("defaults to --user hoist_admin when authenticating via ValkeyAdminPasswordFile", func(t *testing.T) {
+		var capturedEnvs [][]string
+		runner := &mockCommandRunner{
+			handler: func(spec ops.CommandSpec, _ string) (ops.CommandResult, error) {
+				capturedEnvs = append(capturedEnvs, append([]string(nil), spec.Env...))
+				return ops.CommandResult{ExitCode: 0}, nil
+			},
+		}
+		mgr, tmp := newTestManager(t, runner)
+		passFile := filepath.Join(tmp, "valkey-tenant-admin.pass")
+		const adminPass = "ProductionAdminValkeyPass!2027"
+		if err := os.WriteFile(passFile, []byte(adminPass+"\n"), 0o600); err != nil {
+			t.Fatalf("write pass file: %v", err)
+		}
+		// Rely on NewManager's default ValkeyAdminUser without manually setting it.
+		mgr.ValkeyAdminPasswordFile = passFile
+
+		secret := "ValkeyTenantSecret9988"
+		if _, err := mgr.ProvisionValkeyACL(context.Background(), &agentv1.ProvisionValkeyACLRequest{
+			AccountId: "acct_alice",
+			Username:  "alice",
+			Password:  secret,
+			Enabled:   true,
+			Host:      "127.0.0.1",
+			Port:      6379,
+		}); err != nil {
+			t.Fatalf("ProvisionValkeyACL failed: %v", err)
+		}
+
+		calls := runner.snapshot()
+		if len(calls) != 2 || len(capturedEnvs) != 2 {
+			t.Fatalf("expected 2 valkey-cli invocations, got calls=%d envs=%d", len(calls), len(capturedEnvs))
+		}
+		wantPrefix := []string{"--no-auth-warning", "--user", DefaultValkeyAdminUser, "-h", "127.0.0.1", "-p", "6379"}
+		for i, c := range calls {
+			if len(c.Args) < len(wantPrefix) || !slices.Equal(c.Args[:len(wantPrefix)], wantPrefix) {
+				t.Fatalf("call[%d] args prefix mismatch:\ngot:  %q\nwant: %q", i, c.Args, wantPrefix)
+			}
+			if !slices.Contains(capturedEnvs[i], "REDISCLI_AUTH="+adminPass) {
+				t.Fatalf("call[%d] missing REDISCLI_AUTH env, got: %q", i, capturedEnvs[i])
+			}
+		}
+	})
+
 	t.Run("never exposes password in error messages", func(t *testing.T) {
 		secret := "UltraSecretValkeyPass123!"
 		adminSecret := "AdminRootValkeyPass987!"

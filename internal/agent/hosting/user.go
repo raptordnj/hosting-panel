@@ -220,6 +220,7 @@ func NewManager(runner ops.CommandRunner) *Manager {
 		WebGID:            -1,
 		DefaultNginxUID:   DefaultNginxUID,
 		SoftQuota:               linux.NewSoftQuotaEnforcer(nil),
+		ValkeyAdminUser:         DefaultValkeyAdminUser,
 		ValkeyAdminPasswordFile: DefaultValkeyAdminPasswordFile,
 		ProFTPDAuthUserFile:     DefaultProFTPDAuthUserFile,
 		UseraddBinary:           "useradd",
