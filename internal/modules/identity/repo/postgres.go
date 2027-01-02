@@ -20,6 +20,7 @@ const auditMetadataUserAgentKey = "_user_agent"
 var (
 	_ identity.Repository       = (*PostgresRepository)(nil)
 	_ identity.APITokenStoreExt = (*PostgresRepository)(nil)
+	_ identity.PasswordStoreExt = (*PostgresRepository)(nil)
 )
 
 // PostgresRepository implements identity.Repository and identity.APITokenStoreExt
@@ -188,6 +189,28 @@ func (r *PostgresRepository) GetUserByID(ctx context.Context, id string) (identi
 		WHERE id = $1
 	`
 	return scanUser(r.pool.QueryRow(ctx, q, id))
+}
+
+// UpdateUserPasswordHash updates a user's Argon2id password hash in identity_users.
+func (r *PostgresRepository) UpdateUserPasswordHash(ctx context.Context, userID, passwordHash string, updatedAt time.Time) error {
+	ts := updatedAt.UTC()
+	if ts.IsZero() {
+		ts = time.Now().UTC()
+	}
+	const q = `
+		UPDATE identity_users
+		SET password_hash = $2,
+		    updated_at = $3
+		WHERE id = $1
+	`
+	tag, err := r.pool.Exec(ctx, q, userID, passwordHash, ts)
+	if err != nil {
+		return mapPGError(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return identity.ErrNotFound
+	}
+	return nil
 }
 
 // CreateSession persists a server-side session into identity_sessions.

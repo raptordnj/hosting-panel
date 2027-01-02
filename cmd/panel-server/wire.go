@@ -38,6 +38,9 @@ import (
 	domainsrepo "github.com/hosting-panel/hosting-panel/internal/modules/domains/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/files"
 	fileshttp "github.com/hosting-panel/hosting-panel/internal/modules/files/http"
+	"github.com/hosting-panel/hosting-panel/internal/modules/hosting"
+	hostinghttp "github.com/hosting-panel/hosting-panel/internal/modules/hosting/http"
+	hostingrepo "github.com/hosting-panel/hosting-panel/internal/modules/hosting/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/identity"
 	identityhttp "github.com/hosting-panel/hosting-panel/internal/modules/identity/http"
 	identityrepo "github.com/hosting-panel/hosting-panel/internal/modules/identity/repo"
@@ -87,6 +90,7 @@ type App struct {
 	databasesSvc    *databases.Service
 	backupsSvc      *backups.Service
 	securitySvc     *security.Service
+	hostingSvc      *hosting.Service
 
 	handler http.Handler
 }
@@ -353,6 +357,22 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		Encryptor:  encryptor,
 	})
 
+	// 15. Hosting module (cPanel/WHM Resellers, ACLs, Packages, Feature Lists, Accounts, Domains, Resources & Two-Tier Cache).
+	hostingRepo := hostingrepo.NewPostgresRepository(pool)
+	hostingTxRunner := hostingrepo.NewPostgresTxRunner(txMgr)
+	hostingCache := hosting.NewTwoTierHostingCache(twoTierCache)
+	hostingSvc := hosting.NewService(
+		hostingRepo,
+		hostingTxRunner,
+		hosting.WithHostingCache(hostingCache),
+		hosting.WithIdentityGateway(identitySvc),
+		hosting.WithResourceRepository(hostingRepo),
+		hosting.WithResourceAgentGateway(newHostingResourceAgentAdapter(nodesSvc, agentDialer)),
+		hosting.WithBackupStreamGateway(hostingBackupStreamAdapter{}),
+		hosting.WithUserFileManagerGateway(newHostingFileManagerAdapter(nodesSvc, agentDialer)),
+		hosting.WithMasterKEK(cfg.MasterKEK),
+	)
+
 	// Optional idempotent bootstrap admin seeding.
 	if err := seedBootstrapAdminIfConfigured(ctx, identityRepo, identitySvc, tenancyRepo, tenancyTxRunner); err != nil {
 		cleanupOnErr()
@@ -426,6 +446,7 @@ func BuildApp(ctx context.Context, cfg config.Config) (*App, error) {
 		databasesSvc:    databasesSvc,
 		backupsSvc:      backupsSvc,
 		securitySvc:     securitySvc,
+		hostingSvc:      hostingSvc,
 	}
 	app.handler = app.buildHTTPHandler(cfg, tenancyAuthz)
 	return app, nil
@@ -507,6 +528,9 @@ func (a *App) Backups() *backups.Service { return a.backupsSvc }
 // Security returns the wired security module Service.
 func (a *App) Security() *security.Service { return a.securitySvc }
 
+// Hosting returns the wired cPanel/WHM hosting module Service.
+func (a *App) Hosting() *hosting.Service { return a.hostingSvc }
+
 // Close gracefully terminates the microkernel (addons, outbox relay, L1 Pub/Sub subscriber)
 // and closes Valkey and PostgreSQL pools.
 func (a *App) Close(ctx context.Context) error {
@@ -557,6 +581,13 @@ func (a *App) buildHTTPHandler(cfg config.Config, tenancyAuthz tenancy.Authorize
 			databaseshttp.RegisterRoutes(authedMux, a.databasesSvc)
 			backupshttp.RegisterRoutes(authedMux, a.backupsSvc)
 			securityhttp.RegisterRoutes(authedMux, a.securitySvc)
+			hostinghttp.RegisterRoutes(authedMux, hostinghttp.Deps{
+				Hosting:         a.hostingSvc,
+				Identity:        a.identitySvc,
+				IsGlobalAdmin:   newHostingGlobalAdminChecker(tenancyAuthz),
+				CallerExtractor: newHostingCallerExtractor(),
+				SecureCookie:    cfg.SessionCookieSecure,
+			})
 		},
 		AuthMiddleware:     identityhttp.AuthMiddleware(a.identitySvc),
 		BypassAuth:         isMTLSNodeCallback,
@@ -593,6 +624,13 @@ func isMTLSNodeCallback(r *http.Request) bool {
 
 func isModuleSensitiveNoStorePath(p string) bool {
 	if p == "/api/v1/alerts/active" || p == "/api/v1/alert-rules" || strings.HasPrefix(p, "/api/v1/alert-rules/") {
+		return true
+	}
+	if p == "/api/v1/reseller/overview" || p == "/api/v1/cpanel/usage" ||
+		p == "/api/v1/cpanel/valkey/rotate" || p == "/api/v1/cpanel/files" || strings.HasPrefix(p, "/api/v1/cpanel/files/") ||
+		strings.HasSuffix(p, "/sso") || strings.HasSuffix(p, "/password") ||
+		(strings.HasPrefix(p, "/api/v1/cpanel/domains/") && strings.HasSuffix(p, "/env")) ||
+		(strings.HasPrefix(p, "/api/v1/cpanel/backups/") && strings.HasSuffix(p, "/download")) {
 		return true
 	}
 	if strings.HasPrefix(p, "/api/v1/deployments/") && strings.HasSuffix(p, "/stream") {
@@ -675,6 +713,7 @@ func seedBootstrapAdminIfConfigured(
 		}
 		user, err = identitySvc.CreateUser(ctx, identity.CreateUserInput{
 			Email:       email,
+			Persona:     identity.PersonaRootAdmin,
 			DisplayName: "Bootstrap Administrator",
 			Password:    password,
 		})

@@ -23,10 +23,12 @@ type pgTxCtxKey struct{}
 // Compile-time checks ensuring PostgresRepository satisfies both hosting.Repository
 // and hosting.TxRunner, and PostgresTxRunner satisfies hosting.TxRunner.
 var (
-	_ hosting.Repository         = (*PostgresRepository)(nil)
-	_ hosting.ResourceRepository = (*PostgresRepository)(nil)
-	_ hosting.TxRunner           = (*PostgresRepository)(nil)
-	_ hosting.TxRunner           = (*PostgresTxRunner)(nil)
+	_ hosting.Repository                  = (*PostgresRepository)(nil)
+	_ hosting.ResourceRepository          = (*PostgresRepository)(nil)
+	_ hosting.DomainSubResourceRepository = (*PostgresRepository)(nil)
+	_ hosting.IdentityUserLookupRepo      = (*PostgresRepository)(nil)
+	_ hosting.TxRunner                    = (*PostgresRepository)(nil)
+	_ hosting.TxRunner                    = (*PostgresTxRunner)(nil)
 )
 
 type dbQuerier interface {
@@ -527,6 +529,11 @@ func (r *PostgresRepository) GetReseller(ctx context.Context, id string) (hostin
 func (r *PostgresRepository) GetResellerByUsername(ctx context.Context, username string) (hosting.Reseller, error) {
 	const q = `SELECT ` + resellerColumns + ` FROM hosting_resellers WHERE username = $1`
 	return scanReseller(r.querier(ctx).QueryRow(ctx, q, strings.ToLower(strings.TrimSpace(username))))
+}
+
+func (r *PostgresRepository) GetResellerByIdentityUserID(ctx context.Context, identityUserID string) (hosting.Reseller, error) {
+	const q = `SELECT ` + resellerColumns + ` FROM hosting_resellers WHERE identity_user_id = $1`
+	return scanReseller(r.querier(ctx).QueryRow(ctx, q, strings.TrimSpace(identityUserID)))
 }
 
 // GetResellerForUpdate acquires an exclusive row-level PostgreSQL lock (SELECT ... FOR UPDATE)

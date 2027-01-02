@@ -651,6 +651,17 @@ type RunnerConfig struct {
 	AuditSink        orchestrator.AuditSink
 	AuditSinkFactory func(pool *pgxpool.Pool) orchestrator.AuditSink
 
+	// Optional background worker factories (e.g. HostingReconciler wired by cmd/orchestrator)
+	// started alongside Sweeper and WorkflowStreamConsumer and drained cleanly on Shutdown.
+	BackgroundWorkerFactories []func(
+		pool *pgxpool.Pool,
+		queueClient *redis.Client,
+		dialer orchestrator.AgentDialer,
+		invalidator orchestrator.CacheInvalidator,
+		instanceID string,
+		logger *slog.Logger,
+	) (func(ctx context.Context) error, error)
+
 	// Optional dependency overrides (primarily for integration / failover harnesses).
 	AgentDialer    orchestrator.AgentDialer
 	Blobs          orchestrator.BlobStore
@@ -1114,7 +1125,26 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 	cleanupCache = false
 	cleanupQueue = false
 
-	r.bgWG.Add(3)
+	extraWorkers := make([]func(ctx context.Context) error, 0, len(cfg.BackgroundWorkerFactories))
+	for _, factory := range cfg.BackgroundWorkerFactories {
+		if factory == nil {
+			continue
+		}
+		fn, werr := factory(pool, queueClient, dialer, invAdapter, cfg.InstanceID, cfg.Logger)
+		if werr != nil {
+			runCancel()
+			_ = ln.Close()
+			_ = queueClient.Close()
+			_ = cacheClient.Close()
+			pool.Close()
+			return nil, fmt.Errorf("init orchestrator background worker: %w", werr)
+		}
+		if fn != nil {
+			extraWorkers = append(extraWorkers, fn)
+		}
+	}
+
+	r.bgWG.Add(3 + len(extraWorkers))
 	go func() {
 		defer r.bgWG.Done()
 		if err := r.orch.StartSweeper(runCtx); err != nil && runCtx.Err() == nil {
@@ -1133,6 +1163,15 @@ func StartRunner(ctx context.Context, cfg RunnerConfig) (*Runner, error) {
 			cfg.Logger.Error("orchestrator health server error", "error", err)
 		}
 	}()
+	for _, workerFn := range extraWorkers {
+		fn := workerFn
+		go func() {
+			defer r.bgWG.Done()
+			if err := fn(runCtx); err != nil && runCtx.Err() == nil {
+				cfg.Logger.Error("orchestrator background worker exited with error", "error", err)
+			}
+		}()
+	}
 
 	go func() {
 		r.bgWG.Wait()

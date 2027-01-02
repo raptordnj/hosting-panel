@@ -129,6 +129,11 @@ func (r *PostgresRepository) GetAccountByUsername(ctx context.Context, username 
 	return scanAccount(r.querier(ctx).QueryRow(ctx, q, strings.ToLower(strings.TrimSpace(username))))
 }
 
+func (r *PostgresRepository) GetAccountByIdentityUserID(ctx context.Context, identityUserID string) (hosting.Account, error) {
+	const q = `SELECT ` + accountColumns + ` FROM hosting_accounts WHERE identity_user_id = $1 ORDER BY is_reseller_self ASC, id ASC LIMIT 1`
+	return scanAccount(r.querier(ctx).QueryRow(ctx, q, strings.TrimSpace(identityUserID)))
+}
+
 // GetAccountForUpdate acquires an exclusive PostgreSQL row lock (SELECT ... FOR UPDATE)
 // on the hosting_accounts row prior to status, package, ownership, or domain mutations.
 func (r *PostgresRepository) GetAccountForUpdate(ctx context.Context, id string) (hosting.Account, error) {

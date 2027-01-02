@@ -280,35 +280,13 @@ func (r *PostgresRepository) ReleaseRootDomainIfUnused(ctx context.Context, etld
 // --- Domain Sub-Resources (Env Vars, Redirects, Security Rules) ---
 
 // HostingDomainEnvVar represents an encrypted per-domain environment variable (hosting_domain_env_vars).
-type HostingDomainEnvVar struct {
-	DomainID        string    `json:"domain_id"`
-	EnvKey          string    `json:"env_key"`
-	ValueCiphertext []byte    `json:"value_ciphertext"`
-	UpdatedAt       time.Time `json:"updated_at"`
-}
+type HostingDomainEnvVar = hosting.DomainEnvVar
 
 // HostingDomainRedirect represents a per-domain HTTP redirect rule (hosting_domain_redirects).
-type HostingDomainRedirect struct {
-	ID            string    `json:"id"`
-	DomainID      string    `json:"domain_id"`
-	SourcePath    string    `json:"source_path"`
-	TargetURL     string    `json:"target_url"`
-	StatusCode    int       `json:"status_code"`
-	PreserveQuery bool      `json:"preserve_query"`
-	Enabled       bool      `json:"enabled"`
-	CreatedAt     time.Time `json:"created_at"`
-}
+type HostingDomainRedirect = hosting.DomainRedirect
 
 // HostingDomainSecurityRule represents an IP allow/deny or directory privacy rule (hosting_domain_security_rules).
-type HostingDomainSecurityRule struct {
-	ID              string    `json:"id"`
-	DomainID        string    `json:"domain_id"`
-	Kind            string    `json:"kind"`
-	PathPrefix      string    `json:"path_prefix"`
-	ValueCiphertext []byte    `json:"value_ciphertext"`
-	Enabled         bool      `json:"enabled"`
-	CreatedAt       time.Time `json:"created_at"`
-}
+type HostingDomainSecurityRule = hosting.DomainSecurityRule
 
 func (r *PostgresRepository) ensureDomainOwnedByAccount(ctx context.Context, accountID, domainID string) error {
 	var exists bool

@@ -31,6 +31,7 @@ import (
 	agentdocker "github.com/hosting-panel/hosting-panel/internal/agent/docker"
 	agentexec "github.com/hosting-panel/hosting-panel/internal/agent/exec"
 	"github.com/hosting-panel/hosting-panel/internal/agent/files"
+	agenthosting "github.com/hosting-panel/hosting-panel/internal/agent/hosting"
 	"github.com/hosting-panel/hosting-panel/internal/agent/linux"
 	"github.com/hosting-panel/hosting-panel/internal/agent/nginx"
 	"github.com/hosting-panel/hosting-panel/internal/agent/ops"
@@ -94,9 +95,19 @@ type AgentRuntimeConfig struct {
 	BackupsDir          string
 	DumpsDir            string
 
+	// Optional cPanel/WHM per-user hosting isolation rootfs directories (default to production paths).
+	HostingHomeRoot          string
+	HostingSocketRoot        string
+	HostingCageRoot          string
+	HostingBackupRoot        string
+	HostingSuspendedPageDir  string
+	HostingSecretsRoot       string
+	HostingFirewallRulesPath string
+
 	// Optional injectable runners for testing without mutating host daemons.
-	OpsRunner    ops.CommandRunner
-	AccessRunner access.CommandRunner
+	OpsRunner     ops.CommandRunner
+	AccessRunner  access.CommandRunner
+	HostingRunner ops.CommandRunner
 
 	// Optional AgentAddonService capability policy gate (nil defaults to empty fail-closed gate).
 	AddonGate *server.CapabilityPolicyGate
@@ -172,6 +183,27 @@ func (c AgentRuntimeConfig) withDefaults() AgentRuntimeConfig {
 	}
 	if strings.TrimSpace(out.DumpsDir) == "" {
 		out.DumpsDir = defaultDumpsDir
+	}
+	if strings.TrimSpace(out.HostingHomeRoot) == "" {
+		out.HostingHomeRoot = agenthosting.DefaultHomeRoot
+	}
+	if strings.TrimSpace(out.HostingSocketRoot) == "" {
+		out.HostingSocketRoot = agenthosting.DefaultSocketRoot
+	}
+	if strings.TrimSpace(out.HostingCageRoot) == "" {
+		out.HostingCageRoot = agenthosting.DefaultCageRoot
+	}
+	if strings.TrimSpace(out.HostingBackupRoot) == "" {
+		out.HostingBackupRoot = agenthosting.DefaultBackupRoot
+	}
+	if strings.TrimSpace(out.HostingSuspendedPageDir) == "" {
+		out.HostingSuspendedPageDir = agenthosting.DefaultSuspendedPageDir
+	}
+	if strings.TrimSpace(out.HostingSecretsRoot) == "" {
+		out.HostingSecretsRoot = agenthosting.DefaultSecretsRoot
+	}
+	if strings.TrimSpace(out.HostingFirewallRulesPath) == "" {
+		out.HostingFirewallRulesPath = agenthosting.DefaultFirewallRulesPath
 	}
 	if strings.TrimSpace(out.UnixSocket) == "" && strings.TrimSpace(out.MTLSAddr) == "" {
 		out.UnixSocket = defaultUnixSocket
@@ -357,6 +389,7 @@ func BuildServer(cfg AgentRuntimeConfig) (*server.AgentServer, error) {
 	}
 
 	accAdapter := newAccessAdapter(c, sshMgr, ftpMgr, ptyMgr, flockMgr)
+	hostingAdapter := newHostingOpsAdapter(c, opsCmdRunner, quotaEnforcer)
 
 	deps := server.Dependencies{
 		Exec: &execAdapter{
@@ -437,6 +470,7 @@ func BuildServer(cfg AgentRuntimeConfig) (*server.AgentServer, error) {
 			svcMgr: svcMgr,
 			flock:  flockMgr,
 		},
+		Hosting: hostingAdapter,
 	}
 
 	return server.New(deps), nil

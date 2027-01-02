@@ -34,6 +34,11 @@ type APITokenStoreExt interface {
 	ListAPITokensByUser(ctx context.Context, userID string) ([]APIToken, error)
 }
 
+// PasswordStoreExt is an optional repository extension for updating a user's password hash.
+type PasswordStoreExt interface {
+	UpdateUserPasswordHash(ctx context.Context, userID, passwordHash string, updatedAt time.Time) error
+}
+
 // MemoryRepository is a thread-safe, defensive-copying in-memory Repository
 // implementation intended for unit and HTTP tests.
 type MemoryRepository struct {
@@ -144,6 +149,20 @@ func (m *MemoryRepository) GetUserByID(_ context.Context, id string) (User, erro
 		return User{}, ErrNotFound
 	}
 	return user.Clone(), nil
+}
+
+func (m *MemoryRepository) UpdateUserPasswordHash(_ context.Context, userID, passwordHash string, updatedAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	user, ok := m.usersByID[userID]
+	if !ok {
+		return ErrNotFound
+	}
+	user.PasswordHash = passwordHash
+	user.UpdatedAt = updatedAt.UTC()
+	m.usersByID[userID] = user
+	return nil
 }
 
 func (m *MemoryRepository) CreateSession(_ context.Context, session Session) error {

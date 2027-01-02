@@ -21,6 +21,7 @@ import (
 	agentv1 "github.com/hosting-panel/hosting-panel/gen/agent/v1"
 	"github.com/hosting-panel/hosting-panel/internal/agent/access"
 	"github.com/hosting-panel/hosting-panel/internal/agent/files"
+	agenthosting "github.com/hosting-panel/hosting-panel/internal/agent/hosting"
 	"github.com/hosting-panel/hosting-panel/internal/agent/linux"
 	"github.com/hosting-panel/hosting-panel/internal/agent/ops"
 	"github.com/hosting-panel/hosting-panel/internal/agent/server"
@@ -1190,4 +1191,56 @@ func (a *hostServiceAdapter) ManageHostService(ctx context.Context, req *agentv1
 		Service: svcInfo,
 		Message: msg,
 	}, nil
+}
+
+// --- 12. cPanel/WHM Hosting Isolation Adapter (with --dry-run-os support) ---
+
+func newHostingOpsAdapter(cfg AgentRuntimeConfig, opsRunner ops.CommandRunner, quotaEnforcer *linux.SoftQuotaEnforcer) server.HostingOps {
+	runner := opsRunner
+	if cfg.HostingRunner != nil {
+		runner = cfg.HostingRunner
+	} else if cfg.DryRunOS {
+		runner = dryRunHostingRunner{}
+	}
+	mgr := agenthosting.NewManager(runner)
+	mgr.HomeRoot = cfg.HostingHomeRoot
+	mgr.SocketRoot = cfg.HostingSocketRoot
+	mgr.CageRoot = cfg.HostingCageRoot
+	mgr.BackupRoot = cfg.HostingBackupRoot
+	mgr.SystemdDir = cfg.SystemdUnitsDir
+	mgr.NginxConfDir = cfg.NginxManagedDir
+	mgr.NginxStagingDir = cfg.NginxStagingDir
+	mgr.SuspendedPageDir = cfg.HostingSuspendedPageDir
+	mgr.SecretsRoot = cfg.HostingSecretsRoot
+	mgr.FirewallRulesPath = cfg.HostingFirewallRulesPath
+	mgr.ProFTPDAuthUserFile = cfg.ProFTPDAuthUserFile
+	mgr.NginxBinary = cfg.NginxBinary
+	mgr.SoftQuota = quotaEnforcer
+	if cfg.DryRunOS || os.Geteuid() != 0 {
+		mgr.SkipChown = true
+	}
+	return mgr
+}
+
+type dryRunHostingRunner struct{}
+
+func (dryRunHostingRunner) Run(ctx context.Context, spec ops.CommandSpec) (ops.CommandResult, error) {
+	if err := ops.ValidateCommandSpec(spec); err != nil {
+		return ops.CommandResult{}, err
+	}
+	if spec.Stdin != nil {
+		_, _ = io.Copy(io.Discard, spec.Stdin)
+	}
+	base := filepath.Base(spec.Binary)
+	switch base {
+	case "pg_dump", "mysqldump":
+		if spec.Stdout != nil {
+			_, _ = io.WriteString(spec.Stdout, "-- dry-run hosting logical dump\n")
+		}
+		return ops.CommandResult{ExitCode: 0}, nil
+	case "valkey-cli", "redis-cli":
+		return ops.CommandResult{Stdout: "OK\n", ExitCode: 0}, nil
+	default:
+		return ops.CommandResult{Stdout: "dry-run ok\n", ExitCode: 0}, nil
+	}
 }

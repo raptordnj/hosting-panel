@@ -70,6 +70,7 @@ func ValidateUsername(raw string) (string, error) {
 // Service defines the public contract of the identity module.
 type Service interface {
 	CreateUser(ctx context.Context, input CreateUserInput) (User, error)
+	UpdateUserPassword(ctx context.Context, userID, newPassword string) error
 	AuthenticatePassword(ctx context.Context, email, password string) (User, error)
 	AuthenticateIdentifier(ctx context.Context, identifier, password string) (User, error)
 
@@ -202,6 +203,29 @@ func (s *service) CreateUser(ctx context.Context, input CreateUserInput) (User, 
 		return User{}, err
 	}
 	return user.Clone(), nil
+}
+
+func (s *service) UpdateUserPassword(ctx context.Context, userID, newPassword string) error {
+	uid := strings.TrimSpace(userID)
+	if uid == "" || len(newPassword) < 8 || len(newPassword) > 256 {
+		return fmt.Errorf("%w: user_id and password (8-256 chars) are required", ErrInvalidInput)
+	}
+	ext, ok := s.repo.(PasswordStoreExt)
+	if !ok {
+		return fmt.Errorf("%w: repository does not support password updates", ErrForbidden)
+	}
+	if _, err := s.repo.GetUserByID(ctx, uid); err != nil {
+		return err
+	}
+	hash, err := platformcrypto.HashPassword(newPassword)
+	if err != nil {
+		return fmt.Errorf("identity: hash password: %w", err)
+	}
+	now := s.now().UTC()
+	if err := ext.UpdateUserPasswordHash(ctx, uid, hash, now); err != nil {
+		return err
+	}
+	return s.repo.RevokeUserSessions(ctx, uid, now)
 }
 
 func (s *service) AuthenticatePassword(ctx context.Context, email, password string) (User, error) {

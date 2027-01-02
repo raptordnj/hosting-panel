@@ -15,14 +15,18 @@ import (
 	"time"
 
 	appsrepo "github.com/hosting-panel/hosting-panel/internal/modules/applications/repo"
+	hostingrepo "github.com/hosting-panel/hosting-panel/internal/modules/hosting/repo"
 	identityrepo "github.com/hosting-panel/hosting-panel/internal/modules/identity/repo"
 	"github.com/hosting-panel/hosting-panel/internal/modules/nodes"
 	nodesrepo "github.com/hosting-panel/hosting-panel/internal/modules/nodes/repo"
+	"github.com/hosting-panel/hosting-panel/internal/platform/coordination"
 	"github.com/hosting-panel/hosting-panel/internal/platform/crypto"
 	"github.com/hosting-panel/hosting-panel/internal/platform/db"
+	"github.com/hosting-panel/hosting-panel/internal/platform/queue"
 	"github.com/hosting-panel/hosting-panel/internal/services/orchestrator"
 	orchrepo "github.com/hosting-panel/hosting-panel/internal/services/orchestrator/repo"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
 )
 
 // Config configures the cmd/orchestrator service entrypoint.
@@ -52,6 +56,40 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 			return newIdentityAuditSinkAdapter(identityrepo.NewPostgresRepository(pool))
 		}
 	}
+	cfg.BackgroundWorkerFactories = append(cfg.BackgroundWorkerFactories, func(
+		pool *pgxpool.Pool,
+		queueClient *redis.Client,
+		dialer orchestrator.AgentDialer,
+		invalidator orchestrator.CacheInvalidator,
+		instanceID string,
+		logger *slog.Logger,
+	) (func(ctx context.Context) error, error) {
+		hRepo := hostingrepo.NewPostgresRepository(pool)
+		idRepo := identityrepo.NewPostgresRepository(pool)
+		elector, err := coordination.NewElector(pool, coordination.Config{
+			LeaseName: orchestrator.DefaultHostingLeaderLeaseName,
+			HolderID:  instanceID,
+		})
+		if err != nil {
+			return nil, err
+		}
+		reconciler, err := orchestrator.NewHostingReconciler(orchestrator.HostingReconcilerConfig{
+			Store:       hRepo,
+			Dialer:      dialer,
+			Invalidator: invalidator,
+			Queue:       queue.NewRedisStreamQueue(queueClient),
+			Elector:     elector,
+			ConsumerName: instanceID,
+			Logger:      logger,
+			RevokeSessions: func(ctx context.Context, userID string) error {
+				return idRepo.RevokeUserSessions(ctx, userID, time.Now().UTC())
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+		return reconciler.Run, nil
+	})
 	return orchrepo.StartRunner(ctx, cfg)
 }
 
