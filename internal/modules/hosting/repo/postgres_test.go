@@ -548,6 +548,119 @@ func TestClaimedETLDPlusOneBlocksCrossAccountSubdomain(t *testing.T) {
 	}
 }
 
+func TestConcurrentCreateAccountSamePrimaryDomainReturnsErrDomainConflict(t *testing.T) {
+	pool := startEphemeralPostgres(t)
+	ctx := context.Background()
+	seedTestNode(t, ctx, pool, "node-1")
+
+	repo := hostingrepo.NewPostgresRepository(pool)
+	idGW := &pgTestIdentityGateway{pool: pool}
+	svc := hosting.NewService(repo, repo, hosting.WithIdentityGateway(idGW))
+
+	pkg, err := svc.CreatePackage(ctx, rootActor(), hosting.CreatePackageRequest{
+		Name:          "root_race_pkg",
+		FeatureListID: hosting.RootDefaultFeatureListID,
+		Limits:        standardPkgLimits(),
+	})
+	if err != nil {
+		t.Fatalf("CreatePackage: %v", err)
+	}
+
+	// 1. Deterministic reproduction: direct duplicate primary_domain insert hits
+	// hosting_accounts_primary_domain_key and MUST map to hosting.ErrDomainConflict.
+	first, err := svc.CreateAccount(ctx, rootActor(), hosting.CreateAccountRequest{
+		Username:      "firstdom",
+		PrimaryDomain: "deterministic.test",
+		ContactEmail:  "first@agency.test",
+		Password:      "first-pass-1234",
+		PackageID:     pkg.ID,
+		NodeID:        "node-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount(firstdom): %v", err)
+	}
+	dupUser, err := idGW.CreateUser(ctx, identity.CreateUserInput{
+		Email:       "seconddom@deterministic.test",
+		Username:    "seconddom",
+		Persona:     identity.PersonaEndUser,
+		DisplayName: "seconddom",
+		Password:    "second-pass-1234",
+	})
+	if err != nil {
+		t.Fatalf("CreateUser(seconddom): %v", err)
+	}
+	uid, err := repo.NextLinuxUID(ctx)
+	if err != nil {
+		t.Fatalf("NextLinuxUID: %v", err)
+	}
+	dupAcct := hosting.Account{
+		ID:             "acct_dup_primary_domain",
+		Username:       "seconddom",
+		LinuxUID:       uid,
+		LinuxGID:       uid,
+		NodeID:         "node-1",
+		IdentityUserID: dupUser.ID,
+		PackageID:      pkg.ID,
+		PrimaryDomain:  first.PrimaryDomain,
+		HomeDir:        "/home/seconddom",
+		ContactEmail:   "second@agency.test",
+		Status:         hosting.AccountStatusActive,
+		CreatedAt:      time.Now().UTC(),
+		UpdatedAt:      time.Now().UTC(),
+	}
+	if err := repo.CreateAccount(ctx, dupAcct); !errors.Is(err, hosting.ErrDomainConflict) {
+		t.Fatalf("expected ErrDomainConflict on hosting_accounts_primary_domain_key violation, got %v", err)
+	}
+
+	// 2. Concurrent Root CreateAccount race on the exact same primary_domain (no reseller FOR UPDATE lock):
+	// exactly 1 succeeds and all others fail with hosting.ErrDomainConflict.
+	const goroutines = 5
+	startCh := make(chan struct{})
+	var (
+		wg        sync.WaitGroup
+		succeeded atomic.Int32
+		conflicts atomic.Int32
+		errMu     sync.Mutex
+		otherErrs []error
+	)
+	for i := 0; i < goroutines; i++ {
+		wg.Add(1)
+		idx := i
+		go func() {
+			defer wg.Done()
+			<-startCh
+			_, err := svc.CreateAccount(ctx, rootActor(), hosting.CreateAccountRequest{
+				Username:      fmt.Sprintf("raceu%d", idx+1),
+				PrimaryDomain: "collide.test",
+				ContactEmail:  fmt.Sprintf("raceu%d@agency.test", idx+1),
+				Password:      "strong-race-pass-123",
+				PackageID:     pkg.ID,
+				NodeID:        "node-1",
+			})
+			if err == nil {
+				succeeded.Add(1)
+				return
+			}
+			if errors.Is(err, hosting.ErrDomainConflict) {
+				conflicts.Add(1)
+				return
+			}
+			errMu.Lock()
+			otherErrs = append(otherErrs, err)
+			errMu.Unlock()
+		}()
+	}
+	close(startCh)
+	wg.Wait()
+
+	if len(otherErrs) > 0 {
+		t.Fatalf("expected only ErrDomainConflict on concurrent primary_domain race, got unexpected errors: %v", otherErrs)
+	}
+	if succeeded.Load() != 1 || conflicts.Load() != goroutines-1 {
+		t.Fatalf("expected 1 winner and %d ErrDomainConflict, got ok=%d conflicts=%d", goroutines-1, succeeded.Load(), conflicts.Load())
+	}
+}
+
 func TestResellerCascadeSuspendAndUnsuspendPreservesResellerSuspendedUser(t *testing.T) {
 	pool := startEphemeralPostgres(t)
 	ctx := context.Background()

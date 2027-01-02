@@ -179,7 +179,8 @@ func mapHostingPGError(err error) error {
 	if errors.As(err, &pgErr) {
 		switch pgErr.Code {
 		case "23505": // unique_violation
-			if pgErr.ConstraintName == "hosting_claimed_root_domains_pkey" {
+			switch pgErr.ConstraintName {
+			case "hosting_claimed_root_domains_pkey", "hosting_accounts_primary_domain_key":
 				return fmt.Errorf("%w: %s", hosting.ErrDomainConflict, pgErr.ConstraintName)
 			}
 			return fmt.Errorf("%w: %s", hosting.ErrConflict, pgErr.ConstraintName)
